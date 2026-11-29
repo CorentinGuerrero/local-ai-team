@@ -1,0 +1,263 @@
+import { memoryPage, workflowPage } from './memory-view.js';
+import { cancellableRow, detailRoute, discussionTurns, goalRows, goalState, taskRows, taskState } from './missions.js';
+import { avatar, button, byId, chip, dateLabel, days, empty, engines, esc, heading, icon, isPreview, items, jobAgent, pages, paint, route, runLabels, section, view } from './ui.js';
+
+function sidebar() {
+  const count = items('inbox').filter(item => item.status === 'pending').length;
+  const lessons = items('lessons').filter(item => item.status === 'pending').length;
+  paint(byId('sidebar'), '<div class="brand"><span class="brand-icon">' + icon('layers') + '</span><span><strong>Local AI Team<span class="brand-dot">.</span></strong></span></div>' +
+    '<div class="project-picker"><span class="tile project-mark">' + icon('folder') + '</span><label for="project-switch"><small>Projet actif</small><select id="project-switch" aria-label="Projet actif">' +
+    (!view.project ? '<option value="" selected>Aucun projet</option>' : '') +
+    view.state.projects.map(item => '<option value="' + esc(item.id) + '"' + (item.id === view.project?.id ? ' selected' : '') + '>' + esc(item.name) + '</option>').join('') +
+    '<option value="new">＋ Nouveau projet</option></select></label>' + icon('down') + '</div>' +
+    (view.project ? '<div class="nav-label">ESPACE DE TRAVAIL</div><nav aria-label="Espace de travail">' + pages.map(([key, glyph, name]) =>
+      '<a href="#' + key + '" ' + (view.page === key ? 'aria-current="page" ' : '') + '>' + icon(glyph) + '<span>' + name + '</span>' + (key === 'inbox' && count ? '<b>' + count + '</b>' : '') + (key === 'memory' && lessons ? '<b>' + lessons + '</b>' : '') + '</a>').join('') + '</nav>' : '') +
+    '<div class="sidebar-footer"><span class="online-dot"></span><div><strong>' +
+    (isPreview ? 'Aperçu hors ligne' : 'Service local actif') + '</strong><small>Europe/Paris</small></div></div>');
+  byId('sidebar').classList.toggle('open', view.menuOpen);
+}
+
+function topbar() {
+  paint(byId('topbar'),
+    '<div class="breadcrumbs"><button data-action="menu" class="icon-btn mobile-menu" aria-label="Ouvrir la navigation" aria-expanded="' + view.menuOpen + '">' + icon('menu') + '</button><span>Projets</span>' + icon('chevron') + '<strong>' + esc(view.project.name) + '</strong></div>' +
+    '<div class="top-actions">' + (view.project.sample ? chip('Projet d’exemple', 'sample') : '') + '<button class="icon-btn" data-action="edit-project" aria-label="Modifier le projet" title="Modifier le projet">' + icon('edit') + '</button></div>');
+}
+
+function agentRows(list, compact = false) {
+  if (!list.length) return empty('users', 'Ton équipe prend forme ici', 'Ajoute un agent et choisis les instructions de son rôle.');
+  return '<div class="rows">' + list.map(agent =>
+    '<div class="data-row"><button class="row-main" data-action="agent" data-id="' + esc(agent.id) + '">' +
+    avatar(agent) + '<span class="row-text"><strong>' + esc(agent.name) + '</strong><small>' + esc([agent.role, agent.model].filter(Boolean).join(' · ')) +
+    '</small></span>' + chip(engines[agent.cli], agent.cli) + (compact ? '' : icon('chevron')) + '</button>' +
+    (!isPreview ? button('Discuter', 'discussion-new', 'chat', 'secondary', agent.id) : '') + '</div>').join('') + '</div>';
+}
+
+function scheduleRows(list, compact = false) {
+  if (!list.length) return empty('calendar', 'Aucune mission planifiée', 'Choisis une heure fixe ou planifie une mission dès qu’un agent se libère.');
+  return '<div class="rows">' + list.map(item => {
+    const agent = jobAgent(item.agent);
+    const day = item.day === 'daily' ? 'Tous les jours' : days[Number(item.day)];
+    const schedule = item.day === 'available' ? 'Dès que disponible' : day + ' · ' + item.time;
+    const run = item.day === 'available' ? items('runs').find(run => run.scheduleId === item.id) : null;
+    const stateLabel = run && run.status !== 'canceled' && (run.status !== 'queued' || item.active) ? runLabels[run.status] : null;
+    return '<div class="data-row"><button class="row-main" data-action="schedule" data-id="' + esc(item.id) + '"><span class="tile lilac">' +
+      icon('calendar') + '</span><span class="row-text"><strong>' + esc(item.title) + '</strong><small>' +
+      esc([schedule, agent?.name, item.model || agent?.model].filter(Boolean).join(' · ')) + '</small></span></button>' +
+      '<button class="icon-btn schedule-run" type="button" data-action="schedule-now" data-id="' + esc(item.id) + '" aria-label="Lancer maintenant · ' + esc(item.title) + '" title="Lancer maintenant">' + icon('play') + '</button>' +
+      (stateLabel ? chip(stateLabel[0], stateLabel[1]) : '') +
+      (compact ? (stateLabel ? '' : chip(item.active ? 'Actif' : 'En pause', item.active ? 'green' : '')) :
+      '<button class="switch" type="button" role="switch" aria-checked="' + item.active + '" aria-label="' + esc(item.title) + '" data-action="toggle" data-id="' + esc(item.id) + '"><span></span></button>') + '</div>';
+  }).join('') + '</div>';
+}
+
+function activityRows(list) {
+  if (!list.length) return empty('activity', 'Aucune mission exécutée', 'Les missions et leurs résultats apparaîtront ici.');
+  return '<div class="rows">' + list.map(run => {
+    const [label, color, glyph] = run.skipped ? ['Passage ignoré', 'peach', 'clock'] : runLabels[run.status];
+    return '<button class="data-row interactive" data-action="run-detail" data-id="' + esc(run.id) + '">' +
+      '<span class="tile ' + color + '">' + icon(glyph) + '</span><span class="row-text"><strong>' + esc(run.title) +
+      '</strong><small>' + esc([jobAgent(run.agent)?.name, run.model, run.trigger, dateLabel(run.date)].filter(Boolean).join(' · ')) +
+      '</small></span>' + chip(label, color) + icon('chevron') + '</button>';
+  }).join('') + '</div>';
+}
+const faceStyles = ['mint', 'apricot', 'iris'];
+function robot(style) {
+  return '<span aria-hidden="true" class="robot ' + style + '"><i class="antenna"></i><i class="visor"></i><i class="robot-foot"></i></span>';
+}
+function studioCover(title, description, action) {
+  return '<section class="studio-cover"><div class="studio-copy"><h1>' + esc(title) + '</h1>' +
+    (description ? '<p>' + esc(description) + '</p>' : '') + action + '</div>' +
+    '<div class="studio-art" aria-hidden="true"><div class="studio-orbit"></div><div class="crew">' +
+    faceStyles.map(style => '<span class="pod">' + robot(style) + '</span>').join('') + '</div></div></section>';
+}
+function firstVisit() {
+  return studioCover('Monte ton équipe IA.', 'Crée un projet, associe ton dépôt et confie une première mission à tes agents.',
+    button('Créer mon projet', 'project', 'plus', 'primary')) +
+    '<ol class="first-steps">' + [
+      ['folder', 'Choisir un dépôt', 'Utilise un clone local ou importe un dépôt GitHub.'],
+      ['users', 'Composer l’équipe', 'Choisis les rôles, les modèles et les consignes.'],
+      ['changes', 'Suivre une mission', 'Retrouve les changements, les tests et la revue.']
+    ].map(([glyph, title, hint]) => '<li><span class="step-icon">' + icon(glyph) + '</span><h2>' +
+      title + '</h2><p>' + hint + '</p></li>').join('') + '</ol>';
+}
+function teamDeck() {
+  const members = items('agents');
+  if (!members.length) return '';
+  const running = items('runs').filter(run => run.status === 'running');
+  const tasks = items('tasks').filter(task => ['building', 'testing', 'reviewing'].includes(task.status));
+  return '<section class="team-deck"><div class="deck-head"><h2>L’équipe</h2>' + route('agents', 'Gérer les agents') +
+    '</div><div class="team-scroll">' + members.map((member, index) => {
+      const analysis = running.find(run => run.agent === member.id);
+      const task = tasks.find(task => [task.developer, task.reviewer].includes(member.id));
+      let status = 'Disponible';
+      if (analysis) status = 'Analyse en cours';
+      else if (task) {
+        if (task.status === 'reviewing' && task.reviewer === member.id) status = 'En revue';
+        else if (task.status === 'building' && task.developer === member.id) status = 'Développe';
+        else status = 'En mission';
+      }
+      return '<button class="member-card" data-action="agent" data-id="' + esc(member.id) + '">' +
+        robot(faceStyles[index % faceStyles.length]) + '<span class="member-body"><strong>' + esc(member.name) +
+        '</strong><small>' + esc(member.role) + '</small><span class="presence' + (analysis || task ? ' occupied' : '') +
+        '">' + status + '</span></span></button>';
+    }).join('') + '</div></section>';
+}
+
+function overview() {
+  const goals = items('runs').filter(run => run.objective);
+  const grouped = { decision: [], active: [], delivered: [] };
+  for (const goal of goals) grouped[goalState(goal)[0]]?.push(goal);
+  const standalone = items('tasks').filter(task => !task.objectiveId);
+  const pending = items('inbox').filter(item => item.status === 'pending');
+  const board = (key, title, subtitle, fallback) => {
+    const tasks = standalone.filter(task => taskState(task)[0] === key);
+    const decisions = key === 'decision';
+    const proposals = decisions ? pending.map(item => proposalDecisionRow(item)).join('') : '';
+    const rows = goalRows(grouped[key], decisions) + (tasks.length ? taskRows(tasks, decisions) : '') + proposals;
+    const total = grouped[key].length + tasks.length + (key === 'decision' ? pending.length : 0);
+    return '<div class="lane lane-' + key + '">' + section(title, subtitle, rows || '<p class="quiet">' + fallback + '</p>',
+      '<span class="lane-count">' + total + '</span>') + '</div>';
+  };
+  const next = !items('repos').length ? button('Associer un dépôt', 'repo', 'branch', 'primary') :
+    items('agents').length < 2 ? button('Préparer mon équipe', 'prepare-team', 'users', 'primary') :
+    !items('runs').length && !items('tasks').length ? button('Examiner mon dépôt', 'first-audit', 'book', 'primary', items('repos')[0].id) :
+    button('Confier un objectif', 'goal-new', 'plus', 'primary');
+  const restart = !isPreview && !view.state.onboardingVersion
+    ? '<p class="note">L’interface Local AI Team a été mise à jour. Dans le terminal du serveur, appuie sur Ctrl+C puis relance npm start depuis le dossier local-ai-team pour activer les nouvelles actions.</p>' : '';
+  return restart + studioCover(view.project.name, view.project.description, isPreview ? route('objectives', 'Explorer les objectifs') : next) +
+    decisionPortfolio() +
+    (!view.project.sample && (!items('repos').length || items('agents').length < 2) ?
+      section('Préparer la première mission', 'Associe un dépôt et configure un développeur et un relecteur.',
+        '<div class="page-actions">' + button('Associer un dépôt', 'repo', 'branch') + button('Préparer mon équipe', 'prepare-team', 'users') +
+        button('Diagnostic local', 'diagnostics', 'check') + '</div>') : '') +
+    board('decision', 'À décider', 'Les réponses et validations attendues.', 'Aucune décision en attente.') +
+    '<div class="columns">' + board('active', 'En cours', 'Le travail pris en charge par les agents.', 'L’équipe est disponible.') +
+    board('delivered', 'Livré', 'Les missions publiées.', 'Les premières livraisons apparaîtront ici.') + '</div>' +
+    deliveryMetrics() + teamDeck();
+}
+function decisionPortfolio() {
+  const decisions = [];
+  for (const other of view.state.projects.filter(item => item.id !== view.project.id && !item.sample)) {
+    const goals = view.state.runs.filter(run => run.project === other.id && run.objective);
+    const tasks = view.state.tasks.filter(task => task.project === other.id && !task.objectiveId);
+    for (const [kind, entries] of [['objectif', goals], ['mission', tasks]]) {
+      for (const item of entries) {
+        const [lane, label] = kind === 'objectif' ? goalState(item) : taskState(item);
+        if (lane !== 'decision') continue;
+        const context = kind === 'objectif' ? item.objective.question : item.error || item.automatic?.detail || item.review?.comment;
+        decisions.push(cancellableRow('<a class="data-row interactive" href="#' + detailRoute(kind, item.id, other.id) + '">' +
+          '<span class="row-text"><strong>' + esc(item.title) + '</strong><small>' + esc(other.name + ' · ' + label) +
+          (context ? ' · ' + esc(context.slice(0, 140)) : '') + '</small></span>' + icon('chevron') + '</a>',
+          kind === 'objectif' ? 'goal-cancel' : 'task-cancel', item.id));
+      }
+    }
+    for (const item of view.state.inbox.filter(item => item.project === other.id && item.status === 'pending')) {
+      decisions.push(proposalDecisionRow(item, other));
+    }
+  }
+  return decisions.length ? section('À décider sur tes autres projets', '', '<div class="rows">' + decisions.join('') + '</div>') : '';
+}
+function proposalDecisionRow(item, other) {
+  const control = other ? '<a class="data-row interactive" href="#inbox/' + encodeURIComponent(other.id) + '">' :
+    '<button class="data-row interactive" data-action="proposal" data-id="' + esc(item.id) + '">';
+  const row = control + '<span class="row-text"><strong>' + esc(item.title) + '</strong><small>' +
+    esc(other ? other.name + ' · Proposition à examiner' : 'Proposition à examiner') + '</small></span>' +
+    icon('chevron') + (other ? '</a>' : '</button>');
+  return cancellableRow(row, 'dismiss', item.id, 'Écarter');
+}
+function deliveryMetrics() {
+  if (isPreview || view.project.sample || !view.state.metrics) return '';
+  const metrics = view.state.metrics[view.project.id];
+  if (!metrics) return '';
+  const number = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
+  const hours = (metrics?.median || 0) / 3_600_000;
+  const values = [
+    ['Missions lancées', metrics.launched],
+    ['Fusionnées', metrics.merged],
+    ['En cours', metrics.inProgress],
+    ['Bloquées', metrics.blocked],
+    ...(metrics.canceled ? [['Annulées', metrics.canceled]] : []),
+    ...(metrics.replaced ? [['Remplacées après fermeture de PR', metrics.replaced]] : []),
+  ];
+  if (metrics.total) values.push(
+    ['Délai médian jusqu’au merge', hours < 1 ? number.format(hours * 60) + ' min' : number.format(hours) + ' h'],
+    ['Interventions manuelles par livraison', number.format(metrics.averageInterventions)],
+    ['Fusionnées sans reprise manuelle', metrics.unchanged + ' / ' + metrics.total],
+  );
+  if (metrics.oldestBlockedAt) {
+    const elapsed = Math.max(0, Date.now() - Date.parse(metrics.oldestBlockedAt)) / 3_600_000;
+    const age = elapsed >= 24 ? Math.floor(elapsed / 24) + ' j' : elapsed >= 1 ? Math.floor(elapsed) + ' h' : Math.floor(elapsed * 60) + ' min';
+    values.push(['Plus ancien blocage ouvert · toutes périodes', age]);
+  }
+  return section('Productivité', 'Missions lancées sur les 30 derniers jours',
+    '<div class="rows">' + values.map(([label, value]) => '<div class="data-row"><span class="row-text">' + esc(label) +
+      '</span><strong>' + esc(value) + '</strong></div>').join('') + '</div>',
+    button('Actualiser les fusions', 'refresh-deliveries', '', 'secondary'));
+}
+function otherPage(notes) {
+  switch (view.page) {
+    case 'discussions': {
+      const threads = items('runs').filter(run => run.discussion?.id === run.id);
+      return heading('Discussions', 'Pose une question à l’équipe, puis transforme une décision en mission.', button('Nouvelle discussion', 'discussion-new', 'plus', 'primary')) +
+        '<section class="panel">' + (threads.length ? '<div class="rows">' + threads.map(run => {
+          const status = discussionTurns(run.id)[0].status;
+          return '<a class="data-row interactive" href="#' + detailRoute('discussion', run.id) + '"><span class="tile mint">' + icon('chat') +
+            '</span><span class="row-text"><strong>' + esc(run.title) + '</strong><small>' + esc(jobAgent(run.agent)?.name || 'Agent supprimé') +
+            '</small></span>' + (status !== 'done' ? chip(...runLabels[status].slice(0, 2)) : '') + icon('chevron') + '</a>';
+        }).join('') + '</div>' : empty('chat', 'Aucune discussion', 'Choisis un agent et envoie ton premier message.')) + '</section>';
+    }
+    case 'objectives':
+      return heading('Objectifs', 'Du brief à la livraison.', isPreview ? '' : button('Confier un objectif', 'goal-new', 'plus', 'primary')) +
+        '<section class="panel">' + (goalRows(items('runs').filter(run => run.objective)) ||
+        empty('layers', 'Aucun objectif', 'Le responsable prépare le plan et le transmet aux agents.')) + '</section>';
+    case 'changes':
+      return heading('Missions de code', 'Suis tes changements, les retours de revue et les publications GitHub.', '<div class="page-actions">' +
+        button('Relire une PR', 'task-pull', 'branch') + button('Depuis une issue', 'task-issue', 'inbox') + button('Nouvelle mission', 'task-code', 'plus', 'primary') + '</div>') +
+        '<section class="panel standalone">' + taskRows(items('tasks')) + '</section>';
+    case 'workflow':
+      return workflowPage();
+    case 'agents':
+      return heading('Agents', 'Choisis qui intervient sur ' + view.project.name + '.', '<div class="page-actions">' + (!isPreview ? button('Préparer mon équipe', 'prepare-team', 'users') : '') +
+        button('Ajouter un agent', 'agent', 'plus', 'primary') + '</div>') +
+        '<section class="panel standalone">' + agentRows(items('agents')) + '</section>';
+    case 'repos':
+      return heading('Dépôts', 'Associe les clones Git locaux que les agents peuvent consulter.', button('Ajouter un dépôt', 'repo', 'plus', 'primary')) +
+        '<section class="panel standalone">' + (items('repos').length ? '<div class="rows">' + items('repos').map(repo =>
+          '<div class="data-row"><span class="tile mint">' + icon('branch') + '</span><span class="row-text"><strong>' + esc(repo.name) +
+          '</strong><small>' + esc(repo.path || 'Dépôt d’exemple') + '</small></span><div class="page-actions repo-actions">' +
+          (!isPreview ? button('Examiner ce dépôt', 'first-audit', 'book', 'secondary', repo.id) : '') +
+          button(repo.test?.command ? (repo.test.mode === 'local' ? 'Tests locaux' : 'Tests en conteneur') : 'Tests et CI', 'repo-test', 'check', 'secondary', repo.id) +
+          button('Dissocier', 'repo-remove', '', 'secondary', repo.id) + '</div></div>').join('') + '</div>' :
+          empty('branch', 'Aucun dépôt associé', 'Ajoute le chemin d’un dépôt Git déjà cloné sur ta machine.')) + '</section>';
+    case 'schedules':
+      return heading('Planification', 'Choisis une heure fixe ou laisse la mission démarrer dès que l’agent est libre.', button('Planifier une mission', 'schedule', 'plus', 'primary')) +
+        '<section class="panel standalone">' + scheduleRows(items('schedules')) + '</section>';
+    case 'inbox': {
+      const options = [['pending', 'À examiner'], ['accepted', 'Retenues'], ['dismissed', 'Écartées']];
+      const visible = items('inbox').filter(item => item.status === view.filter);
+      return heading('Boîte de réception', 'Consulte les propositions et décide lesquelles approfondir.') +
+        savedProposals() +
+        '<div class="tabs" aria-label="Filtrer les propositions">' + options.map(([key, label]) => '<button data-action="filter" data-id="' + key +
+          '" aria-pressed="' + (key === view.filter) + '">' + label + ' <span>' + items('inbox').filter(item => item.status === key).length + '</span></button>').join('') + '</div>' +
+        '<section class="panel standalone">' + (visible.length ? '<div class="rows">' + visible.map(item => '<button class="data-row interactive" data-action="proposal" data-id="' +
+          esc(item.id) + '">' + avatar(jobAgent(item.agent)) + '<span class="row-text"><strong>' + esc(item.title) + '</strong><small>' +
+          esc(jobAgent(item.agent)?.name || 'Agent') + '</small></span>' + icon('chevron') + '</button>').join('') + '</div>' :
+          empty('inbox', 'Aucune proposition ici', 'Le contenu s’affichera ici dès qu’une proposition aura ce statut.')) + '</section>';
+    }
+    case 'memory':
+      return memoryPage(notes);
+    case 'activity':
+      return heading('Activité', 'Retrouve les résultats et les erreurs de chaque mission.', button('Lancer une mission', 'run', 'play', 'primary')) +
+        '<section class="panel standalone">' + activityRows(items('runs').filter(run => !run.discussion)) + '</section>';
+  }
+}
+
+function savedProposals() {
+  const saved = items('inbox').flatMap(item => (item.issueDrafts || []).filter(draft => draft.status === 'saved')
+    .map(draft => '<button class="data-row interactive" data-action="proposal" data-id="' + esc(item.id) + '">' +
+      '<span class="row-text"><strong>' + esc(draft.title) + '</strong><small>' + esc(draft.origin) +
+      '</small></span>' + icon('chevron') + '</button>'));
+  return saved.length ? section('Gardées pour plus tard', '', '<div class="rows">' + saved.join('') + '</div>') : '';
+}
+
+export { firstVisit, otherPage, overview, sidebar, topbar };

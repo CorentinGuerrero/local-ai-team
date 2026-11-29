@@ -1,0 +1,199 @@
+import { button, chip, dateLabel, quotaNote, empty, esc, heading, icon, isPreview, items, jobAgent, memoryPanel, route, runLabels, section, taskLabels, view } from './ui.js';
+
+function taskRows(list, decisions = false) {
+  if (!list.length) return empty('changes', 'Aucune mission de code', 'Confie une évolution à deux agents ou ouvre une revue sur une PR existante.');
+  return '<div class="rows">' + list.map(task => {
+    const [label, color] = task.status === 'canceled' ? taskLabels.canceled : mergedTask(task) || task.automatic?.stage === 'merged' ? ['Fusionné', 'green'] :
+      taskState(task)[1] === 'PR fermée' ? ['PR fermée', 'peach'] :
+      ['blocked', 'error'].includes(task.automatic?.stage) ? ['À examiner', 'peach'] :
+      task.automatic?.stage === 'waiting' ? ['CI et règles GitHub', 'lilac'] : task.publication?.state === 'done' ? ['Publié', 'green'] :
+      task.publication?.state === 'sending' ? ['Publication', 'lilac'] :
+      task.status === 'changes' && task.retryTests ? ['Tests bloqués', 'peach'] : taskLabels[task.status];
+    const row = '<button class="data-row interactive" data-action="task-detail" data-id="' + esc(task.id) + '"><span class="tile lilac">' +
+      icon(task.kind === 'pull' ? 'branch' : 'changes') + '</span><span class="row-text"><strong>' + esc(task.title) +
+      '</strong><small>' + esc([task.automatic ? 'Autonome' : task.issue ? 'Issue GitHub' : task.kind === 'pull' ? 'Revue GitHub' : 'Développement',
+        jobAgent(task.developer)?.name, jobAgent(task.reviewer)?.name, dateLabel(task.date)].filter(Boolean).join(' · ')) +
+      '</small></span>' + chip(label, color) + icon('chevron') + '</button>';
+    return decisions ? cancellableRow(row, 'task-cancel', task.id) : row;
+  }).join('') + '</div>';
+}
+
+const mergedTask = task => task?.patches?.length && task.patches.every(patch => task.outcomes?.[patch.id]?.state === 'merged');
+const closedPull = task => Object.values(task?.outcomes || {}).some(outcome => outcome.state === 'closed');
+function taskState(task) {
+  if (task.status === 'canceled') return ['archived', 'Annulée'];
+  if (mergedTask(task)) return ['delivered', 'Fusionné'];
+  if (closedPull(task)) return task.replacedAt ? ['delivered', 'Livraison remplacée'] : ['decision', 'PR fermée'];
+  if (['blocked','error'].includes(task.automatic?.stage)) return ['decision', 'Workflow bloqué'];
+  if (task.automatic?.stage === 'waiting') return ['active', 'CI en cours'];
+  if (task.publication?.state === 'done') return ['delivered', task.automatic?.stage === 'merged' ? 'Fusionné' : 'Publié'];
+  if (task.publication?.state === 'sending') return ['active', 'Publication'];
+  if (task.status === 'changes' && task.retryTests) return ['decision', 'Tests bloqués'];
+  return [['ready','failed','changes'].includes(task.status) ? 'decision' : 'active', taskLabels[task.status][0]];
+}
+function goalState(run) {
+  const task = view.state.tasks.find(item => item.id === run.objective.task && item.project === run.project);
+  if (run.objective.canceledAt) return ['archived', 'Annulé'];
+  if (run.objective.completedAt) return ['delivered', 'Critère atteint'];
+  if (canVerify(run.objective, task)) return ['decision', 'Résultat à vérifier'];
+  if (run.objective.criterion && task?.publication?.state === 'done' && !Object.values(task.outcomes || {}).some(outcome => outcome.state === 'closed')) {
+    return ['active', 'En attente de fusion'];
+  }
+  if (task) return taskState(task);
+  if (run.status === 'done') return ['decision', run.objective.question ? 'Arbitrage demandé' : 'Plan à valider'];
+  return [run.status === 'failed' ? 'decision' : 'active', runLabels[run.status][0]];
+}
+function detailRoute(kind, id, projectId = view.project.id) {
+  return kind + '/' + encodeURIComponent(projectId) + '/' + encodeURIComponent(id);
+}
+const canVerify = (goal, task) => goal.criterion && !goal.completedAt && !goal.canceledAt && task?.status === 'ready' && task.patches?.length &&
+  (mergedTask(task) || task.patches.every(patch => !patch.origin));
+function cancellableRow(row, action, id, label = 'Annuler') {
+  return isPreview ? row : '<div class="decision-row">' + row + button(label, action, '', 'secondary', id) + '</div>';
+}
+function goalRows(goals, decisions = false) {
+  return goals.map(run => {
+    const row = '<a class="data-row interactive" href="#' + detailRoute('objectif', run.id) + '"><span class="tile mint">' +
+    icon('layers') + '</span><span class="row-text"><strong>' + esc(run.title) + '</strong><small>' + esc(jobAgent(run.agent)?.name) +
+    '</small></span>' + chip(goalState(run)[1]) + icon('chevron') + '</a>';
+    return decisions ? cancellableRow(row, 'goal-cancel', run.id) : row;
+  }).join('');
+}
+function objectivePage(run) {
+  const goal = run.objective;
+  const task = items('tasks').find(item => item.id === goal.task);
+  return (goal.discussionId ? route(detailRoute('discussion', goal.discussionId), 'Revenir à la discussion') : route('objectives', 'Tous les objectifs')) + heading(run.title, goalState(run)[1],
+    !isPreview && goalState(run)[0] === 'decision' ? button('Annuler l’objectif', 'goal-cancel', '', 'secondary', run.id) : '') +
+    section('Brief', [run.agent, goal.developer, goal.reviewer].map(id => esc(jobAgent(id)?.name || 'Agent supprimé')).join(' → '),
+      '<div class="result">' + esc(run.instructions) + '</div>' + (goal.criterion ? '<p><strong>Critère de réussite</strong></p><p>' +
+        esc(goal.criterion) + '</p>' : '')) +
+    (run.memoryUsed ? memoryPanel(run.memoryUsed, 'Mémoire transmise au responsable') : goal.lessons?.length ? '<details class="panel applied-memory"><summary>Mémoire transmise au responsable</summary><ul>' +
+      goal.lessons.map(text => '<li>' + esc(text) + '</li>').join('') + '</ul></details>' : '') +
+    (goal.plan ? section('Plan du responsable', goal.mode === 'draft' ? 'Livraison autorisée en PR brouillon' : 'Publication manuelle',
+      '<div class="result">' + esc(goal.plan) + '</div>' +
+      (goal.question ? '<p class="note">' + esc(goal.question) + '</p>' : '') + (goal.answer ? '<p>Décision · ' + esc(goal.answer) + '</p>' : '') +
+      (!task && run.status === 'done' ? button('Examiner le plan', 'goal-approve', 'check', 'primary', run.id) : '')) : '') +
+    (task ? section('Mission de livraison', 'Développement, tests et revue', taskRows([task])) : '') +
+    (!goal.completedAt && !goal.canceledAt && closedPull(task) ? section('PR fermée sans fusion', 'L’objectif reprend avec un nouveau plan.',
+      button('Préparer une autre livraison', 'goal-replace-delivery', 'play', 'primary', run.id)) : '') +
+    (canVerify(goal, task) ? section('Vérifier le résultat', mergedTask(task) && goal.criterionCommand && !goal.criterionCheck ?
+      'La commande de vérification est prévue sur le commit fusionné de la PR.' : 'Vérifie le critère après application de la livraison.',
+      (goal.criterionCheck ? '<div class="result">' + esc([goal.criterionCheck.note, goal.criterionCheck.output].filter(Boolean).join('\n')) + '</div>' : '') +
+      (goal.criterionCheck && mergedTask(task) ? button('Relancer la vérification', 'goal-retry-criterion', 'play', 'secondary', run.id) : '') +
+      button('Enregistrer le résultat', 'goal-verify', 'check', 'primary', run.id)) : '') +
+    (goal.deliveries?.length ? section('Historique des livraisons', '',
+      goal.deliveries.map(delivery => '<details class="issue-triage-row"><summary>' + esc(dateLabel(delivery.date) + ' · ' +
+        (delivery.result === 'met' ? 'Critère atteint' : delivery.result === 'closed' ? 'PR fermée sans fusion' : 'Suite demandée')) + '</summary><p>' + esc(delivery.verification) + '</p>' +
+        '<div class="result">' + esc(delivery.plan) + '</div>' + route(detailRoute('mission', delivery.task), 'Voir la mission') + '</details>').join('')) : '') +
+    (run.status === 'failed' ? section('Plan interrompu', esc(run.error), button('Reprendre', 'goal-retry', 'play', 'secondary', run.id)) : '');
+}
+
+const discussionDrafts = new Map();
+const discussionTurns = id => items('runs').filter(run => run.discussion?.id === id);
+const discussionBusy = turns => turns.some(turn => ['queued', 'running'].includes(turn.status));
+function discussionPage(first) {
+  const turns = discussionTurns(first.id);
+  const agent = jobAgent(first.agent);
+  const repo = items('repos').find(item => item.id === first.discussion.repo);
+  const goal = items('runs').find(run => run.objective?.discussionId === first.id);
+  const busy = discussionBusy(turns);
+  const action = goal ? route(detailRoute('objectif', goal.id), 'Suivre la livraison')
+    : agent && !busy && turns.some(turn => turn.status === 'done') ? button('Préparer une PR', 'discussion-deliver', 'branch', 'primary', first.id) : '';
+  return route('discussions', 'Toutes les discussions') +
+    heading(first.title, [agent?.name || 'Agent supprimé', agent?.role, repo?.name || (first.discussion.repo ? 'Dépôt dissocié' : 'Contexte du projet')].filter(Boolean).join(' · '), action) +
+    '<section class="panel discussion"><ol class="discussion-turns" aria-label="Messages">' + [...turns].reverse().map(turn =>
+      '<li><article class="discussion-message user"><strong>Toi</strong><p>' + esc(turn.instructions) + '</p></article>' +
+      '<article class="discussion-message"><strong>' + esc(agent?.name || 'Agent') + '</strong>' +
+      (turn.discussion.reply ? '<p>' + esc(turn.discussion.reply) + '</p>' :
+        '<p role="status">' + esc(turn.error || (turn.status === 'queued' ? quotaNote(turn) || 'En attente de l’agent…' : 'Réponse en cours…')) + '</p>' +
+        (agent && !busy && turn.id === turns[0].id && turn.status === 'failed'
+          ? button('Réessayer', 'retry-analysis', 'play', 'secondary', turn.id) : '')) + memoryPanel(turn.memoryUsed) + '</article></li>').join('') + '</ol>' +
+    (agent ? '<form class="discussion-form" id="discussion-form" data-id="' + esc(first.id) + '"><label for="discussion-message">Ton message</label>' +
+      '<textarea id="discussion-message" name="message" rows="3" maxlength="6000" required placeholder="Précise le périmètre ou pose une autre question.">' +
+      esc(discussionDrafts.get(first.id)) + '</textarea><div class="form-actions"><button class="btn primary" type="submit"' +
+      (busy ? ' disabled' : '') + '>Envoyer</button></div></form>' : '') + '</section>';
+}
+
+function comparisonTable(task) {
+  const variants = task.comparisonResults;
+  if (!variants?.length) return '';
+  const teamMember = (id, model) => [items('agents').find(agent => agent.id === id)?.name || id, model].filter(Boolean).join(' · ');
+  const rows = [
+    ['Développeur', variant => teamMember(variant.developer, variant.developerModel)],
+    ['Relecteur', variant => teamMember(variant.reviewer, variant.reviewerModel)],
+    ['État', variant => variant.selected ? 'Retenue et publiée' : taskLabels[variant.status]?.[0]],
+    ['Revue', variant => ({ ready: 'Validée', changes: 'Corrections demandées' })[variant.verdict]],
+    ['Tests', variant => variant.tests.map(test => test.infrastructure ? 'Bloqués' : ({ passed: 'Réussis', failed: 'Échec', skipped: 'Ignorés' })[test.state]).join(', ')],
+    ['Diff', ({ diff }) => diff.files + ' fichier(s) · +' + diff.added + ' / −' + diff.removed],
+    ['Appels', variant => variant.calls],
+    ['Durée', variant => (variant.durationMs / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' s'],
+  ];
+  return '<div class="comparison-table"><h3>Comparaison des équipes</h3><p>Commit de départ <code>' + esc(task.comparison.base.slice(0, 12)) +
+    '</code></p><table><thead><tr><th scope="col">Résultat</th>' + variants.map(variant => '<th scope="col">' +
+      route(detailRoute('mission', variant.id), variant.id === task.comparison.original ? 'Équipe d’origine' : 'Seconde équipe') + '</th>').join('') +
+    '</tr></thead><tbody>' + rows.map(([label, value]) => '<tr><th scope="row">' + esc(label) + '</th>' +
+      variants.map(variant => {
+        const cell = value(variant);
+        return '<td>' + esc(cell === '' ? '—' : cell ?? '—') + '</td>';
+      }).join('') + '</tr>').join('') +
+    '</tbody></table></div>';
+}
+
+function taskDetail(task) {
+  const { id } = task;
+  const label = taskState(task)[1];
+  const patches = task.kind === 'pull' ? (task.pull ? [task.pull] : []) : (task.patches || []);
+  const links = Object.values(task.publication?.links || {}).filter(url => /^https:\/\/github\.com\//.test(url || ''));
+  const peerPublication = task.comparisonResults?.find(variant => variant.id !== id)?.publication;
+  const canPublish = task.status === 'ready' && !peerPublication && !view.project.sample && !['done', 'sending'].includes(task.publication?.state);
+  const retry = !task.publication && ['failed', 'ready', 'changes'].includes(task.status);
+  const retryWorkflow = task.status !== 'canceled' && ['blocked', 'error'].includes(task.automatic?.stage) && view.project.autonomy?.id === task.automatic?.policy && !view.project.autonomy?.paused;
+  const blocked = task.status === 'failed' || task.status === 'changes' || task.publication?.state === 'failed';
+  // A PR the team opened first stays open to corrections and new reviews until it is merged.
+  const openPull = !isPreview && task.publication?.early && ['ready', 'changes', 'failed'].includes(task.status) &&
+    task.automatic?.stage !== 'merged' && !Object.values(task.outcomes || {}).some(outcome => outcome.state === 'merged');
+  const tests = task.tests?.length ? task.tests : (task.feedback?.tests || []);
+  const reviewComment = task.review?.comment || task.feedback?.review;
+  const failure = [task.error, ...tests.map(test => test.note || test.output)].join(' ');
+  const recovery = task.retryTests
+    ? 'Le patch a passé la revue. Corrige la configuration ou choisis les tests sur cette machine, puis relance les tests sur ce patch.'
+    : /docker|podman|conteneur|image/i.test(failure)
+    ? 'Vérifie le moteur et l’image configurée dans Dépôts, puis relance la mission.'
+    : /modèle|model|cli|ollama/i.test(failure) ? 'Vérifie le moteur et le modèle de l’agent avant de relancer.'
+    : task.publication ? 'Les liens déjà publiés sont conservés. Reprends la publication depuis cette page.'
+    : 'Consulte les résultats et la revue disponibles ci-dessous avant de relancer la mission.';
+  return (task.objectiveId ? route(detailRoute('objectif', task.objectiveId), 'Revenir à l’objectif') : route('changes', 'Toutes les missions')) + heading(task.title, [label, 'Passage ' + task.attempt, task.developerModelUsed, task.reviewerModelUsed].filter(Boolean).join(' · ')) +
+    '<div class="panel task-detail"><ol class="timeline">' + (task.events || []).map(event =>
+      '<li><time>' + esc(dateLabel(event.date)) + '</time> · ' + esc(event.label) + '</li>').join('') + '</ol>' + (task.error ? '<p class="form-error">' + esc(task.error) + '</p>' : '') +
+    (blocked ? '<p class="note">' + esc(recovery) + '</p>' + button('Diagnostic local', 'diagnostics', 'check') +
+      (task.developer ? button('Configurer le développeur', 'agent', 'users', 'secondary', task.developer) : '') +
+      (task.repos?.length ? button('Configurer les tests', 'repo-test', 'check', 'secondary', task.repos[0]) : '') : '') +
+    (task.status === 'queued' ? '<p>' + esc(quotaNote(task) || 'La mission démarrera quand les agents affectés seront disponibles.') + '</p>' +
+      (task.waiting && !isPreview ? button('Reprendre maintenant', 'resume-engine', 'play', 'secondary', task.waiting.engine) : '') : '') +
+    (task.automatic?.detail ? '<p class="note">' + esc(task.automatic.detail) + '</p>' : '') +
+    (task.summary ? '<p>' + esc(task.summary) + '</p>' : '') +
+    (tests.length ? '<div><h3>' + (task.tests?.length ? 'Tests' : 'Tests du passage précédent') + '</h3>' + tests.map(test => '<details class="diff"><summary>' + esc(test.repo) + ' · ' +
+      esc(test.infrastructure ? 'Bloqués' : { passed: 'Réussis', failed: 'Échec', skipped: 'À configurer' }[test.state]) +
+      (test.state !== 'skipped' ? ' · ' + (test.mode === 'local' ? 'Sur cette machine' : 'Conteneur') : '') + '</summary><pre>' +
+      esc([test.command, test.note, test.output].filter(Boolean).join('\n\n')) + '</pre></details>').join('') + '</div>' : '') +
+    (reviewComment ? '<div><h3>' + (task.review ? 'Revue du tech lead' : 'Revue du passage précédent') + '</h3><div class="result">' + esc(reviewComment) + '</div>' +
+      (task.review?.comments?.length ? '<ul class="review-lines">' + task.review.comments.map(item => '<li><code>' + esc(item.path + ':' + item.line) + '</code> ' + esc(item.body) + '</li>').join('') + '</ul>' : '') +
+      '</div>' : '') +
+    comparisonTable(task) + memoryPanel(task.memoryUsed, 'Mémoire transmise aux agents') +
+    patches.map(patch => '<details class="diff"><summary>' + esc(patch.name) + ' · ' + esc(patch.sha.slice(0, 12)) + '</summary><pre>' + esc(patch.diff) + '</pre>' +
+      (!view.project.sample && task.kind === 'code' ? '<a class="text-link patch-link" href="/api/patch?task=' + encodeURIComponent(task.id) + '&amp;repo=' + encodeURIComponent(patch.id) +
+        '&amp;sha=' + encodeURIComponent(patch.sha) + '" download>Télécharger le patch' + icon('arrow') + '</a>' : '') + '</details>').join('') +
+    (links.length ? '<div class="published-links">' + links.map(url => '<a class="text-link" href="' + esc(url) + '" target="_blank" rel="noreferrer">' +
+      esc(url.replace('https://github.com/', '')) + icon('arrow') + '</a>').join('') + '</div>' : '') +
+    (view.project.sample ? '<p class="note">Mission d’exemple · publication simulée dans l’aperçu.</p>' : '') +
+    '<div class="form-actions wrap">' +
+    (!isPreview && !task.objectiveId && taskState(task)[0] === 'decision' ? button('Annuler la mission', 'task-cancel', '', 'secondary', id) : '') +
+    (retry ? button(task.retryTests ? 'Relancer les tests' : task.status === 'changes' ? 'Renvoyer au développeur' : 'Relancer', 'task-retry', 'play', 'secondary', id) : '') +
+    (!isPreview && task.canCompare ? button('Comparer avec une autre équipe', 'task-compare', 'users', 'secondary', id) : '') +
+    (retryWorkflow ? button('Revérifier le workflow', 'workflow-retry', 'clock', 'secondary', id) : '') +
+    (openPull && (task.review || task.feedback?.verdict) ? button('Traiter les remarques du TL', 'task-address-review', 'edit', 'secondary', id) : '') +
+    (openPull && [...(task.tests || []), ...(task.feedback?.tests || [])].some(test => test.sha === task.publication?.sha) ? button('Redemander une revue', 'task-request-review', 'check', 'secondary', id) : '') +
+    (canPublish ? button(task.publication ? 'Reprendre la publication' : 'Préparer la publication', 'task-publish', 'check', 'primary', id) : '') + '</div></div>';
+}
+
+export { cancellableRow, detailRoute, discussionDrafts, discussionPage, discussionTurns, goalRows, goalState, objectivePage, taskDetail, taskRows, taskState };

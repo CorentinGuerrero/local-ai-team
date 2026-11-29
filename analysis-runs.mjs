@@ -1,0 +1,225 @@
+import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { discussionEvidence, draftIssues } from './development.mjs';
+import { checkoutBranch } from './git.mjs';
+import { openBacklogs, remoteGithub, scheduledGithubContext } from './github.mjs';
+import { analysisLessons, analysisProposals, limitAnalysisProposals, runAnalysis, runDiscussion, scheduledSnapshot } from './runner.mjs';
+
+export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceContext} */ { notify, getState, commit, belongs, now, memory, missionDir, intakeDir, scopedRepos, drainQueue, nextQueueOrder, memoryContext, addJournal, addLessons, dispatchObjective }) {
+  function analysisRepos(project, agent) {
+    const repos = scopedRepos(project, agent);
+    if (!project.sample && !repos.length) throw new Error('Associe au moins un dépôt Git local accessible à cet agent.');
+    if (!project.sample && repos.length > 12) throw new Error('Sélectionne au maximum 12 dépôts pour cet agent.');
+    return repos;
+  }
+  function launch(project, agent, title, instructions, schedule, slot, source, modelOverride, objective, auditRepo, discussion) {
+    if (source?.confidential) throw new Error('Prépare une correction locale depuis ce constat confidentiel.');
+    if (!objective && !auditRepo && !discussion) analysisRepos(project, agent);
+    const id = randomUUID();
+    commit(next => {
+      if (schedule && slot !== undefined) next.schedules.find(item => item.id === schedule.id).lastSlot = slot;
+      next.runs.unshift({
+        id, project: project.id, agent: agent.id, title, order: nextQueueOrder(next),
+        model: modelOverride || schedule?.model || agent.model || '', cli: agent.cli, date: now(),
+        trigger: slot === 'available' ? 'À la disponibilité' : slot !== undefined && slot !== null ? 'Planifié' : 'Manuel',
+        status: 'queued', instructions, objective, auditRepo, sourceId: source?.id, scheduleId: schedule?.id,
+        manualScheduleRun: Boolean(schedule && slot === undefined) || undefined,
+        discussion: discussion && { ...discussion, id: discussion.id || id },
+      });
+    });
+    drainQueue();
+    return id;
+  }
+  const discussionTurns = (project, id) => getState().runs.filter(run => run.project === project && run.discussion?.id === id);
+  function discussionMessages(turns) {
+    const context = turns.length > 4 ? [...turns.slice(0, 3), turns.at(-1)] : [...turns];
+    return context.reverse().flatMap(turn => [
+      { role: 'user', text: turn.instructions },
+      ...(turn.discussion.reply ? [{ role: 'assistant', text: turn.discussion.reply.slice(0, 4500) }] : []),
+    ]);
+  }
+  function pendingProposals(project, agent) {
+    return getState().inbox.filter(item => item.project === project && item.agent === agent && item.status === 'pending' && !item.confidential)
+      .reduce((total, item) => {
+        const proposals = analysisProposals(item.text);
+        if (!proposals.length) return total + 1;
+        const decided = new Set((item.issueDrafts || []).filter(draft => draft.status && draft.status !== 'pending').map(draft => draft.number));
+        return total + proposals.filter(proposal => !decided.has(proposal.number)).length;
+      }, 0);
+  }
+  async function executeRun(run) {
+    const { id, title, instructions } = run;
+    const temporaryBases = [];
+    try {
+      const project = getState().projects.find(item => item.id === run.project);
+      const agent = belongs(getState().agents, run.agent, run.project);
+      if (!project || !agent) throw new Error('Le projet ou l’agent de la mission est introuvable.');
+      const repoId = run.objective?.repo || run.auditRepo || run.discussion?.repo;
+      const repos = repoId ? scopedRepos(project, agent).filter(repo => repo.id === repoId) : run.discussion ? [] : analysisRepos(project, agent);
+      if (!repos.length && repoId) throw new Error('Ce dépôt est inaccessible à l’agent.');
+      const selected = { ...agent, model: run.model };
+      const security = agent.security || /^s[eé]curit[eé]$/i.test(agent.role);
+      if (security && (selected.cli !== 'ollama' || run.discussion || run.objective)) {
+        throw new Error('Utilise un agent Sécurité sur Ollama pour une analyse confidentielle.');
+      }
+      const schedule = belongs(getState().schedules, run.scheduleId, run.project);
+      const useDelta = Boolean(schedule && !project.sample);
+      const scheduled = useDelta && !security && (schedule.proposalMode ?? /^(product manager|pm)$/i.test(agent.role));
+      const remaining = () => scheduled ? Math.max(0, (schedule.pendingLimit ?? 9) - pendingProposals(project.id, agent.id)) : 3;
+      const proposalLimit = Math.min(schedule?.proposalLimit ?? 3, remaining());
+      commit(next => {
+        Object.assign(next.runs.find(item => item.id === id), { status: 'running', error: null, waiting: null, cli: selected.cli, startedAt: now() });
+        const schedule = belongs(next.schedules, run.scheduleId, run.project);
+        if (schedule?.day === 'available' && !run.manualScheduleRun) schedule.active = false;
+      });
+      if (scheduled && !proposalLimit) {
+        commit(next => Object.assign(belongs(next.runs, id, run.project), { status: 'done',
+          skipped: 'Plafond des propositions en attente atteint.' }));
+        return;
+      }
+      if (run.discussion) {
+        const turns = discussionTurns(project.id, run.discussion.id).filter(turn => turn.status === 'done' || turn.id === id);
+        const messages = discussionMessages(turns);
+        const evidence = repos[0] ? await discussionEvidence(repos[0], selected, messages) : undefined;
+        const memory = await memoryContext(project.id, instructions, repos, evidence?.fichiers.map(file => file.path));
+        const reply = await runDiscussion({ agent: selected, project, memory, messages, evidence });
+        commit(next => {
+          const current = belongs(next.runs, id, project.id);
+          current.status = 'done';
+          current.discussion.reply = reply;
+          current.memoryUsed = memory.trace;
+        });
+        return;
+      }
+      const memory = await memoryContext(project.id, [title, instructions].join(' '), repos);
+      if (run.objective) commit(next => { next.runs.find(item => item.id === id).objective.lessons = memory.leçons; });
+      const prior = getState().inbox.filter(item => item.project === project.id && !item.confidential).sort((a, b) => Number(b.status === 'dismissed') - Number(a.status === 'dismissed')).slice(0, 12).flatMap(({ title, status, reason, issueDrafts }) =>
+        [{ title, status, reason }, ...(issueDrafts || []).filter(draft => draft.status && draft.status !== 'pending')
+          .map(({ title, status, reason }) => ({ title, status, reason }))]);
+      const source = belongs(getState().inbox, run.sourceId, project.id);
+      const brief = [instructions, run.objective?.criterion && 'Critère de réussite : ' + run.objective.criterion,
+        run.objective?.verification && 'Dernière vérification et résultat constaté : ' + run.objective.verification,
+        source ? 'Proposition à étudier : ' + source.text.slice(0, 8000) : ''].filter(Boolean).join('\n\n');
+      const backlog = !project.sample && !security && selected.githubBacklog ? await openBacklogs(repos) : undefined;
+      const planningRepos = [];
+      for (const repo of repos) {
+        const base = run.objective?.criterion && !project.sample ? await checkoutBranch(repo, intakeDir) : repo;
+        if (base.path !== repo.path) temporaryBases.push(base.path);
+        planningRepos.push(base);
+      }
+      const cursor = schedule?.analysisCursor || (security ? agent.securityCursor : null) || {};
+      const evidenceDate = now();
+      const evidence = !project.sample && (useDelta || security) ? await Promise.all(planningRepos.map(async repo =>
+        scheduledSnapshot(repo, cursor[repo.id]?.sha, await scheduledGithubContext(repo, cursor[repo.id]?.date, security), security))) : undefined;
+      const rawText = project.sample
+        ? await new Promise(resolveText => setTimeout(() => resolveText('Exemple · Dans une mission réelle, ' + agent.name + ' synthétise ici ses observations, les fichiers examinés et les prochaines actions proposées.\n\nAjoute un projet et des dépôts Git locaux pour lancer une analyse réelle.'), 650))
+        : await runAnalysis({ project, agent: selected, repos: planningRepos, title, instructions: brief, prior, memory,
+          objective: run.objective, backlog, evidence, scheduled, security, delta: useDelta, proposalLimit });
+      const text = scheduled ? limitAnalysisProposals(rawText, Math.min(proposalLimit, remaining())) : rawText;
+      writeFileSync(join(missionDir, id + '.md'), '# ' + title + '\n\n' + text + '\n', { mode: 0o600 });
+      let issueError;
+      const issueDrafts = [];
+      if (!project.sample && !security && !run.objective && !run.auditRepo && selected.createIssues && (!scheduled || analysisProposals(text).length)) {
+        try {
+          const prepared = await prepareIssueDrafts(selected, repos, text, title, backlog, proposalLimit);
+          issueDrafts.push(...prepared.drafts);
+          issueError = prepared.error;
+        } catch (error) {
+          issueError = error.message.slice(0, 300);
+        }
+      }
+      commit(next => {
+        const current = belongs(next.runs, id, run.project);
+        current.status = 'done';
+        current.memoryUsed = memory.trace;
+        const acceptedLimit = scheduled ? Math.min(proposalLimit, remaining()) : proposalLimit;
+        const finalText = scheduled ? limitAnalysisProposals(text, acceptedLimit) : text;
+        const finalProposals = scheduled ? analysisProposals(finalText) : [];
+        const latestSchedule = belongs(next.schedules, run.scheduleId, run.project);
+        if (evidence && (!scheduled || acceptedLimit >= analysisProposals(rawText).slice(0, proposalLimit).length)) {
+          const nextCursor = Object.fromEntries(planningRepos.map((repo, index) => {
+            const github = evidence[index].github;
+            const date = github?.issues?.items && github?.pulls?.items ? evidenceDate : cursor[repo.id]?.date;
+            return [repo.id, { sha: evidence[index].sha, date }];
+          }));
+          if (latestSchedule?.agent === agent.id) latestSchedule.analysisCursor = nextCursor;
+          else if (security) belongs(next.agents, agent.id, project.id).securityCursor = nextCursor;
+        }
+        if (scheduled && !finalProposals.length) current.skipped = 'Aucune nouvelle proposition à mettre en attente.';
+        if (run.objective) {
+          const goal = next.runs.find(item => item.id === id).objective;
+          goal.plan = text.replace(/^QUESTION\s*:\s*.+$/im, '').trim().slice(0, 6000) || run.instructions;
+          goal.question = /^QUESTION\s*:\s*(.+)$/im.exec(text)?.[1] || '';
+        } else if (!scheduled || finalProposals.length) next.inbox.unshift({ id: randomUUID(), project: project.id, run: id, agent: agent.id,
+          title, text: finalText, status: 'pending', confidential: security || undefined,
+          issueDrafts: scheduled ? issueDrafts.filter(draft => finalProposals.some(proposal => proposal.number === draft.number)).slice(0, acceptedLimit) : issueDrafts,
+          issueError });
+        const question = run.objective && next.runs.find(item => item.id === id).objective.question;
+        if (question) notify({ project: project.name, title: 'Arbitrage attendu · ' + title, detail: question, path: 'objectif/' + project.id + '/' + id });
+        else if (security && (!scheduled || finalProposals.length)) notify({ project: project.name, title: 'Rapport de sécurité dans la boîte de réception', path: 'inbox' });
+        if (!security) addJournal(next, project.id, { kind: 'analysis', agent: agent.id, title: '« ' + title + ' » rendue par ' + agent.name,
+          attention: !run.objective && (!scheduled || finalProposals.length > 0), path: 'inbox',
+          detail: issueDrafts.length ? issueDrafts.length + ' proposition(s) d’issue' : issueError, repo: repos.length === 1 ? repos[0].id : undefined });
+        if (!security) addLessons(next, project.id, analysisLessons(text), { agent: agent.id, origin: title, repo: repos.length === 1 ? repos[0].id : undefined });
+      });
+      if (run.objective?.mode === 'draft' && !getState().runs.find(item => item.id === id).objective.question) {
+        dispatchObjective(project, getState().runs.find(item => item.id === id));
+      }
+    } catch (error) {
+      commit(next => Object.assign(next.runs.find(item => item.id === id), error.quota ?
+        { status: 'queued', error: null, waiting: error.quota } : { status: 'failed', error: error.message }));
+    } finally {
+      await Promise.all(temporaryBases.map(path => rm(path, { recursive: true, force: true }).catch(() => {})));
+    }
+  }
+  async function prepareIssueDrafts(agent, repos, text, title, backlog, limit = 3) {
+    const remotes = (await Promise.all(repos.map(async repo => ({ ...repo, origin: await remoteGithub(repo).catch(() => '') })))).filter(repo => repo.origin);
+    if (!remotes.length) throw new Error('Associe un dépôt GitHub pour préparer des issues.');
+    const open = backlog || await openBacklogs(remotes);
+    const proposals = analysisProposals(text).slice(0, limit);
+    if (proposals.length) {
+      const drafts = [];
+      const unresolved = [];
+      for (const proposal of proposals) {
+        const targets = proposal.repo ? remotes.filter(repo => [repo.name, repo.origin].includes(proposal.repo)) : remotes;
+        if (targets.length !== 1) {
+          unresolved.push(proposal.number);
+          continue;
+        }
+        const [repo] = targets;
+        const draft = issueDraft(repo, repo.origin, proposal);
+        const existing = open.find(item => item.repo?.toLowerCase() === repo.origin.toLowerCase())?.issues
+          ?.find(issue => issue.title?.trim().toLowerCase() === proposal.title.toLowerCase() && Number.isSafeInteger(issue.number));
+        if (existing) Object.assign(draft, { state: 'done', url: 'https://github.com/' + repo.origin + '/issues/' + existing.number, existing: true });
+        drafts.push(draft);
+      }
+      return { drafts, error: unresolved.length ? 'Dépôt GitHub à sélectionner pour les propositions ' + unresolved.join(', ') + '.' : undefined };
+    }
+    const drafts = await draftIssues(agent, { title, analysis: text, repos: remotes, backlog: open });
+    return { drafts: drafts.slice(0, limit).filter(draft => {
+      const repo = remotes.find(item => item.id === draft.repo);
+      const existing = open.find(item => item.repo?.toLowerCase() === repo.origin.toLowerCase())?.issues;
+      return !existing?.some(issue => String(issue.title).toLowerCase() === draft.title.toLowerCase());
+    }).map(draft => {
+      const repo = remotes.find(item => item.id === draft.repo);
+      return issueDraft(repo, repo.origin, draft);
+    }) };
+  }
+  function issueDraft(repo, origin, { number, title, body }) {
+    return { id: randomUUID(), repo: repo.id, origin, number, title, text: body, date: now() };
+  }
+  function recoverableProposals(source) {
+    if (source?.confidential) return [];
+    if (!source?.createdIssues?.length && !source?.issueError) return [];
+    const drafts = source.issueDrafts || [];
+    const issues = source.createdIssues || [];
+    const proposals = analysisProposals(source.text);
+    if (drafts.length + issues.length >= proposals.length) return [];
+    const titles = new Set([...drafts, ...issues].map(item => item.title?.trim().toLowerCase()));
+    return proposals.filter(proposal => !titles.has(proposal.title.toLowerCase()) && !drafts.some(draft => draft.number === proposal.number));
+  }
+
+  return { launch, discussionTurns, discussionMessages, executeRun, issueDraft, recoverableProposals };
+}

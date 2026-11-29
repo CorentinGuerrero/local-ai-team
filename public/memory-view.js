@@ -1,0 +1,82 @@
+import { button, chip, dateLabel, empty, engines, esc, heading, icon, isPreview, items, jobAgent, modes, section, view } from './ui.js';
+
+const journalLabels = { analysis: ['Analyse', 'lilac'], decision: ['Décision', ''], issue: ['Issue', 'mint'], mission: ['Mission', 'lilac'], review: ['Revue', 'lilac'],
+  publication: ['Publication', 'green'], merge: ['Merge', 'green'], failure: ['Échec', 'rose'], lesson: ['Leçon', 'peach'] };
+const staleReason = review => review.missing.length && review.commits < 3 ? 'Ses fichiers n’existent plus.'
+  : review.commits + ' commits sur ses fichiers depuis sa validation' + (review.missing.length ? ', ' + review.missing.length + ' fichier(s) supprimé(s)' : '') + '.';
+function lessonRows(list, pending) {
+  return '<div class="rows">' + list.map(lesson => '<div class="data-row lesson-row"><span class="row-text"><strong>' + esc(lesson.text) + '</strong><small>' +
+    esc([lesson.manual ? 'Ajoutée par toi' : jobAgent(lesson.agent)?.name, lesson.origin, dateLabel(lesson.date)].filter(Boolean).join(' · ')) + '</small>' +
+    (lesson.files?.length ? '<small>' + esc('Fichiers · ' + lesson.files.join(', ')) + '</small>' : '') +
+    (lesson.review?.stale ? '<small class="form-error">' + esc(staleReason(lesson.review)) + '</small>' : '') + '</span>' +
+    '<div class="page-actions">' + (pending ? button('Écarter', 'lesson-dismiss', '', 'secondary', lesson.id) + button('Retenir', 'lesson-accept', 'check', 'primary', lesson.id) :
+      button('Retirer', 'lesson-dismiss', '', 'secondary', lesson.id) + (lesson.review?.stale ? button('Toujours valable', 'lesson-confirm', 'check', 'primary', lesson.id) : '')) +
+    '</div></div>').join('') + '</div>';
+}
+function memoryPage(notes) {
+  const pending = items('lessons').filter(item => item.status === 'pending');
+  const accepted = items('lessons').filter(item => item.status === 'accepted' && !item.review?.stale);
+  const stale = items('lessons').filter(item => item.status === 'accepted' && item.review?.stale);
+  const journal = items('journal').slice(0, 60);
+  return heading('Mémoire du projet', 'Ce que l’équipe sait du projet. Les agents reçoivent des extraits des notes, des leçons retenues et du journal selon leur mission.') +
+    (pending.length ? section('Leçons à valider', 'Proposées par les agents pendant leurs missions. Elles n’entrent en mémoire qu’après ta validation.', lessonRows(pending, true)) : '') +
+    (stale.length ? section('Leçons à revalider', 'Leurs fichiers ont beaucoup changé depuis leur validation. Les agents les reçoivent avec cet avertissement jusqu’à ta décision.', lessonRows(stale, false)) : '') +
+    section('Leçons retenues', 'Conventions, pièges et décisions à transmettre aux missions concernées. Une leçon liée à des fichiers est comparée chaque heure à leur historique.',
+      accepted.length ? lessonRows(accepted, false) : empty('book', 'Aucune leçon pour le moment', 'Valide celles des agents ou ajoute les tiennes.'),
+      '<div class="page-actions">' + (!isPreview && accepted.some(item => item.files?.length) ? button('Vérifier maintenant', 'lesson-review', 'clock', 'secondary') : '') +
+        button('Ajouter', 'lesson-add', 'plus', 'secondary') + '</div>') +
+    (!isPreview && !view.project.sample ? section('Partager la mémoire', 'Exporte les notes et les leçons retenues, puis versionne le fichier dans .local-ai-team/memoire.md. Une autre installation l’importe depuis le dépôt : les leçons y attendent une validation.',
+      '<div class="page-actions"><a class="btn secondary" href="/api/memory/export?project=' + encodeURIComponent(view.project.id) + '" download>' + icon('arrow') + 'Exporter</a>' +
+      (items('repos').some(repo => repo.path) ? button('Importer depuis un dépôt', 'memory-import', 'branch', 'secondary') : '') + '</div>') : '') +
+    '<form class="panel memory" id="memory-form"><label for="memory-text">Notes partagées · Markdown</label><textarea id="memory-text" name="text" rows="12" maxlength="24000" placeholder="Contexte, architecture, glossaire, décisions de fond.">' +
+    esc(notes) + '</textarea>' +
+    '<div class="form-actions"><button class="btn primary" type="submit">' + icon('check') + 'Enregistrer</button></div></form>' +
+    section('Journal de l’équipe', 'Les événements du projet, conservés en intégralité dans .data/' + esc(view.project.id) + '-journal.md.',
+      journal.length ? '<div class="rows">' + journal.map(entry => {
+        const [label, tone] = journalLabels[entry.kind] || [entry.kind, ''];
+        return '<div class="data-row"><span class="row-text"><strong>' + esc(entry.title) + '</strong><small>' + esc([dateLabel(entry.date), entry.detail].filter(Boolean).join(' · ')) + '</small>' +
+          (entry.links || []).filter(url => /^https:\/\/github\.com\//.test(url || '')).map(url => '<a class="text-link" href="' + esc(url) + '" target="_blank" rel="noreferrer">' +
+            esc(url.replace('https://github.com/', '')) + icon('arrow') + '</a>').join('') + '</span>' + chip(label, tone) + '</div>';
+      }).join('') + '</div>' : empty('activity', 'Le journal est vide', 'Les analyses, décisions, missions et publications s’y inscriront.'));
+}
+
+function workflowPage() {
+  const settings = view.project.autonomy;
+  const enabled = settings && settings.mode !== 'manual';
+  const poll = view.project.poll;
+  const usage = view.project.modelUsage;
+  const status = view.project.engineStatus || [];
+  const reserved = view.project.budget?.dailyCalls;
+  const time = date => new Date(date).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  const engineRows = status.map(item => '<div class="data-row"><span class="row-text"><strong>' + esc(engines[item.engine] || item.engine) + '</strong><small>' +
+    esc(item.engine === 'ollama' ? item.today + ' appels aujourd’hui · local, sans quota'
+      : item.today + ' appels aujourd’hui, dont ' + item.projectToday + ' pour ce projet' +
+        (item.limitsThisWeek ? ' · limite atteinte ' + item.limitsThisWeek + ' fois en 7 jours, la dernière ' + dateLabel(item.lastLimit) : ' · aucune limite atteinte en 7 jours')) +
+    '</small>' + (item.paused ? '<small class="form-error">' + esc('En pause jusqu’à ' + time(item.paused.until) + ' · ' + item.paused.detail) + '</small>' : '') + '</span>' +
+    (item.paused ? (isPreview ? chip('En pause', 'rose') : button('Reprendre maintenant', 'resume-engine', 'play', 'secondary', item.engine)) : chip(item.engine === 'ollama' ? 'Local' : 'Disponible', 'mint')) +
+    '</div>').join('');
+  const qualityRows = (usage?.models || []).filter(model => model.missions).map(model => '<div class="data-row"><span class="row-text"><strong>' +
+    esc([jobAgent(model.agent)?.name, engines[model.engine] || model.engine, model.model].filter(Boolean).join(' · ')) + '</strong><small>' +
+    esc(model.missions + ' mission' + (model.missions > 1 ? 's' : '') + ' · ' + model.mergedWithoutRetry + ' fusionnée' + (model.mergedWithoutRetry > 1 ? 's' : '') + ' au premier passage') +
+    '</small></span></div>').join('');
+  const usagePanel = status.length ? section('Abonnements et quotas',
+    (reserved ? 'Part réservée à ce projet : ' + reserved + ' appels par jour, ' + (usage?.today ?? 0) + ' utilisés aujourd’hui.' : 'Les missions utilisent tes abonnements, sans part réservée.') +
+      ' Quand un CLI atteint sa limite, son moteur se met en pause jusqu’au reset.',
+    '<div class="rows">' + engineRows + '</div>' + (qualityRows ? '<h3 class="panel-subheading">Livraison par agent</h3><div class="rows">' + qualityRows + '</div>' : '')) : '';
+  return heading('Workflow GitHub', 'Définis jusqu’où l’équipe peut aller après la prise en charge d’une issue.') +
+    (view.project.sample ? '<section class="panel standalone">' + empty('branch', 'Configure un projet réel', isPreview ?
+      'Lance le service local avec npm start pour activer ce workflow.' : 'Associe un clone GitHub pour activer ce workflow.') +
+      (!isPreview ? '<div class="panel-cta">' + button('Créer un projet réel', 'project', 'plus', 'primary') + '</div>' : '') + '</section>' : '') +
+    section('Niveau d’autonomie', 'Les agents prennent en charge les issues des dépôts sélectionnés.',
+      '<div class="workflow-body"><div class="workflow-steps">' + ['Issue', 'Développement', 'Tests', 'Revue', 'PR', 'CI et merge'].map(label =>
+        '<span>' + esc(label) + '</span>').join('') + '</div>' + '<dl><div><dt>Mode</dt><dd>' +
+        esc(modes[settings?.mode || 'manual']) + (settings?.paused ? ' · En pause' : '') + '</dd></div>' +
+        (enabled ? '<div><dt>Issues prises en charge</dt><dd>' + esc(settings.issueSource === 'unassigned' ? 'Issues ouvertes non assignées' : 'Label ' + settings.label) + '</dd></div><div><dt>Agents</dt><dd>' +
+          esc([jobAgent(settings.developer)?.name, jobAgent(settings.reviewer)?.name].filter(Boolean).join(' → ')) + '</dd></div>' : '') +
+        '<div><dt>Dernier contrôle</dt><dd>' + esc(poll ? poll.detail + ' · ' + dateLabel(poll.date) : 'En attente') + '</dd></div></dl>' +
+        (!view.project.sample ? '<div class="page-actions">' + button('Configurer', 'autonomy', 'edit', 'primary') +
+          (enabled ? button(settings.paused ? 'Reprendre' : 'Mettre en pause', 'workflow-pause', 'clock') +
+            (!settings.paused ? button('Vérifier maintenant', 'workflow-now', 'play') : '') : '') + '</div>' : '') + '</div>') + usagePanel;
+}
+
+export { memoryPage, workflowPage };

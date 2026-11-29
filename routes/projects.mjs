@@ -1,0 +1,130 @@
+import { randomUUID } from 'node:crypto';
+import { rm, mkdir, rmdir } from 'node:fs/promises';
+import { basename, isAbsolute, join } from 'node:path';
+import { diagnostics } from '../scripts/doctor.mjs';
+import { gitRoot } from '../runner.mjs';
+import { githubOrigin } from '../git.mjs';
+import { command } from '../process.mjs';
+
+export function projectsActions({ clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory, automationPolls, activeTask }) {
+  return {
+    async chooseFolder({ reply }) {
+      if (process.platform !== 'darwin') throw new Error('La sélection de dossier est disponible sur macOS. Saisis le chemin manuellement.');
+      try {
+        const path = await command('osascript', ['-e', 'POSIX path of (choose folder with prompt "Choisis un dossier")'], { timeout: 600_000 });
+        return reply(200, { path: path.trim() });
+      } catch (error) {
+        if (/\(-128\)/.test(error.message)) return reply(200, { cancelled: true });
+        throw new Error('Impossible de sélectionner un dossier : ' + error.message);
+      }
+    },
+    async project({ input, reply, project }) {
+      const name = required(input.name, 'Le nom du projet');
+      const description = clean(input.description, 500);
+      const projectId = project && input.id === project.id ? project.id : randomUUID();
+      let repo;
+      let clonedPath;
+      if (projectId !== project?.id && input.source && input.source !== 'none') {
+        const path = required(input.sourcePath, 'Le chemin du dossier', 1000);
+        if (!isAbsolute(path)) throw new Error('Indique un chemin absolu vers un dossier.');
+        if (input.source === 'local') {
+          const gitPath = await gitRoot(path).catch(() => { throw new Error('Aucun dépôt Git lisible à ce chemin.'); });
+          repo = { id: randomUUID(), project: projectId, name: basename(gitPath), path: gitPath };
+        } else if (input.source === 'github') {
+          const url = required(input.githubUrl, 'L’URL GitHub', 500);
+          const origin = githubOrigin(url);
+          if (!origin) throw new Error('Indique une URL de dépôt github.com valide.');
+          clonedPath = join(path, origin.split('/')[1]);
+          try {
+            await mkdir(clonedPath, { mode: 0o700 });
+          } catch (error) {
+            if (error.code === 'EEXIST') throw new Error('Le dossier ' + clonedPath + ' existe déjà. Choisis un autre emplacement.');
+            throw new Error('Impossible de créer le dossier ' + clonedPath + ' : ' + error.message);
+          }
+          try {
+            await command('git', ['-c', 'core.hooksPath=/dev/null', 'clone', '--', url, clonedPath], { timeout: 600_000 });
+          } catch (error) {
+            let cleanup = '';
+            try {
+              await rmdir(clonedPath);
+            } catch (cleanupError) {
+              if (cleanupError.code !== 'ENOENT') cleanup = ' Le dossier ' + clonedPath + ' a été conservé.';
+            }
+            throw new Error('Échec du clonage : ' + error.message + cleanup);
+          }
+          repo = { id: randomUUID(), project: projectId, name: origin, path: clonedPath };
+        } else {
+          throw new Error('Source de projet invalide.');
+        }
+      }
+      try {
+        commit(next => {
+          const existing = next.projects.find(item => item.id === projectId);
+          if (existing) Object.assign(existing, { name, description });
+          else next.projects.push({ id: projectId, name, description, sample: false });
+          if (repo) next.repos.push(repo);
+        });
+      } catch (error) {
+        if (clonedPath) throw new Error('Le dépôt a été cloné dans ' + clonedPath + ', mais le projet n’a pas pu être enregistré : ' + error.message);
+        throw error;
+      }
+      return reply(200, { id: projectId });
+    },
+    async repo({ input, project, projectId, id }) {
+      const name = required(input.name, 'Le nom du dépôt');
+      const path = required(input.path, 'Le chemin du dépôt', 1000);
+      if (!path.startsWith('/')) throw new Error('Indique un chemin absolu vers un dépôt cloné.');
+      const gitPath = await gitRoot(path).catch(() => { throw new Error('Aucun dépôt Git lisible à ce chemin.'); });
+      if (getState().repos.some(repo => repo.project === projectId && repo.path === gitPath)) throw new Error('Ce dépôt est déjà associé.');
+      commit(next => next.repos.push({ id: randomUUID(), project: projectId, name, path: gitPath }));
+    },
+    repoRemove({ projectId, id, agent }) {
+      if (!belongs(getState().repos, id, projectId)) throw new Error('Dépôt introuvable.');
+      if (getState().tasks.some(task => task.project === projectId && activeTask(task) && task.repos.includes(id))) throw new Error('Une mission en attente ou en cours utilise ce dépôt.');
+      commit(next => {
+        next.repos = next.repos.filter(repo => repo.project !== projectId || repo.id !== id);
+        // Never widen an agent's scope: an emptied selection stays empty.
+        for (const item of next.agents.filter(item => item.project === projectId && item.repoIds)) item.repoIds = item.repoIds.filter(repoId => repoId !== id);
+        const autonomy = next.projects.find(item => item.id === projectId).autonomy;
+        if (autonomy?.repos?.includes(id)) {
+          autonomy.repos = autonomy.repos.filter(repoId => repoId !== id);
+          if (!autonomy.repos.length && autonomy.mode !== 'manual') autonomy.paused = true;
+        }
+      });
+    },
+    async projectRemove({ input, project, projectId }) {
+      if (clean(input.confirm) !== project.name) throw new Error('Saisis le nom exact du projet pour confirmer.');
+      if (getState().inbox.some(item => item.project === projectId && item.issueDrafts?.some(draft => draft.state === 'sending')) ||
+        automationPolls.has(projectId) || getState().tasks.some(task => task.project === projectId && activeTask(task)) ||
+        getState().runs.some(run => run.project === projectId && ['queued', 'running'].includes(run.status))) {
+        throw new Error('Attends la fin des missions en cours avant de supprimer ce projet.');
+      }
+      const patches = getState().tasks.filter(task => task.project === projectId).flatMap(task => [
+        ...(task.patches || []), task.githubRepair?.result?.patch, task.comparison?.seed,
+      ].filter(Boolean));
+      commit(next => {
+        next.projects = next.projects.filter(item => item.id !== projectId);
+        for (const key of ['repos', 'agents', 'schedules', 'runs', 'inbox', 'tasks', 'journal', 'lessons', 'usage']) next[key] = (next[key] || []).filter(item => item.project !== projectId);
+      });
+      releaseRevisions(patches);
+      clearMemory(projectId);
+      await rm(memoryPath(projectId), { force: true });
+      await rm(journalPath(projectId), { force: true });
+    },
+    repoTest({ input, projectId, id }) {
+      if (!belongs(getState().repos, id, projectId)) throw new Error('Dépôt introuvable.');
+      const mode = input.mode || 'container';
+      if (!['local', 'container'].includes(mode)) throw new Error('Choisis un mode de test valide.');
+      const image = mode === 'container' ? clean(input.image, 200) : '';
+      const command = clean(input.command, 3000);
+      const checks = [...new Set(clean(input.checks, 1500).split('\n').map(item => item.trim()).filter(Boolean))];
+      if (mode === 'container' && (Boolean(image) !== Boolean(command) || (image && !/^[a-zA-Z0-9][a-zA-Z0-9._/@:-]*$/.test(image)))) {
+        throw new Error('Renseigne une image de conteneur valide et une commande, ou laisse les deux champs vides.');
+      }
+      commit(next => { belongs(next.repos, id, projectId).test = { mode, image, command, checks }; });
+    },
+    async diagnostics({ reply }) {
+      return reply(200, { results: await diagnostics() });
+    },
+  };
+}

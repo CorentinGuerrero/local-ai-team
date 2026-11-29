@@ -1,0 +1,156 @@
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { localGit, validPath } from './git.mjs';
+
+// Paths a lesson names, in backquotes or as a path with a known extension.
+const pathPattern = /`([^`\s]+)`|(?<![\w/.-])((?:[\w.-]+\/)*[\w.-]+\.(?:[cm]?[jt]sx?|json|ya?ml|md|py|go|rs|java|kt|rb|php|css|html|sql|toml|sh))(?![\w/-])/g;
+export function lessonPaths(text) {
+  return [...String(text ?? '').matchAll(pathPattern)].map(match => (match[1] || match[2]).replace(/^\.\//, '').replace(/[.,;:]$/, ''))
+    .filter(path => /[./]/.test(path) && !/^https?:/.test(path) && validPath(path));
+}
+// Shared memory file, versioned in a repository so other people can import the team's knowledge.
+export const sharedMemoryPath = '.local-ai-team/memoire.md';
+const oneLine = text => String(text ?? '').replace(/\s+/g, ' ').trim();
+export function formatSharedMemory({ project, notes, lessons, repos, date }) {
+  const repoName = id => repos.find(repo => repo.id === id)?.name;
+  return ['# Mémoire partagée · ' + oneLine(project), '<!-- local-ai-team-memory v1 · ' + date + ' -->',
+    'Exportée par Local AI Team. À l’import, les leçons attendent une validation et les notes ne remplacent que des notes vides.',
+    '## Notes', '<!-- notes:start -->', String(notes ?? '').trim(), '<!-- notes:end -->',
+    '## Leçons', '<!-- lessons:start -->',
+    lessons.map(lesson => '- ' + oneLine(lesson.text) + (repoName(lesson.repo) ? ' <!-- repo: ' + oneLine(repoName(lesson.repo)) + ' -->' : '')).join('\n'),
+    '<!-- lessons:end -->'].join('\n\n').replace(/\n{3,}/g, '\n\n') + '\n';
+}
+export function parseSharedMemory(text) {
+  const source = String(text ?? '');
+  if (!source.includes('<!-- local-ai-team-memory v1')) throw new Error('Ce fichier n’est pas une mémoire exportée par Local AI Team.');
+  const between = (start, end) => {
+    const from = source.indexOf(start);
+    const to = source.indexOf(end, from + start.length);
+    return from === -1 || to === -1 ? '' : source.slice(from + start.length, to).trim();
+  };
+  const lessons = between('<!-- lessons:start -->', '<!-- lessons:end -->').split('\n').map(line => /^\s*-\s+(.+?)(?:\s*<!-- repo: (.+?) -->)?\s*$/.exec(line))
+    .filter(Boolean).map(([, lesson, repo]) => ({ text: lesson.trim().slice(0, 300), repo: repo?.trim() })).filter(lesson => lesson.text);
+  return { notes: between('<!-- notes:start -->', '<!-- notes:end -->'), lessons };
+}
+// A lesson needs revalidation once its files changed this many times, or all disappeared.
+export const staleCommits = 3;
+
+export function createProjectMemory(/** @type {import('./types.mjs').ServiceContext} */ { getState, commit, belongs, memory, now, localStamp, memoryPath, journalPath, notify = () => {} }) {
+  function projectNotes(project) {
+    const file = memoryPath(project);
+    return existsSync(file) ? readFileSync(file, 'utf8') : '';
+  }
+  async function memoryContext(project, brief, repos, files = []) {
+    // Agents see which lessons predate many changes to their files, so they weigh them accordingly.
+    const lessons = getState().lessons.filter(item => item.project === project && item.status === 'accepted')
+      .map(item => item.review?.stale ? { ...item, text: '[À revalider : fichiers modifiés depuis] ' + item.text } : item);
+    const entries = getState().journal.filter(item => item.project === project && item.kind !== 'lesson');
+    const context = await memory.context(project, {
+      notes: projectNotes(project), brief, repos, files, lessons,
+      journal: entries.map(item => ({
+        repo: item.repo, text: localStamp(item.date).replace('T', ' ') + ' · ' + item.title +
+          (item.detail ? ' — ' + item.detail.slice(0, 300) : ''),
+      })),
+    });
+    const { picks } = context;
+    // The trace records what the agent received, with short snapshots, since lessons and notes change later.
+    const trace = {
+      date: now(), brief: String(brief ?? '').slice(0, 200), files: files.slice(0, 20),
+      lessons: picks.leçons.map(({ position, matched }) => ({ id: lessons[position]?.id, text: String(lessons[position]?.text ?? '').slice(0, 300), matched })),
+      notes: picks.notes.map(({ text, matched }) => ({ excerpt: text.split('\n').find(line => line.trim())?.replace(/^#+\s*/, '').slice(0, 120) || '', matched })),
+      journal: picks.journal.map(({ position, matched }) => ({ id: entries[position]?.id, title: String(entries[position]?.title ?? '').slice(0, 200), matched })),
+    };
+    Object.defineProperty(context, 'trace', { value: trace });
+    return context;
+  }
+  // Merges the traces of one mission's successive calls (each development step, then the review).
+  function mergeTrace(previous, trace) {
+    if (!trace) return previous;
+    if (!previous) return trace;
+    const union = (left, right, key) => [...new Map([...left, ...right].map(item => [item[key] ?? item.excerpt, item])).values()];
+    return { ...trace, files: [...new Set([...previous.files, ...trace.files])].slice(0, 40),
+      lessons: union(previous.lessons, trace.lessons, 'id'), notes: union(previous.notes, trace.notes, 'excerpt'),
+      journal: union(previous.journal, trace.journal, 'id') };
+  }
+  const journalKinds = { analysis: 'Analyse', decision: 'Décision', issue: 'Issue', mission: 'Mission', review: 'Revue', publication: 'Publication', merge: 'Merge', failure: 'Échec', lesson: 'Leçon' };
+  // The journal kept in state feeds the UI and the prompts; the Markdown archive keeps every entry.
+  // An entry marked attention also notifies the person, once the state change is saved.
+  function addJournal(next, project, /** @type {Partial<import('./types.mjs').JournalEntry> & { attention?: boolean, path?: string }} */ { attention, path, ...entry }) {
+    const item = { id: randomUUID(), project, date: now(), ...entry };
+    next.journal.unshift(item);
+    if (attention) {
+      const name = next.projects?.find(candidate => candidate.id === project)?.name;
+      setImmediate(() => notify({ project: name, title: item.title, detail: item.detail, path }));
+    }
+    const line = '- ' + localStamp(item.date).replace('T', ' ') + ' · ' + (journalKinds[item.kind] || item.kind) + ' · ' + item.title +
+      (item.detail ? ' — ' + item.detail.replace(/\s+/g, ' ').slice(0, 500) : '') + (item.links?.length ? ' (' + item.links.join(', ') + ')' : '') + '\n';
+    try {
+      appendFileSync(journalPath(project), line, { mode: 0o600 });
+    } catch {
+      // The state copy remains available.
+    }
+  }
+  const lessonKey = text => text.toLowerCase().replace(/\s+/g, ' ').trim();
+  function addLessons(next, project, texts, source) {
+    const known = new Set(next.lessons.filter(item => item.project === project && item.status !== 'dismissed').map(item => lessonKey(item.text)));
+    for (const text of texts || []) {
+      if (known.has(lessonKey(text))) continue;
+      known.add(lessonKey(text));
+      const { files = [], ...origin } = source || {};
+      const paths = [...new Set([...lessonPaths(text), ...files.filter(validPath)])].slice(0, 8);
+      next.lessons.unshift({ id: randomUUID(), project, text, status: 'pending', date: now(), ...origin, ...(paths.length ? { files: paths } : {}) });
+    }
+  }
+  // Compares accepted lessons with the history of the files they concern in the local clones.
+  // A lesson is stale once those files changed staleCommits times since it was accepted, or all disappeared.
+  const lessonReviews = new Map();
+  async function reviewLessons(projectId, { force = false } = {}) {
+    if (lessonReviews.has(projectId) || (!force && Date.now() - (lessonReviews.get('at:' + projectId) || 0) < 3_600_000)) return;
+    lessonReviews.set(projectId, true);
+    try {
+      const repos = getState().repos.filter(repo => repo.project === projectId && repo.path);
+      const lessons = getState().lessons.filter(item => item.project === projectId && item.status === 'accepted' && item.files?.length);
+      const results = new Map();
+      for (const lesson of lessons) {
+        const since = lesson.decided || lesson.date;
+        const targets = lesson.repo ? repos.filter(repo => repo.id === lesson.repo) : repos;
+        let commits = 0;
+        const present = new Set();
+        let readable = false;
+        for (const repo of targets) {
+          const tracked = await localGit(repo.path, ['ls-tree', '-r', '--name-only', '-z', 'HEAD', '--', ...lesson.files]).catch(() => null);
+          if (tracked === null) continue;
+          readable = true;
+          for (const path of tracked.split('\0').filter(Boolean)) present.add(path);
+          const log = await localGit(repo.path, ['log', '--since=' + since, '--format=%H', 'HEAD', '--', ...lesson.files]).catch(() => '');
+          commits += log.split('\n').filter(Boolean).length;
+        }
+        if (!readable) continue;
+        const missing = lesson.files.filter(path => !present.has(path));
+        results.set(lesson.id, { checked: now(), commits, missing, stale: commits >= staleCommits || missing.length === lesson.files.length });
+      }
+      if (!results.size) return;
+      commit(next => {
+        for (const [id, review] of results) {
+          const lesson = belongs(next.lessons, id, projectId);
+          if (!lesson || lesson.status !== 'accepted') continue;
+          const becameStale = review.stale && !lesson.review?.stale;
+          lesson.review = review;
+          if (becameStale) addJournal(next, projectId, { kind: 'lesson', title: 'Leçon à revalider', repo: lesson.repo, attention: true, path: 'memory',
+            detail: lesson.text.slice(0, 200) + ' — ' + (review.missing.length === lesson.files.length ? 'fichiers supprimés' : review.commits + ' commits sur ses fichiers') });
+        }
+      });
+    } finally {
+      lessonReviews.delete(projectId);
+      lessonReviews.set('at:' + projectId, Date.now());
+    }
+  }
+  function journalEntry(project, entry, lessons, source) {
+    commit(next => {
+      if (entry) addJournal(next, project, entry);
+      if (lessons?.length) addLessons(next, project, lessons, source);
+    });
+  }
+
+  return { projectNotes, memoryContext, mergeTrace, addJournal, addLessons, journalEntry, reviewLessons };
+}

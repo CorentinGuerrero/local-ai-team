@@ -1,0 +1,27 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { previewSeed } from './preview-seed.mjs';
+
+const modules = ['vendor/idiomorph', 'ui', 'memory-view', 'missions', 'dashboard', 'forms', 'app'];
+const [html, css, favicon, adapter, ...sources] = await Promise.all([
+  'public/index.html', 'public/style.css', 'public/favicon.svg', 'scripts/preview-adapter.js',
+  ...modules.map(name => 'public/' + name + '.js'),
+].map(path => readFile(path, 'utf8')));
+const source = sources.map(text => text.replace(/^(?:import|export) \{[^\n]+\}[^\n]*;\n/gm, '')).join('\n');
+const script = 'const previewSeed = ' + JSON.stringify(previewSeed).replace(/</g, '\\u003c') + ';\n' + source
+  .replace('const isPreview = false;', 'const isPreview = true;')
+  .replace(/async function api\(payload\) \{[\s\S]*?\n\}/, () => adapter);
+const tmp = await mkdtemp(join(tmpdir(), 'local-ai-team-preview-'));
+try {
+  const scriptPath = join(tmp, 'preview.mjs');
+  await writeFile(scriptPath, script);
+  execFileSync(process.execPath, ['--check', scriptPath]);
+  await writeFile('Local-AI-Team-apercu.html', html
+    .replace('href="/favicon.svg"', () => 'href="data:image/svg+xml,' + encodeURIComponent(favicon) + '"')
+    .replace('<link rel="stylesheet" href="/style.css">', () => '<style>\n' + css + '\n</style>')
+    .replace('<script src="/app.js" type="module"></script>', () => '<script type="module">\n' + script + '\n</script>'));
+} finally {
+  await rm(tmp, { recursive: true, force: true });
+}

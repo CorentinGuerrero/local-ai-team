@@ -1,0 +1,633 @@
+import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { isMerged, modifiesCI } from './delivery.mjs';
+import { verifyPatch } from './containers.mjs';
+import { develop, review, usesNativeDevelopment } from './development.mjs';
+import { checkoutBranch, prepareRevision, revisionPattern } from './git.mjs';
+import { checkoutIssue, commentOnPull, fetchPullRequest, markPullReady, matchesWorkflowIssue, postPullReview, publishDraft, pullHeadAfter, publishReview, pullBranch, requirePrivateGithubRepo, readIssue, updatePullBranch } from './github.mjs';
+
+// Correction passes the developer may make on a pull request opened first, before a person steps in.
+const maxPullRounds = 2;
+
+export function createMissions(/** @type {import('./types.mjs').ServiceContext} */ { getState, commit, belongs, now, clean, required, modelName, scopedRepos, activeTask,
+  issueVersion, nextQueueOrder, drainQueue, taskUpdate, memoryContext, mergeTrace, addJournal, addLessons, journalEntry, releaseRevisions,
+  missionDir, revisionsDir, intakeDir, testDir }) {
+  // Keeps on the task what memory its agents received, across development steps and review.
+  function recordMemory(id, context) {
+    commit(next => {
+      const current = next.tasks.find(item => item.id === id);
+      if (current) current.memoryUsed = mergeTrace(current.memoryUsed, context.trace);
+    });
+    return context;
+  }
+  function compareTask(project, original, input) {
+    if (!canCompareTask(original)) throw new Error('Cette mission ne peut pas être comparée.');
+    if (input.developer === original.developer || input.reviewer === original.reviewer) {
+      throw new Error('Choisis un autre développeur et un autre relecteur.');
+    }
+    return startTask(project, { kind: 'code', developer: input.developer, reviewer: input.reviewer },
+      undefined, undefined, undefined, undefined, undefined, original);
+  }
+
+  function startTask(project, input, previous, sourceIssue, automatic, objective, draftRef, original = null) {
+    // A pull request opened first stays open for corrections until it is merged.
+    const openPull = previous?.publication?.early && !isMerged(previous);
+    if (previous && (previous.status === 'canceled' || activeTask(previous) || (previous.publication && !openPull))) throw new Error('Cette mission ne peut plus être relancée.');
+    const kind = previous?.kind || input.kind;
+    if (!['code', 'pull'].includes(kind)) throw new Error('Type de mission invalide.');
+    const reviewer = belongs(getState().agents, previous?.reviewer || input.reviewer, project.id);
+    const developer = belongs(getState().agents, previous?.developer || input.developer, project.id);
+    if (!reviewer || (kind === 'code' && (!developer || developer.id === reviewer.id))) throw new Error('Choisis deux agents distincts pour développer et relire, ou un relecteur pour une PR existante.');
+    const reviewModel = previous?.reviewModel ?? modelName(input.reviewModel);
+    const devModel = previous?.devModel ?? modelName(input.devModel);
+    const lead = { ...reviewer, model: reviewModel || reviewer.model || '' };
+    const dev = developer && { ...developer, model: devModel || developer.model || '' };
+    const allowed = scopedRepos(project, reviewer).filter(repo => kind === 'pull' || scopedRepos(project, developer).some(other => other.id === repo.id));
+    const requested = previous?.repos || original?.repos || Object.keys(input).filter(key => key.startsWith('repo:') && input[key] === 'on').map(key => key.slice(5));
+    const repos = kind === 'pull' ? allowed.filter(repo => repo.id === (previous?.repos[0] || input.repo)) : allowed.filter(repo => requested.includes(repo.id));
+    if (!repos.length || (kind === 'code' && (repos.length !== requested.length || repos.length > 6))) throw new Error('Sélectionne jusqu’à six dépôts auxquels tous les agents de la mission ont accès.');
+    const number = kind === 'pull' ? required(previous?.number ?? input.number, 'Le numéro de PR', 12) : '';
+    if (kind === 'pull' && !/^[1-9]\d{0,9}$/.test(number)) throw new Error('Numéro de PR invalide.');
+    const source = belongs(getState().inbox, input.source, project.id);
+    const confidential = Boolean(previous?.confidential || original?.confidential || source?.confidential);
+    if (confidential && (kind !== 'code' || developer.cli !== 'ollama' || reviewer.cli !== 'ollama')) {
+      throw new Error('Choisis deux agents Ollama pour traiter le constat confidentiel.');
+    }
+    /** @type {import('./types.mjs').Task} */
+    const task = {
+      id: previous?.id || randomUUID(), project: project.id, kind, confidential: confidential || undefined,
+      title: confidential ? 'Correction de sécurité confidentielle' : previous?.title || original?.title || (kind === 'pull' ? 'Revue de la PR #' + number : required(input.title, 'Le titre')),
+      instructions: previous?.instructions ?? original?.effectiveInstructions ?? original?.instructions ?? [clean(input.instructions, 6000), source ? source.text.slice(0, 6000) : ''].filter(Boolean).join('\n\n'),
+      objectiveId: previous?.objectiveId || objective?.id,
+      reviewer: reviewer.id, developer: developer?.id, repos: repos.map(repo => repo.id), number,
+      reviewModel, devModel, reviewerModelUsed: lead.model, developerModelUsed: dev?.model,
+      autoFix: previous?.autoFix ?? original?.autoFix ?? input.autoFix === 'on',
+      autoFixUsed: previous?.autoFixUsed || false,
+      fixRounds: previous?.fixRounds || 0,
+      suggestionsRound: previous?.suggestionsRound || false,
+      manualPull: previous?.manualPull || undefined,
+      reviewRequests: previous?.reviewRequests || 0,
+      retryTests: !!(previous?.retryTests && previous.patches?.length),
+      retryDevelopment: kind === 'code' && !!previous?.patches?.length && !previous.retryTests,
+      issue: previous?.issue || original?.issue || sourceIssue,
+      comparison: previous?.comparison,
+      effectiveInstructions: previous?.effectiveInstructions,
+      fixedBrief: previous?.fixedBrief ?? (original?.effectiveInstructions !== undefined),
+      automatic: previous?.automatic ? { ...previous.automatic, stage: 'started', detail: 'Mission relancée.' } : automatic,
+      events: [...(previous?.events || []), { label: 'Mise en file', date: now() }],
+      status: 'queued', date: now(), attempt: (previous?.attempt || 0) + 1,
+      requestedAt: previous?.requestedAt || (objective ? getState().runs.find(run => run.id === objective.id).objective.cycleStartedAt ||
+        getState().runs.find(run => run.id === objective.id).date : previous?.date || now()),
+      interventions: (previous?.interventions || 0) + Number(!!objective?.manual),
+      blockedSince: null,
+      manualRetries: previous?.manualRetries || 0,
+      // The developer receives the whole review: its text, line remarks and non-blocking suggestions.
+      feedback: previous?.patches?.length || previous?.review ? { verdict: previous.review?.verdict, review: previous.review?.comment, remarksByLine: previous.review?.comments,
+        suggestions: previous.review?.suggestions, tests: previous.tests,
+        diffs: (previous.patches || []).map(patch => patch.diff.slice(0, 3500)) } : previous?.feedback,
+    };
+    commit(next => {
+      if (objective) {
+        const goal = next.runs.find(run => run.id === objective.id).objective;
+        Object.assign(goal, { task: task.id, plan: objective.plan, answer: objective.decision });
+        if (objective.remember && objective.decision) {
+          addJournal(next, project.id, { kind: 'decision', title: task.title, detail: objective.decision });
+          next.lessons.unshift({ id: randomUUID(), project: project.id, origin: task.title, status: 'accepted',
+            date: now(), text: objective.decision.slice(0, 300), decided: now() });
+        }
+        task.instructions += '\n\nPlan validé\n' + objective.plan + (objective.decision ? '\nDécision : ' + objective.decision : '');
+        if (goal.criterion) task.instructions += '\n\nCritère de réussite de l’objectif : ' + goal.criterion;
+      }
+      task.order = nextQueueOrder(next);
+      if (previous) Object.assign(next.tasks.find(item => item.id === task.id), { ...task, error: null, review: task.retryTests ? previous.review : null,
+        patches: previous.patches || [], pull: null, tests: [], candidate: null });
+      else next.tasks.unshift(task);
+      if (original) {
+        const patch = original.patches[0];
+        const seed = { path: patch.path, sha: patch.base, origin: patch.origin, branch: patch.branch };
+        task.comparison = { peer: original.id, original: original.id, base: patch.base, seed };
+        belongs(next.tasks, original.id, project.id).comparison = { peer: task.id, original: original.id, base: patch.base };
+      }
+      if (draftRef) Object.assign(belongs(next.inbox, draftRef.id, project.id).issueDrafts.find(item => item.id === draftRef.draft),
+        { task: task.id, status: 'accepted', error: null });
+    });
+    drainQueue();
+    return task.id;
+  }
+
+  async function executeTask(task) {
+    const temporaryBases = [];
+    const currentTask = () => belongs(getState().tasks, task.id, task.project);
+    const canceled = () => {
+      const current = currentTask();
+      return !current || current.status === 'canceled';
+    };
+    const seed = task.comparison?.seed;
+    // Furthest step reached in this attempt, so a quota pause resumes there instead of from scratch.
+    let reached = null;
+    try {
+      const project = getState().projects.find(item => item.id === task.project);
+      const reviewer = belongs(getState().agents, task.reviewer, task.project);
+      const developer = task.kind === 'code' ? belongs(getState().agents, task.developer, task.project) : null;
+      if (!project || !reviewer || (task.kind === 'code' && !developer)) throw new Error('Le projet ou les agents de la mission sont introuvables.');
+      if (task.confidential && (developer?.cli !== 'ollama' || reviewer.cli !== 'ollama')) {
+        throw new Error('Les agents d’une correction confidentielle doivent utiliser Ollama.');
+      }
+      const allowed = scopedRepos(project, reviewer).filter(repo => !developer || scopedRepos(project, developer).some(other => other.id === repo.id));
+      const repos = allowed.filter(repo => task.repos.includes(repo.id));
+      if (repos.length !== task.repos.length) throw new Error('Un dépôt en attente est devenu inaccessible aux agents.');
+      const lead = { ...reviewer, model: task.reviewerModelUsed };
+      const dev = developer && { ...developer, model: task.developerModelUsed };
+      const { kind, number, feedback } = task;
+      const brief = { ...task };
+      const relatedMemory = async files => {
+        const context = await memoryContext(project.id, [brief.title, brief.instructions].join(' '), repos, files);
+        recordMemory(task.id, context);
+        return context;
+      };
+      taskUpdate(task.id, { status: kind === 'pull' ? 'reviewing' : task.retryTests || task.resumeReview ? 'testing' : 'building', waiting: null, resumeReview: false, developmentProgress: null, startedAt: now(), memoryUsed: null });
+      if (project.sample) {
+        await new Promise(done => setTimeout(done, 550));
+        const diff = 'diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n # Running Coach\n+Afficher la prochaine séance depuis le tableau de bord.\n';
+        taskUpdate(task.id, {
+          status: 'ready', summary: 'Exemple de changement proposé.', review: { verdict: 'ready', comment: 'Exemple de revue. Vérifier le comportement lorsque le planning est vide.' },
+          ...(kind === 'pull' ? { pull: { name: repos[0].name, sha: 'exemple', diff, number } } : { patches: repos.map(repo => ({ id: repo.id, name: repo.name, sha: 'exemple', diff, branch: 'main' })) }),
+        });
+        return;
+      }
+      if (kind === 'pull') {
+        const repo = repos[0];
+        const pull = await fetchPullRequest(repo, number);
+        const recordedTest = getState().tasks.filter(item => item.project === project.id && item.kind === 'code')
+          .sort((a, b) => b.date.localeCompare(a.date))
+          .map(item => {
+            const patch = item.patches?.find(entry => entry.id === repo.id && entry.sha === pull.sha && entry.origin === pull.origin);
+            return patch && item.tests?.find(test => test.sha === patch.sha && test.repo === patch.name);
+          }).find(Boolean);
+        const evidence = recordedTest ? [recordedTest] : [];
+        taskUpdate(task.id, { pull, tests: evidence, title: '#' + number + ' · ' + pull.title });
+        const result = await review({ ...brief, pull, tests: evidence, memory: await relatedMemory(pull.files) }, lead, [pull]);
+        saveHandoff(task, '', result);
+        taskUpdate(task.id, { review: result, status: 'ready' });
+        journalEntry(project.id, { kind: 'review', agent: reviewer.id, title: 'PR #' + number + ' relue par ' + reviewer.name, detail: pull.title, links: [pull.url].filter(Boolean) },
+          result.lessons, { agent: reviewer.id, origin: task.title, repo: repo.id });
+      } else {
+        let previousPatches = task.patches || [];
+        let resumeReview = Boolean(task.resumeReview && previousPatches.length &&
+          previousPatches.every(patch => task.tests?.some(test => test.sha === patch.sha && test.repo === patch.name)));
+        // Someone may have pushed on the open PR since (e.g. « Update branch » on GitHub): the correction
+        // then starts from that head, otherwise it could not be pushed without discarding their commits.
+        let pullHead = null;
+        if (task.publication?.early && previousPatches.length === 1) {
+          pullHead = await pullHeadAfter(previousPatches[0].path, task.publication.links[previousPatches[0].id], task.publication.sha);
+          if (canceled()) return;
+          if (pullHead) {
+            resumeReview = false;
+            taskUpdate(task.id, { publication: { ...currentTask().publication, sha: pullHead.sha } });
+          }
+        }
+        let checkpoint = !pullHead && !task.retryDevelopment && (task.objectiveId || task.retryTests || resumeReview) && previousPatches.length;
+        if (task.issue && !task.fixedBrief) {
+          const issue = await readIssue(task.issue.origin, task.issue.number);
+          if (canceled()) return;
+          if (issue.state !== 'open') throw new Error('L’issue GitHub est fermée.');
+          if (task.automatic && !matchesWorkflowIssue(issue, task.automatic.label)) throw new Error('L’issue ne remplit plus les conditions de prise en charge.');
+          brief.instructions = [issue.body, brief.instructions].filter(Boolean).join('\n\n');
+          const version = issueVersion(issue);
+          if (task.comparison && version !== task.issue.version) throw new Error('Le brief GitHub a changé depuis la proposition de départ.');
+          if (previousPatches.length && version !== task.issue.version) {
+            checkpoint = false;
+            resumeReview = false;
+            delete brief.developmentProgress;
+            taskUpdate(task.id, { status: 'building', patches: [], retryTests: false, retryDevelopment: false, review: null });
+            releaseRevisions(previousPatches);
+            previousPatches = [];
+          }
+          taskUpdate(task.id, { issue: { ...task.issue, version } });
+        }
+        if (canceled()) return;
+        if (task.issue) taskUpdate(task.id, { effectiveInstructions: brief.instructions });
+        const bases = [];
+        if (!checkpoint) {
+          if (previousPatches.length) brief.instructions += '\n\nCorrige la proposition existante selon les retours de revue et de test. Conserve les changements déjà réalisés qui ne demandent pas de correction.';
+          // After an approval with suggestions, the developer applies them like an author answering a review.
+          if (previousPatches.length && task.feedback?.verdict === 'ready') brief.instructions += '\n\nLe tech lead a validé la proposition avec des suggestions non bloquantes et des remarques par ligne. Applique celles qui sont pertinentes. Pour chacune que tu écartes, explique pourquoi dans ton résumé.';
+          for (const repo of repos) {
+            const previous = previousPatches.find(patch => patch.id === repo.id);
+            if (previous) {
+              // On a pull request opened first, the correction extends the published commit so it can be pushed on top,
+              // even when the previous pass failed its tests and was never pushed.
+              if (pullHead) {
+                bases.push({ ...repo, path: previous.path, originalBase: pullHead.base, commitParent: pullHead.sha,
+                  revision: { sha: pullHead.sha, origin: previous.origin, branch: previous.branch } });
+                continue;
+              }
+              bases.push({ ...repo, path: previous.path, originalBase: previous.base, ...(task.publication?.early ? { commitParent: task.publication.sha } : {}),
+                revision: { sha: previous.sha, origin: previous.origin, branch: previous.branch } });
+              continue;
+            }
+            if (seed) {
+              bases.push({ ...repo, path: seed.path, revision: { sha: seed.sha, origin: seed.origin, branch: seed.branch } });
+              continue;
+            }
+            const base = task.issue ? await checkoutIssue(repo, task.issue, intakeDir) : await checkoutBranch(repo, intakeDir);
+            if (base.path !== repo.path) temporaryBases.push(base.path);
+            bases.push(base);
+          }
+        }
+        const plan = checkpoint ? { summary: task.summary, lessons: task.developmentLessons || [] }
+          : await develop({ ...brief, memory: await relatedMemory(previousPatches.flatMap(patch => patch.files || [])) }, bases, dev, feedback, relatedMemory);
+        if (canceled()) return;
+        const patches = checkpoint ? task.patches : await prepareRevision(task, plan, revisionsDir);
+        if (canceled()) {
+          if (!checkpoint) releaseRevisions(patches);
+          return;
+        }
+        const containerOnly = checkpoint
+          ? task.containerOnlyTests === true
+          : dev.cli === 'claude' && usesNativeDevelopment(dev, repos.length);
+        taskUpdate(task.id, { status: 'testing', error: null, patches, summary: plan.summary, developmentLessons: plan.lessons,
+          retryDevelopment: false, containerOnlyTests: containerOnly });
+        if (seed) {
+          taskUpdate(task.id, { comparison: { ...currentTask().comparison, seed: undefined } });
+          releaseRevisions([seed]);
+        }
+        if (!checkpoint) releaseRevisions(previousPatches);
+        const tests = resumeReview ? [...task.tests] : [];
+        for (const patch of resumeReview ? [] : patches) {
+          const configuredRepo = repos.find(repo => repo.id === patch.id);
+          tests.push({ repo: patch.name, sha: patch.sha, ...await verifyPatch(patch, configuredRepo?.test, testDir, { containerOnly }) });
+          if (canceled()) return;
+          taskUpdate(task.id, { tests: [...tests] });
+        }
+        reached = 'tested';
+        // In the draft workflow the developer opens the pull request as soon as the tests pass, and the
+        // tech lead reviews it there, like in a team. CI changes still go through manual validation.
+        const pullFirst = !task.comparison && (task.automatic?.mode === 'draft' || task.publication?.early) && task.kind === 'code' && patches.length === 1 && !task.confidential &&
+          !patches[0].files.some(modifiesCI) && !tests.some(test => test.state === 'failed');
+        const opened = pullFirst ? await openPullFirst(project, task.id, patches[0], plan.summary, tests) : null;
+        const pullUrl = opened?.url || null;
+        const previousApproval = checkpoint && task.retryTests && task.review?.verdict === 'ready' ? task.review : null;
+        if (!previousApproval) taskUpdate(task.id, { status: 'reviewing' });
+        const result = previousApproval || await review({ ...brief, tests, memory: await relatedMemory(patches.flatMap(patch => patch.files || [])) }, lead, patches);
+        if (canceled()) return;
+        saveHandoff(task, plan.summary, result);
+        const failedTests = tests.filter(test => test.state === 'failed');
+        const status = failedTests.length ? 'changes' : result.verdict;
+        const retryTests = result.verdict === 'ready' && failedTests.length > 0 && failedTests.every(test => test.infrastructure);
+        const rounds = task.fixRounds || 0;
+        // On a PR opened first, an approval that still carries suggestions or line remarks gets one
+        // suggestions pass before a person reviews it, within the same budget of correction passes.
+        const polishing = pullFirst && status === 'ready' && task.autoFix && !task.suggestionsRound && rounds < maxPullRounds &&
+          (result.suggestions?.length > 0 || result.comments?.length > 0);
+        // A correction whose tests fail is not pushed, but it still belongs to the PR and its budget of passes.
+        const onPull = pullFirst || Boolean(task.publication?.early);
+        const correcting = polishing || (status === 'changes' && !retryTests && task.autoFix && (onPull ? rounds < maxPullRounds : !task.autoFixUsed));
+        const pullOutcome = pullUrl ? await reviewOnPull(task, pullUrl, patches[0], result, status === 'ready' && !polishing, reviewer) : null;
+        taskUpdate(task.id, { review: result, status, retryTests, candidate: randomUUID() });
+        if (opened?.blocked) {
+          commit(next => {
+            const current = belongs(next.tasks, task.id, task.project);
+            if (current?.automatic?.policy === task.automatic.policy) Object.assign(current.automatic, { stage: 'blocked',
+              detail: 'L’issue a été modifiée ou ne remplit plus les conditions de prise en charge : la PR n’a pas été ouverte.' });
+          });
+        }
+        if (pullUrl) {
+          const detail = pullOutcome?.error ? 'Revue non publiée sur la PR : ' + pullOutcome.error
+            : polishing ? 'Le tech lead a validé la PR avec des suggestions. Le développeur les traite avant ta revue.'
+            : status === 'ready' ? 'Le tech lead a validé la PR : elle est prête pour ta revue.'
+            : correcting ? 'Le tech lead demande des corrections sur la PR. Le développeur les prépare.'
+            : 'Le tech lead demande encore des corrections après ' + rounds + ' passage(s) : la PR attend ton intervention.';
+          commit(next => {
+            const current = belongs(next.tasks, task.id, task.project);
+            if (current?.automatic?.policy !== task.automatic.policy) return;
+            Object.assign(current.automatic, { stage: correcting ? 'started' : 'draft', detail });
+            if (!correcting && !task.confidential) addJournal(next, project.id, { kind: 'review', agent: reviewer.id, repo: patches[0].id, attention: true,
+              path: 'mission/' + project.id + '/' + task.id, title: (status === 'ready' ? 'PR prête pour ta revue · ' : 'PR en attente de ton intervention · ') + task.title,
+              links: [pullUrl] });
+          });
+        }
+        commit(next => {
+          if (!task.confidential) addJournal(next, project.id, { kind: 'mission', agent: developer.id, title: '« ' + task.title + ' » ' +
+            (status === 'ready' ? 'prête à valider' : retryTests ? 'en attente des tests' : 'renvoyée en correction') +
+            (previousApproval ? '' : ' (' + developer.name + ' → ' + reviewer.name + ')'), detail: plan.summary.slice(0, 400), repo: repos.length === 1 ? repos[0].id : undefined,
+            attention: status === 'ready' && !task.automatic, path: 'mission/' + project.id + '/' + task.id });
+          if (!task.confidential && (!checkpoint || resumeReview)) addLessons(next, project.id, plan.lessons, { agent: developer.id, origin: task.title, repo: repos.length === 1 ? repos[0].id : undefined, files: patches.flatMap(patch => patch.files || []) });
+          if (!task.confidential && !previousApproval) addLessons(next, project.id, result.lessons, { agent: reviewer.id, origin: task.title, repo: repos.length === 1 ? repos[0].id : undefined, files: patches.flatMap(patch => patch.files || []) });
+        });
+        const goal = getState().runs.find(run => run.id === task.objectiveId)?.objective;
+        if (status === 'ready' && goal?.mode === 'draft' && !currentTask().comparison) {
+          const current = getState().tasks.find(item => item.id === task.id);
+          try {
+            if (patches.some(patch => patch.files.some(modifiesCI))) throw new Error('Valide manuellement la modification de la CI.');
+            await sendTask(project, current, { approved: 'on', revision: current.candidate, text: plan.summary + '\n\n' + result.comment });
+          } catch (error) {
+            taskUpdate(task.id, { error: error.message });
+          }
+        }
+        if (correcting) {
+          const current = getState().tasks.find(item => item.id === task.id);
+          startTask(project, {}, { ...current, autoFixUsed: true, fixRounds: rounds + 1, suggestionsRound: current.suggestionsRound || polishing });
+        }
+      }
+    } catch (error) {
+      if (canceled()) return;
+      if (error.quota) {
+        taskUpdate(task.id, { status: 'queued', error: null, waiting: error.quota, resumeReview: reached === 'tested',
+          developmentProgress: reached ? null : error.progress || null });
+        return;
+      }
+      // On an open PR the developer may set the remarks aside: its answer goes on the PR and the mission
+      // returns to its last review and tests instead of failing.
+      if (error.noChange && task.publication?.early && task.patches?.length && task.feedback) {
+        const url = task.publication.links[task.patches[0].id];
+        await commentOnPull(url, '**Réponse du développeur · aucune modification**\n\n' + (error.explanation || error.message),
+          '<!-- local-ai-team-answer:' + task.id + ':' + task.attempt + ' -->').catch(() => {});
+        const { verdict, review: comment, remarksByLine, suggestions, tests } = task.feedback;
+        taskUpdate(task.id, { status: verdict === 'changes' ? 'changes' : 'ready', error: null, tests: tests || [], candidate: randomUUID(),
+          review: verdict ? { verdict, comment, comments: remarksByLine || [], suggestions: suggestions || [] } : null });
+        commit(next => {
+          const current = belongs(next.tasks, task.id, task.project);
+          if (current?.automatic) Object.assign(current.automatic, { stage: 'draft', detail: 'Le développeur n’a rien modifié et a répondu sur la PR.' });
+        });
+        return;
+      }
+      // Work stopped by the step limit is kept, so a retry continues it instead of starting over.
+      taskUpdate(task.id, { status: 'failed', error: error.message.slice(0, 900), developmentProgress: !reached && error.progress ? error.progress : null });
+      if (!task.confidential) journalEntry(task.project, { kind: 'failure', attention: true, path: 'mission/' + task.project + '/' + task.id, title: '« ' + (getState().tasks.find(item => item.id === task.id)?.title || task.title) + ' » a échoué', detail: error.message.slice(0, 300) });
+    } finally {
+      if (canceled()) {
+        const current = currentTask();
+        if (current?.comparison?.seed) taskUpdate(task.id, { comparison: { ...current.comparison, seed: undefined } });
+        releaseRevisions([...(current?.patches || []), seed].filter(Boolean));
+      }
+      await Promise.all(temporaryBases.map(path => rm(path, { recursive: true, force: true }).catch(() => {})));
+    }
+  }
+
+  // Opens the draft pull request for the first tested revision, or pushes a correction onto it.
+  async function openPullFirst(project, taskId, patch, summary, tests) {
+    const task = getState().tasks.find(item => item.id === taskId);
+    // GitHub writes stop if the workflow is paused or changed, or the mission was canceled or restarted.
+    // A pass you asked for on an open PR (manualPull) only stops if the mission was canceled or restarted.
+    const mayWrite = () => {
+      const current = getState().tasks.find(item => item.id === taskId);
+      if (!current || current.status === 'canceled' || current.attempt !== task.attempt) return false;
+      if (current.manualPull) return true;
+      const config = getState().projects.find(item => item.id === task.project)?.autonomy;
+      if (current.comparison) return false;
+      return Boolean(config && !config.paused && ['draft', 'merge'].includes(config.mode) && config.id === current.automatic?.policy && config.repos.includes(patch.id));
+    };
+    if (!mayWrite()) throw new Error('Le workflow a été mis en pause ou modifié avant l’ouverture de la PR.');
+    // The issue may have been assigned or edited during development: nothing is published then.
+    if (!task.manualPull && task.issue) {
+      const issue = await readIssue(task.issue.origin, task.issue.number);
+      if (!matchesWorkflowIssue(issue, task.automatic?.label) || issueVersion(issue) !== task.issue.version) return { blocked: true };
+    }
+    const publication = task.publication;
+    if (publication?.early) {
+      if (publication.sha !== patch.sha) {
+        await updatePullBranch(patch, publication.branch, publication.sha, mayWrite);
+        taskUpdate(taskId, { publication: { ...publication, sha: patch.sha } });
+        // The developer answers the review in the PR conversation, with what changed and what was set aside.
+        await commentOnPull(publication.links[patch.id], '**Réponse du développeur · ' + patch.sha.slice(0, 7) + '**\n\n' + summary,
+          '<!-- local-ai-team-answer:' + taskId + ':' + patch.sha + ' -->').catch(() => {});
+      }
+      return { url: publication.links[patch.id] };
+    }
+    const testLines = tests.map(test => '- ' + test.repo + ' · ' + ({ passed: 'tests réussis', skipped: 'tests non configurés', failed: 'tests en échec' })[test.state] +
+      (test.command ? ' (`' + test.command + '`)' : ''));
+    const text = [summary, '### Tests', testLines.join('\n') || '- Aucun test configuré.', task.issue ? 'Closes #' + task.issue.number : '',
+      '_PR ouverte par le développeur de Local AI Team. Le tech lead la relit ici avant de la passer en revue._'].filter(Boolean).join('\n\n');
+    const url = await publishDraft(task, patch, text, { draft: true, mayWrite });
+    taskUpdate(taskId, { publication: { text, links: { [patch.id]: url }, draft: true, state: 'done', early: true, branch: pullBranch(task, patch.sha), sha: patch.sha } });
+    commit(next => {
+      const current = belongs(next.tasks, taskId, task.project);
+      if (current?.automatic) current.automatic.detail = 'PR ouverte en brouillon. Revue du tech lead en cours.';
+      if (!task.confidential) addJournal(next, project.id, { kind: 'publication', repo: patch.id, title: 'PR ouverte en brouillon pour « ' + task.title + ' »', links: [url] });
+    });
+    return { url };
+  }
+
+  // Posts the tech lead's review on the pull request and takes it out of draft when approved.
+  async function reviewOnPull(task, url, patch, result, approved, reviewer) {
+    try {
+      const verdict = approved ? 'Validée, prête pour ta revue' : result.verdict === 'ready' ? 'Validée avec suggestions, le développeur les traite' : 'Corrections demandées';
+      const suggestions = result.suggestions?.length ? '\n\n**Suggestions**\n\n' + result.suggestions.map(item => '- ' + item).join('\n') : '';
+      await postPullReview(url, patch.sha, '**Revue du tech lead · ' + (reviewer.name || 'Tech lead') + ' · ' + verdict + '**\n\n' + result.comment + suggestions,
+        '<!-- local-ai-team-review:' + task.id + ':' + patch.sha + ':' + (task.reviewRequests || 0) + ' -->', result.comments || [], patch.diff);
+      if (approved) {
+        await markPullReady(url);
+        const current = getState().tasks.find(item => item.id === task.id);
+        taskUpdate(task.id, { publication: { ...current.publication, draft: false } });
+      }
+      return {};
+    } catch (error) {
+      return { error: error.message.slice(0, 300) };
+    }
+  }
+
+  function saveHandoff(task, summary, result) {
+    writeFileSync(join(missionDir, task.id + '-' + task.attempt + '.md'), [
+      '# ' + task.title, summary, '## Revue', result.comment,
+    ].filter(Boolean).join('\n\n') + '\n', { mode: 0o600 });
+  }
+
+  async function sendTask(project, task, input, /** @type {{ mayWrite?: () => boolean, human?: boolean }} */ { mayWrite, human = false } = {}) {
+    task = belongs(getState().tasks, task.id, project.id);
+    const peer = belongs(getState().tasks, task?.comparison?.peer, project.id);
+    if (!task) throw new Error('Mission introuvable.');
+    if (task.comparison && (!peer || peer.publication || !human)) throw new Error('La comparaison exige une validation manuelle d’une seule variante.');
+    const automatic = Boolean(mayWrite);
+    if (project.sample) throw new Error('Utilise un projet avec un dépôt GitHub pour publier une vraie proposition.');
+    if (activeTask(task)) throw new Error('Une opération est déjà en cours.');
+    const revision = task.kind === 'pull' ? task.pull?.sha : task.candidate;
+    if (task.status !== 'ready' || !revision || input.revision !== revision || input.approved !== 'on') throw new Error('Ouvre la dernière revue et confirme la publication.');
+    if (task.publication?.state === 'done') throw new Error('La publication est déjà terminée.');
+    const text = required(input.text, 'Le texte à publier', 16000);
+    const draft = task.publication?.draft ?? !(automatic && task.automatic.mode === 'merge' && project.autonomy.mode === 'merge');
+    const publication = task.publication || { text, links: {}, draft };
+    if (task.kind === 'code' && task.patches.some(patch => !patch.origin || !patch.branch)) throw new Error('Chaque dépôt modifié doit avoir un remote origin GitHub et une branche locale active.');
+    if (task.confidential && !draft) throw new Error('Une correction confidentielle se publie en brouillon.');
+    if (publication.text !== text) throw new Error('La reprise doit utiliser le texte déjà validé.');
+    taskUpdate(task.id, { publication: { ...publication, state: 'sending' }, error: null,
+      interventions: (task.interventions || 0) + Number(human && task.kind === 'code') });
+    const links = { ...publication.links };
+    try {
+      if (task.kind === 'pull') {
+        links.review = await publishReview(task, text);
+      } else {
+        for (const patch of task.patches) {
+          if (links[patch.id]) continue;
+          if (mayWrite && !mayWrite()) throw new Error('Le workflow ou la configuration des tests a changé.');
+          if (task.confidential) await requirePrivateGithubRepo(patch.origin);
+          links[patch.id] = await publishDraft(task, patch, text, { draft, mayWrite });
+          taskUpdate(task.id, { publication: { ...publication, links: { ...links }, state: 'sending' } });
+        }
+      }
+      if (peer) {
+        const other = belongs(getState().tasks, peer.id, project.id);
+        const running = activeTask(other) && other.status !== 'queued';
+        const date = now();
+        commit(next => {
+          const winner = belongs(next.tasks, task.id, project.id);
+          const loser = belongs(next.tasks, peer.id, project.id);
+          winner.publication = { ...publication, links, state: 'done' };
+          winner.blockedSince = null;
+          (winner.events ||= []).push({ date, label: 'Publié' });
+          if (loser.status !== 'canceled') {
+            (loser.events ||= []).push({ date, label: 'Annulée' });
+            Object.assign(loser, { status: 'canceled', blockedSince: null, candidate: null, waiting: null });
+          }
+          if (!running) delete loser.comparison.seed;
+          const goal = belongs(next.runs, loser.objectiveId, project.id)?.objective;
+          if (goal?.task === loser.id) {
+            goal.task = winner.id;
+            winner.objectiveId = loser.objectiveId;
+            delete loser.objectiveId;
+          }
+          addJournal(next, project.id, { kind: 'decision', title: 'Comparaison · ' + task.title,
+            detail: 'Variante retenue ' + winner.id + ' · ' + winner.developer + ' → ' + winner.reviewer,
+            path: 'mission/' + project.id + '/' + winner.id, links: Object.values(links) });
+        });
+        if (!running) releaseRevisions([...(other.patches || []), other.comparison.seed].filter(Boolean));
+        drainQueue();
+      } else {
+        taskUpdate(task.id, { publication: { ...publication, links, state: 'done' } });
+      }
+      if (!task.confidential) journalEntry(project.id, { kind: 'publication', title: (task.kind === 'pull' ? 'Revue publiée pour ' : 'PR publiée pour ') + '« ' + task.title + ' »' +
+        (automatic ? ' par le workflow' : ''), links: Object.values(links) });
+      if (task.kind === 'code') releaseRevisions(task.patches);
+    } catch (error) {
+      taskUpdate(task.id, { publication: { ...publication, links, state: 'failed' }, error: error.message.slice(0, 900) });
+      throw error;
+    }
+  }
+
+  async function prepareGithubCorrection(task, repo, access, feedback) {
+    const project = getState().projects.find(item => item.id === task.project);
+    const developer = belongs(getState().agents, task.developer, task.project);
+    const reviewer = belongs(getState().agents, task.reviewer, task.project);
+    if (!developer || !reviewer || !scopedRepos(project, developer).some(item => item.id === repo.id) ||
+        !scopedRepos(project, reviewer).some(item => item.id === repo.id)) throw new Error('L’équipe ne peut plus accéder au dépôt.');
+    await mkdir(intakeDir, { recursive: true, mode: 0o700 });
+    const path = await mkdtemp(join(intakeDir, 'repair-'));
+    let patches;
+    try {
+      const base = await access.checkout(path, repo);
+      const brief = { ...task, instructions: task.instructions + '\nCorrige le retour GitHub sur la PR existante.',
+        memory: recordMemory(task.id, await memoryContext(task.project, task.title, [repo], task.patches[0].files)) };
+      const plan = await develop(brief, [base], { ...developer, model: task.developerModelUsed, agenticDevelopment: true }, feedback);
+      patches = await prepareRevision(task, plan, revisionsDir);
+      const [patch] = patches;
+      if (patch.files.some(modifiesCI)) throw new Error('Les modifications de CI exigent une validation manuelle.');
+      const result = await verifyPatch(patch, repo.test, testDir,
+        { containerOnly: developer.cli === 'claude' && usesNativeDevelopment(developer, 1) });
+      if (result.state !== 'passed') throw new Error('Les tests de la correction échouent : ' + String(result.note || result.output || result.state).slice(0, 300));
+      const tests = [{ ...result, repo: patch.name, sha: patch.sha }];
+      const verdict = await review({ ...brief, tests, githubFeedback: feedback }, { ...reviewer, model: task.reviewerModelUsed }, patches);
+      if (verdict.verdict !== 'ready') throw new Error('La revue interne de la correction demande une intervention.');
+      return { patch, tests, review: verdict };
+    } catch (error) {
+      if (patches) releaseRevisions(patches);
+      throw error;
+    } finally {
+      await rm(path, { recursive: true, force: true });
+    }
+  }
+
+  // Actions on a PR the team opened first and that is not merged yet.
+  function openPullTask(task) {
+    if (!task || task.kind !== 'code' || !task.publication?.early || isMerged(task) || task.status === 'canceled' || activeTask(task)) {
+      throw new Error('Cette action concerne une PR ouverte par l’équipe, quand aucune étape n’est en cours.');
+    }
+  }
+  // The last review and tests of an open PR. A pass that was restarted or interrupted has cleared them
+  // from the mission, but the feedback handed to the developer keeps them.
+  function lastReview(task) {
+    if (task.review) return { review: task.review, tests: task.tests || [] };
+    const feedback = task.feedback;
+    if (!feedback?.verdict) return { review: null, tests: feedback?.tests || [] };
+    return { review: { verdict: feedback.verdict, comment: feedback.review, comments: feedback.remarksByLine || [], suggestions: feedback.suggestions || [] },
+      tests: feedback.tests || [] };
+  }
+  // Sends the tech lead's last review back to the developer, who pushes a correction on the PR.
+  function addressReview(project, task) {
+    openPullTask(task);
+    const { review, tests } = lastReview(task);
+    if (!review) throw new Error('Aucune revue du tech lead à traiter. Redemande une revue.');
+    // Asked by a person, the pass gets a fresh budget of correction passes, e.g. if its tests fail.
+    return startTask(project, {}, { ...task, review, tests, manualPull: true, fixRounds: 0, interventions: (task.interventions || 0) + 1 });
+  }
+  // Has the tech lead review the commit currently on the PR again, without a new development pass.
+  function requestReview(project, task) {
+    openPullTask(task);
+    const patch = task.patches?.[0];
+    const tests = lastReview(task).tests.filter(test => test.sha === patch?.sha && test.repo === patch?.name);
+    if (!patch || patch.sha !== task.publication.sha || !tests.length) {
+      throw new Error('Les tests du dernier commit manquent : utilise « Traiter les remarques du TL ».');
+    }
+    commit(next => {
+      const current = belongs(next.tasks, task.id, task.project);
+      Object.assign(current, { status: 'queued', resumeReview: true, tests, retryTests: false, retryDevelopment: false, review: null, error: null, waiting: null,
+        manualPull: true, suggestionsRound: false, reviewRequests: (current.reviewRequests || 0) + 1, order: nextQueueOrder(next),
+        interventions: (current.interventions || 0) + 1, events: [...(current.events || []), { label: 'Revue redemandée', date: now() }] });
+      if (current.automatic) Object.assign(current.automatic, { stage: 'started', detail: 'Revue du tech lead redemandée.' });
+    });
+    drainQueue();
+    return task.id;
+  }
+
+  return { startTask, compareTask, executeTask, sendTask, prepareGithubCorrection, addressReview, requestReview };
+}
+
+export function canCompareTask(task) {
+  return Boolean(task?.kind === 'code' && ['ready', 'changes'].includes(task.status) &&
+    !task.publication && !task.comparison && task.repos.length === 1 && task.patches?.length === 1 &&
+    task.patches[0].id === task.repos[0] && task.patches[0].path && revisionPattern.test(task.patches[0].base));
+}
+
+// Sum execution intervals across attempts, excluding time spent in the queue.
+function duration(events, status) {
+  let total = 0;
+  let started = null;
+  for (const { label, date } of events || []) {
+    if (label === 'Développement' || label === 'Tests') started ??= Date.parse(date);
+    if (started !== null && ['Prêt à valider', 'Corrections demandées', 'Tests bloqués', 'Échec', 'En attente du quota', 'Mise en file', 'Annulée'].includes(label)) {
+      total += Date.parse(date) - started;
+      started = null;
+    }
+  }
+  return total + (started !== null && ['building', 'testing', 'reviewing'].includes(status) ? Date.now() - started : 0);
+}
+
+export function comparisonResults(task, state) {
+  if (!task.comparison) return undefined;
+  const variants = state.tasks.filter(item => item.project === task.project && [task.id, task.comparison.peer].includes(item.id));
+  return variants.sort((a, b) => Number(b.id === task.comparison.original) - Number(a.id === task.comparison.original)).map(variant => {
+    const diff = variant.comparison?.diff || comparisonDiff(variant.patches);
+    return { id: variant.id, developer: variant.developer, reviewer: variant.reviewer,
+      developerModel: variant.developerModelUsed, reviewerModel: variant.reviewerModelUsed,
+      status: variant.status, publication: variant.publication?.state, selected: variant.publication?.state === 'done', verdict: variant.review?.verdict,
+      tests: (variant.tests || []).map(({ state, infrastructure }) => ({ state, infrastructure })), diff,
+      calls: (state.usage || []).filter(entry => entry.project === variant.project && entry.mission === variant.id).length,
+      durationMs: duration(variant.events, variant.status) };
+  });
+}
+
+export function comparisonDiff(patches = []) {
+  const diff = { files: 0, added: 0, removed: 0 };
+  for (const patch of patches) {
+    diff.files += patch.files?.length || 0;
+    let insideHunk = false;
+    for (const line of (patch.diff || '').split('\n')) {
+      if (line.startsWith('diff --git ')) insideHunk = false;
+      else if (line.startsWith('@@ ')) insideHunk = true;
+      else if (insideHunk && line.startsWith('+')) diff.added++;
+      else if (insideHunk && line.startsWith('-')) diff.removed++;
+    }
+  }
+  return diff;
+}

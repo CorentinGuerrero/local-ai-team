@@ -1,0 +1,269 @@
+# Local AI Team
+
+Local AI Team coordonne des agents configurables pour analyser tes dépôts Git, préparer des modifications, lancer les tests et relire le diff. Sur un dépôt GitHub, l’outil peut aussi publier les issues et les pull requests (PR).
+
+[Contribuer](CONTRIBUTING.md) · [Signaler une vulnérabilité](SECURITY.md) · [Licence MIT](LICENSE)
+
+## Vue d’ensemble
+
+Local AI Team est un service Node.js qui tourne sur ta machine. Son interface web, servie sur `127.0.0.1:4317`, envoie ses demandes à `server.mjs`. Le serveur confie les analyses et missions aux agents (Claude Code, Codex, GitHub Copilot ou Ollama), applique leurs propositions dans des copies Git isolées, lance les tests dans un conteneur sans réseau, puis fait relire le résultat avant toute publication sur GitHub.
+
+### Architecture
+
+```mermaid
+flowchart LR
+  U["Toi · navigateur"] -->|"HTTP 127.0.0.1:4317"| UI["Interface · public/"]
+  UI -->|"API et /api/events"| S["server.mjs"]
+  S --> ST["storage.mjs"]
+  ST --> DB[(".data/local-ai-team.sqlite")]
+  S -->|"développement et revue"| D["development.mjs"]
+  S -->|"analyses"| R["runner.mjs"]
+  D --> R
+  R -->|"CLI"| AI["Claude Code · Codex · Copilot"]
+  R -->|"HTTP 127.0.0.1:11434"| OL["Ollama"]
+  D --> G["git.mjs"]
+  D --> C["containers.mjs"]
+  S --> H["github.mjs"]
+  G -->|"git"| REPO["Dépôts locaux"]
+  C -->|"conteneur sans réseau"| T["Docker ou Podman"]
+  H -->|"gh"| GH["GitHub"]
+```
+
+### Fichiers
+
+| Fichier | Rôle |
+| --- | --- |
+| `server.mjs` et `routes/` | Serveur local et actions de l’API, regroupées par domaine. |
+| `automation.mjs` et `delivery.mjs` | Suivi des étapes, contrôles de publication et métriques de livraison. |
+| `memory.mjs` | Sélection du contexte de mission à partir de la mémoire du projet. |
+| `missions.mjs` | Exécution des missions, de la préparation à la publication. |
+| `development.mjs` | Développement (sélection de fichiers, boucle agentique, mode Codex), revue et discussions. |
+| `git.mjs` | Révisions de départ, copies Git isolées, chemins autorisés et révisions proposées. |
+| `containers.mjs` | Choix de Docker ou Podman et exécution des tests, en conteneur ou sur la machine. |
+| `github.mjs` | Appels à GitHub CLI : issues, PR, checks, merge et retours de correction. |
+| `process.mjs` | Lancement des commandes externes avec délai et taille de sortie bornés. |
+| `project-memory.mjs` | Notes, journal et leçons du projet, et contexte de mémoire envoyé aux agents. |
+| `analysis-runs.mjs` | Exécution des analyses, planifications et discussions, et brouillons d’issues. |
+| `objectives.mjs` | Objectifs, envoi des issues, suivi des PR fusionnées et commandes de vérification. |
+| `types.d.mts` | Types de l’état partagés par les modules via JSDoc. |
+| `notify.mjs` | Notifications macOS et webhook quand une décision attend la personne. |
+| `mcp-server.mjs` | Serveur MCP (stdio) qui expose la mémoire du projet aux sessions Claude Code ou Codex. |
+| `runner.mjs` | Appels aux CLI d’agents et à Ollama, prompts d’analyse, extraction des propositions et des leçons. |
+| `storage.mjs` | Persistance SQLite dans `.data/local-ai-team.sqlite` et migration depuis l’ancien `atelier.json`. |
+| `public/` | Interface et modules pour les vues, les missions et les formulaires. `public/vendor/idiomorph.js` (0BSD, copié sans modification) met à jour la page sans perdre les sections ouvertes, le focus ni la saisie. |
+| `scripts/` | `doctor.mjs` (diagnostic), `exercise.mjs` (dépôt d’exercice), `build-preview.mjs` (aperçu hors ligne), `preview-seed.mjs` (données de l’aperçu) et `preview-adapter.js` (adaptateur de l’aperçu). |
+| `Local-AI-Team-apercu.html` | Aperçu hors ligne généré par `npm run preview`, non versionné. La CI le publie en artefact. |
+| `.github/workflows/ci.yml` | CI GitHub : `npm run check`, `npm run typecheck`, `npm test` et `npm run preview` (aperçu publié en artefact). |
+| `CONTRIBUTING.md` | Guide pour vérifier les changements et reconstruire l’aperçu. |
+| `package.json` | Scripts npm et version minimale de Node.js (22.13). |
+
+### Flux de données
+
+1. Création d’un projet : le dépôt est sélectionné localement ou cloné depuis GitHub, puis enregistré dans la base SQLite `.data/local-ai-team.sqlite`.
+2. Pour une analyse ou une mission, le serveur assemble le contexte : notes partagées, leçons validées, journal récent et extraits Git (README, `package.json`, derniers commits, liste des fichiers).
+3. `runner.mjs` envoie ce prompt au CLI choisi sur son entrée standard, ou à Ollama en local. Les réponses des CLI sont limitées à 200 Ko, et les analyses sont tronquées à 30 000 caractères.
+4. Une mission de code applique les fichiers proposés dans des copies Git isolées, lance les tests dans un conteneur sans réseau sur la révision concernée, puis fait relire le diff et les résultats.
+5. La publication passe par GitHub CLI (`gh`) : PR en brouillon, ou PR prête puis squash merge, selon le niveau d’autonomie choisi.
+
+## Démarrer en local
+
+Node.js 22.13 ou ultérieur et Git sont nécessaires. Le service n’a aucune dépendance npm à l’exécution. TypeScript sert uniquement à la vérification des types en développement.
+
+```sh
+npm run doctor
+npm start
+```
+
+Ouvre [Local AI Team](http://127.0.0.1:4317) et choisis **Créer un projet**. Sélectionne un dossier Git déjà cloné, clone une URL GitHub dans un dossier parent ou ajoute un dépôt plus tard. Sur macOS, le bouton de sélection ouvre un dialogue. Ailleurs, saisis un chemin absolu. Le clone crée un sous-dossier portant le nom du dépôt et refuse d’écraser un dossier existant.
+
+- **Agents**. Installe le moteur que tu veux utiliser parmi Claude Code, Codex, GitHub Copilot et Ollama. Connecte-toi dans le CLI du fournisseur si nécessaire. Tu peux choisir le modèle par agent, mission ou planification. Pour Codex, les suggestions viennent du catalogue local du CLI lorsqu’il est disponible. Tu peux aussi saisir un identifiant ou laisser le CLI choisir son modèle par défaut.
+- **GitHub**. Pour accéder aux issues et aux PR, le remote `origin` du dépôt doit pointer sur `github.com`. Connecte GitHub CLI avec `gh auth login`. Pour cloner un dépôt privé en HTTPS, configure aussi l’authentification de Git, par exemple avec `gh auth setup-git`.
+- **Tests en conteneur**. Le moteur Docker ou Podman doit fonctionner et l’image choisie doit être disponible localement. `npm run doctor` vérifie la disponibilité des outils, l’authentification de GitHub CLI et l’accès au moteur.
+
+Le service démarre sans projet d’exemple. `npm run preview` génère `Local-AI-Team-apercu.html`, un aperçu simulé hors ligne utilisable sans compte. Chaque exécution de la CI le publie aussi en artefact. Pour exécuter des missions réelles, utilise le service local et crée un projet.
+
+## Ton premier objectif
+
+1. Lance `npm run exercise` et sélectionne le chemin affiché dans **Créer un projet**. Ce dépôt temporaire contient deux tests dont un échoue sur le planning vide.
+2. Dans **Agents → Préparer mon équipe**, choisis un moteur puis **Tester et préparer**. Un message de test vérifie le moteur avant la création du développeur et du relecteur. Les rôles existants sont conservés. Le relecteur peut aussi préparer le plan. Pour un modèle local, sélectionne **Ollama · local** et choisis un modèle dans la liste locale. Le serveur contacte Ollama sur `127.0.0.1:11434`. Les autres moteurs suivent la configuration de leur CLI.
+3. Dans **Dépôts → Tests et CI**, choisis **Sur cette machine** et saisis `node --test`.
+4. Pour une première analyse en lecture seule, sélectionne **Examiner ce dépôt** dans **Dépôts**. Le brief tient compte du script de test Node quand il est présent. Pour passer au développement, ouvre **Objectifs → Confier un objectif** et demande « Afficher Jour de repos quand le planning est vide ». Choisis la validation manuelle pour cet exercice local.
+5. Examine le plan, réponds à un éventuel arbitrage et lance le développement. La page de mission conserve les étapes, le diff et les résultats des tests. Télécharge le patch pour l’appliquer au dépôt d’exercice.
+
+Chaque objectif concerne un dépôt. Le PM prépare la prochaine livraison, le développeur la réalise et un autre agent la relit. Sur un dépôt GitHub, tu peux autoriser la publication en PR brouillon dès le brief.
+
+Renseigne un **critère de réussite** pour suivre un objectif sur plusieurs livraisons. Après la fusion de la PR ou l’application locale du patch, enregistre le résultat observé pour terminer l’objectif ou lancer une nouvelle planification. Si la PR est fermée sans fusion, choisis **Préparer une autre livraison**. L’agence conserve l’historique. Sur GitHub, une **commande de vérification** facultative s’exécute sur le commit fusionné avec le mode de test du dépôt. Un succès clôt l’objectif. Après un échec, tu peux **Relancer la vérification** sur le même commit.
+
+L’accueil rassemble les décisions de tes projets et suit les fusions GitHub. La section **Productivité** compte les missions lancées au cours des 30 derniers jours selon leur état et affiche l’âge du plus ancien blocage ouvert. Elle mesure aussi le délai médian jusqu’au merge, les interventions manuelles et la part des missions fusionnées sur le commit proposé après revue sans reprise manuelle du code. Une relance des tests compte comme une intervention.
+
+## Équipe et scripts de départ
+
+Dans **Agents**, choisis un script Product Manager, Développeur, Tech Lead, QA ou Expert technique, puis adapte le rôle et les instructions au projet. Ces scripts sont des consignes éditables pour le modèle. Un agent peut être limité à certains dépôts. Le délai maximal par appel au CLI vaut 5 minutes par défaut et se règle par agent (1 à 60 minutes), utile pour les missions où le développeur réécrit plusieurs fichiers. Un agent, une planification ou un projet se supprime depuis sa fenêtre de configuration, sauf pendant une mission en cours ou si le workflow GitHub l’utilise.
+
+Dans **Dépôts → Tests et CI**, configure le mode et la commande par dépôt. Les deux modes utilisent une copie temporaire du commit proposé.
+
+- **Sur cette machine** utilise les outils installés et les droits de ton compte. Réserve ce mode aux dépôts de confiance. Pour Local AI Team, saisis `npm run check && npm test`.
+- **Dans un conteneur** utilise Docker ou Podman, avec le réseau coupé. L’image et ses dépendances doivent être disponibles dans le stockage du moteur. Pour choisir Podman, démarre le service avec `LOCAL_AI_TEAM_CONTAINER_ENGINE=podman npm start`. Sur macOS, démarre au besoin la machine Podman avec `podman machine start`.
+
+## Workflow de développement
+
+1. Dans **Missions de code**, lance une mission multi-dépôts ou indique le numéro d’une issue d’un dépôt associé. Une mission depuis une issue récupère la branche GitHub par défaut dans une copie dédiée.
+2. Avant le développement, Local AI Team vérifie la branche distante suivie, ou la branche du même nom sur `origin`. Si le clone est en retard, l’agent utilise le dernier commit distant dans une copie temporaire. Si des commits locaux restent à intégrer au distant, la mission attend une synchronisation. Les tests et la revue portent sur le commit proposé dans une copie isolée.
+3. Tu peux autoriser un aller-retour automatique pour corriger un échec de test ou répondre à une revue bloquante. Si le moteur de conteneurs est indisponible et que la revue est favorable, Local AI Team conserve le patch. **Relancer les tests** reprend alors la même révision.
+4. En mode manuel, tu relis la proposition et confirmes la création des PR en brouillon. Tu peux aussi télécharger les patchs depuis la mission.
+
+```mermaid
+flowchart TD
+    A["Mission de développement"] --> B["Révision Git isolée"]
+    B --> C["Tests configurés et revue"]
+    C -->|Contrôles validés| D["Proposition prête"]
+    C -->|Correction nécessaire| E["Nouveau passage du développeur"]
+    C -->|Moteur indisponible et revue favorable| F["Relancer les tests sur la même révision"]
+```
+
+### Comparer deux équipes
+
+Sur une mission de code à un seul dépôt, prête à valider ou renvoyée en correction, choisis **Comparer avec une autre équipe** avant toute publication. Sélectionne un autre développeur et un autre relecteur ayant accès au dépôt. La jumelle reprend le brief et le commit de départ de la proposition d’origine, même si la branche a avancé. Elle attend la disponibilité de ses agents, puis passe par le développement, les tests et la revue.
+
+Depuis chaque mission, le tableau compare le verdict de revue, les tests, le nombre de fichiers et de lignes modifiés, les appels aux agents et le temps d’exécution cumulé hors file d’attente. La comparaison suspend la publication automatique des deux variantes. Publie manuellement la variante retenue. La publication annule l’autre variante et consigne le choix dans le journal de l’équipe.
+
+### Relire une PR existante
+
+Dans **Missions de code → Relire une PR**, sélectionne le dépôt puis une PR ouverte. Le formulaire affiche jusqu’à 100 PR récentes et signale les brouillons. La saisie du numéro reste possible si la liste est indisponible ou si la PR recherchée n’y figure pas. L’agent relit le diff du commit actuel et prépare un commentaire que tu peux publier après validation.
+
+### Développer dans une copie Git
+
+Pour un agent Codex ou Claude Code, active **Développement dans une copie Git** depuis **Agents**. Sur une mission à un seul dépôt, ce mode est prioritaire si **Développement agentique** est aussi coché. L’agent natif modifie une copie temporaire du commit de départ. Local AI Team extrait le diff de la copie et le soumet aux tests et à la revue habituels. Aucun push n’est effectué depuis cette copie.
+
+Codex peut lancer des tests dans son bac à sable d’écriture, avec le réseau coupé. Claude Code s’exécute sur l’hôte avec les seuls outils Read, Edit, Write, Glob et Grep. Son isolation est plus faible que celle de Codex. En l’absence de bac à sable système, ses outils de fichiers peuvent accéder à des chemins hors de la copie Git. Claude Code ne dispose d’aucun shell, même pour lancer les tests. Configure le mode de test **Conteneur** du dépôt pour que Local AI Team vérifie ensuite le diff dans Docker ou Podman sans réseau. Réserve ce mode aux dépôts de confiance.
+
+En mode natif Claude Code, les tests configurés en mode **Local** sont ignorés (`skipped`). Une correction déclenchée depuis une PR GitHub existante échoue alors à l’étape des tests, car elle exige un résultat `passed`.
+
+Active **Développement agentique** dans la configuration de l’agent pour Claude Code, Codex, Copilot ou Ollama. Le même moteur d’outils permet de rechercher des fichiers dans le commit sélectionné, de lire des extraits, de modifier du texte et de lancer les tests configurés sur une copie éphémère. Chaque retour est renvoyé au modèle, une action par appel, dans la limite de 20 étapes par passage. Une lecture rend 120 lignes au plus, et le modèle reçoit la liste des plages déjà lues. Si la limite est atteinte, les modifications en cours sont conservées : **Relancer** reprend au même point avec 20 étapes de plus, tant que le commit de départ n’a pas changé. Le service appelle les modèles. Les tests s’exécutent dans Docker ou Podman sans réseau. Pour cette boucle, configure un dépôt avec un mode de test **Conteneur** et une image locale.
+
+Le mode par sélection de fichiers texte reste disponible pour les autres agents et pour les missions multi-dépôts. Pour celles-ci, Local AI Team prépare et publie une PR par dépôt modifié.
+
+## Niveaux d’autonomie
+
+Dans **Workflow GitHub**, choisis les deux agents, les dépôts et les issues à prendre en charge. Par défaut, le workflow prend les issues portant le label configuré. L’option **Issues ouvertes non assignées** permet de traiter le backlog sans ajouter de label. Les issues verrouillées et les propositions du PM publiées depuis la boîte de réception restent hors de cette sélection automatique. Seules les issues ouvertes par le propriétaire du dépôt, un membre de l’organisation ou un collaborateur sont prises : sur un dépôt public, n’importe qui peut ouvrir une issue, et son texte arrive dans les prompts des agents. Pour confier aux agents l’issue d’une autre personne, relis-la puis pose le label de prise en charge. **Vérifier maintenant** déclenche un contrôle immédiat. Le service vérifie aussi toutes les minutes environ quand il tourne.
+
+| Mode | Fonctionnement |
+| --- | --- |
+| Manuel | Tu déclenches la mission et valides la publication. |
+| PR en brouillon | Local AI Team prend les issues éligibles. Le développeur ouvre la PR en brouillon dès que les tests passent, puis le tech lead la relit sur GitHub. Validée, elle sort du brouillon et t’attend. |
+| Jusqu’au merge | Local AI Team ouvre une PR prête pour la revue, attend les contrôles CI configurés et les règles GitHub, puis demande un squash merge du commit relu. |
+
+En mode **PR en brouillon**, l’équipe travaille comme dans un dépôt partagé :
+
+1. Le développeur pousse sa branche et ouvre la PR en brouillon dès que les tests passent. La description reprend son résumé, les résultats des tests et `Closes #N`, pour que le merge ferme l’issue.
+2. Le tech lead publie sa revue sur la PR, attachée au commit relu : sa conclusion en texte et ses remarques en commentaires sur les lignes du diff, comme une revue humaine. Une remarque hors du diff reste dans le texte, et si GitHub refuse une ligne, toute la revue y est reprise. Avec un seul compte GitHub CLI, c’est une revue de type commentaire : GitHub interdit d’approuver sa propre PR.
+3. S’il demande des corrections, le développeur pousse un nouveau commit sur la même PR, que le tech lead relit à son tour. S’il valide en laissant des suggestions ou des remarques par ligne, le développeur fait un passage pour les traiter, en expliquant celles qu’il écarte, avant que la PR te revienne. À chaque commit poussé, il répond dans la conversation de la PR. Après deux passages, la PR attend ton intervention.
+4. Quand le tech lead valide, la PR sort du brouillon et tu reçois une notification. Le merge reste à toi.
+
+Tant que la PR n’est pas fusionnée, la page de la mission propose deux actions, même si le workflow a changé depuis :
+
+- **Traiter les remarques du TL** renvoie au développeur la dernière revue complète : texte, remarques par ligne et suggestions. Il pousse sa correction sur la PR et y répond. S’il ne change rien, il explique pourquoi dans la conversation de la PR.
+- **Redemander une revue** fait relire au tech lead le commit actuel de la PR, sans nouveau passage du développeur ni des tests. La nouvelle revue est publiée sur la PR.
+
+Juste avant d’ouvrir la PR, l’issue est relue : si elle a été modifiée ou ne remplit plus les conditions de prise en charge, rien n’est publié et le workflow passe en **bloqué**. Une modification de la CI passe toujours par une validation manuelle.
+
+Avant d’activer le merge autonome, configure une branche GitHub protégée, autorise le squash merge sur le dépôt et renseigne les noms exacts des Check Runs requis dans **Tests et CI**. Le workflow contrôle le SHA exact du commit, exige le succès de ces checks et s’arrête si GitHub demande une revue humaine. Une absence de check maintient la PR en attente. Un échec CI entraîne un arrêt consultable dans la mission. Les modifications de la configuration CI passent par une validation manuelle. Les issues sont traitées une à la fois par projet. Une mission autonome correspond à une issue et à un dépôt.
+
+**Mettre en pause** bloque les nouvelles actions GitHub du workflow. Les opérations déjà lancées peuvent terminer. Le workflow revérifie l’éligibilité et le contenu de l’issue avant de publier ou de fusionner. En mode **Issues ouvertes non assignées**, assigner l’issue pendant son traitement bloque la publication autonome. Une modification de politique exige également un nouveau déclenchement pour les anciennes missions.
+
+### Retours GitHub et quotas
+
+En mode **Jusqu’au merge**, l’option de correction autorise un passage supplémentaire sur la PR existante, après l’échec d’un contrôle requis ou une demande de corrections. Le développeur reçoit les demandes de changement et les commentaires du propriétaire, des membres et des collaborateurs du dépôt, jamais ceux d’autres comptes, ainsi que les annotations et, lorsqu’ils sont disponibles, des extraits des logs d’échec Actions. La correction doit passer les tests en conteneur et la revue interne avant publication. GitHub vérifie de nouveau le commit, la CI et les règles de revue avant le merge. L’attente d’une approbation humaine ne déclenche pas de correction.
+
+La section **Abonnements et quotas** du workflow montre, pour chaque CLI, les appels du jour sur tous tes projets et la part de ce projet, l’état du moteur et les limites d’abonnement atteintes sur 7 jours. Elle indique aussi, par agent, les missions traitées et celles fusionnées au premier passage. Le réglage facultatif **Réserver une part de ton quota** limite les appels par jour de ce projet, Ollama en local exclu, pour garder du quota pour tes autres usages. Quand un CLI signale sa limite d’usage, Local AI Team met ce moteur en pause pour tout le service. Les missions concernées restent en file, sans échec, et reprennent après l’heure de reset annoncée, dans le fuseau indiqué par le CLI, ou au bout de 30 minutes si le message n’en donne pas. Une mission reprend à l’étape atteinte : la revue seule si les patchs sont testés, ou l’étape en cours du développement agentique avec ses éditions, tant que le commit de base n’a pas changé. **Reprendre maintenant** lève la pause plus tôt. Une correction de PR en pause ne consomme pas son unique essai. Les tokens mesurés et le coût indiqué par Claude Code, en équivalent API, restent enregistrés mais ne sont pas affichés : avec un abonnement, ils ne correspondent pas à une dépense.
+
+## Faire évoluer Local AI Team avec Local AI Team
+
+1. Versionne Local AI Team dans ton dépôt GitHub et associe son clone comme projet réel.
+2. Configure deux agents à partir des scripts **Développeur** et **Tech Lead**.
+3. Configure les tests du dépôt avec la commande `npm test`. La CI incluse expose un contrôle GitHub nommé `tests`. Configure-le sur la branche protégée si tu choisis le merge autonome.
+4. Marque une petite issue de Local AI Team avec `local-ai-team-ready`. Commence en **PR en brouillon** pour examiner le premier changement et sa revue.
+
+## Mémoire du projet
+
+Local AI Team sélectionne les extraits de notes, les leçons validées et les entrées du journal selon le brief, les dépôts et les chemins de fichiers connus. Les revues humaines, les fermetures de PR sans fusion et les échecs de vérification après fusion alimentent aussi ce journal. Le classement utilise SQLite FTS5 quand il est disponible et une recherche par mots sur les autres builds de Node.
+
+Au démarrage, définis `LOCAL_AI_TEAM_EMBED_MODEL` (par exemple `nomic-embed-text`) pour combiner le classement par mots avec la similarité sémantique au brief. Ollama doit servir ce modèle sur `127.0.0.1:11434`. Les embeddings des documents sont mis en cache dans SQLite par projet, type, contenu et modèle. Sans cette variable, ou si Ollama échoue ou dépasse cinq secondes, la recherche utilise automatiquement le classement par mots.
+
+- **Notes partagées** : contexte, architecture, glossaire. Tu les rédiges dans **Mémoire**. Les agents en reçoivent les 16 000 premiers caractères.
+- **Leçons** : conventions, pièges et décisions durables. Les agents en proposent à la fin de leurs analyses, développements et revues. Tu peux valider, ajouter ou retirer des leçons. Les agents reçoivent jusqu’à 40 leçons validées.
+- **Journal de l’équipe** : analyses rendues, propositions retenues ou écartées, missions, revues, issues, PR publiées et merges. Les agents reçoivent jusqu’à 25 événements récents. Les décisions sur les leçons restent consultables dans le journal. L’archive Markdown est conservée dans `.data/<projet>-journal.md`.
+
+Chaque analyse, discussion, objectif et mission affiche **Mémoire transmise** : les leçons, sections de notes et entrées du journal reçues par les agents, marquées **Pertinent** quand elles sont retenues par correspondance de mots ou par proximité sémantique, ou **Récent** quand elles complètent le contexte. Une leçon qui s’est propagée à tort se repère ainsi dans les missions qui l’ont reçue.
+
+Une leçon est rattachée aux fichiers qu’elle cite, ou à ceux modifiés par la mission qui l’a proposée. Chaque heure, Local AI Team compare ces fichiers à l’historique des clones locaux. Après trois commits sur ces fichiers depuis sa validation, ou si tous ont disparu, la leçon passe dans **Leçons à revalider** et le journal le signale. Les agents la reçoivent alors avec l’avertissement « À revalider ». **Toujours valable** la confirme et repart de ce jour, **Retirer** l’écarte.
+
+### Partager la mémoire
+
+Dans **Mémoire › Partager la mémoire**, **Exporter** télécharge les notes et les leçons retenues en Markdown. Versionne ce fichier dans `.local-ai-team/memoire.md` d’un dépôt du projet. Sur une autre installation, **Importer depuis un dépôt** lit ce fichier au dernier commit : les leçons inconnues arrivent à valider, et les notes ne remplacent que des notes vides. Si tes notes diffèrent, elles restent inchangées.
+
+### Notifications
+
+Sur macOS, Local AI Team affiche une notification quand une décision t’attend : mission prête à valider en mode manuel, arbitrage demandé par un objectif, résultat d’analyse dans la boîte de réception, échec de mission ou de vérification, PR fermée sans fusion, leçon à revalider. Pour recevoir les mêmes événements ailleurs, définis `LOCAL_AI_TEAM_WEBHOOK_URL` avec une URL HTTPS : le service y envoie un JSON dont le champ `text` convient aux webhooks entrants de Slack, avec le lien vers la page concernée. `LOCAL_AI_TEAM_NOTIFY=off` désactive les notifications.
+
+### Mémoire dans tes sessions Claude Code ou Codex
+
+`mcp-server.mjs` expose la mémoire du projet en MCP (stdio) aux agents que tu lances toi-même dans un terminal. Il interroge le service local, qui doit tourner (`npm start`), et retrouve le projet à partir du dossier courant de la session.
+
+```sh
+claude mcp add --scope user local-ai-team -- node /chemin/vers/local-ai-team/mcp-server.mjs
+codex mcp add local-ai-team -- node /chemin/vers/local-ai-team/mcp-server.mjs
+```
+
+| Outil | Effet |
+| --- | --- |
+| `project_memory` | Notes, leçons validées et journal les plus utiles pour la tâche décrite, avec les mêmes règles de sélection que les missions. |
+| `list_lessons` | Leçons validées, dont celles à revalider, et nombre de leçons en attente. |
+| `propose_lesson` | Ajoute une leçon **à valider** dans **Mémoire**. Elle n’entre en mémoire qu’après ta décision. |
+
+Le serveur MCP n’écrit rien d’autre. Pour un service sur un autre port, définis `LOCAL_AI_TEAM_PORT` dans la configuration MCP.
+
+## Issues créées par les agents
+
+Active la préparation de propositions d’issues dans la configuration d’un agent. L’analyse peut préparer jusqu’à trois brouillons, à traiter un par un.
+
+- **Garder pour plus tard** place la proposition dans la liste dédiée de la boîte de réception.
+- **Lancer dès que disponible** crée ou réutilise l’issue GitHub et met le développement en file. Pour un dépôt couvert par le workflow autonome du projet, Local AI Team applique le label de prise en charge et utilise le duo et le mode configurés. En mode manuel, l’outil prépare la mission pour ta validation.
+- **Écarter** mémorise ton choix et son motif facultatif pour les futures analyses.
+
+Si un brouillon manque à une ancienne analyse ou qu’il reste un dépôt à choisir, utilise **Récupérer un brouillon** lorsque l’action est disponible.
+
+## Analyses et stockage
+
+Avec Claude Code, Codex et Ollama, les analyses, plans et revues répondent dans un format JSON imposé par un schéma, puis le service les remet en Markdown. Copilot répond en Markdown balisé.
+
+Une analyse PM peut partir à la demande, à heure fixe ou **Dès que l’agent est disponible**. Ce dernier déclenchement exécute la planification une seule fois. Le bouton **Lancer maintenant** réutilise ses consignes, son agent et son modèle sans consommer le créneau récurrent suivant. Si la planification récurrente est en pause, ce lancement manuel la laisse en pause et conserve son éventuelle occurrence en attente. Ses résultats arrivent dans la boîte de réception et peuvent devenir une issue GitHub après validation. L’analyse peut inclure les titres et labels des issues ouvertes du dépôt.
+
+L’analyse et la planification reçoivent un aperçu du commit `HEAD`. Chaque document sélectionné, comme le README, est limité à 3 500 caractères dans cet aperçu. En phase de développement, l’agent peut demander le contenu complet des fichiers texte sélectionnés, dans la limite de 18 000 octets par fichier.
+
+L’interface suit le flux `/api/events` et se met à jour à chaque changement d’état, sans interrogation périodique. Les sections ouvertes, le focus, le texte en cours de saisie et la position de défilement sont conservés.
+
+Une analyse, une mission de code ou une revue passe en file d’attente dès qu’un de ses agents est occupé. Une mission de code réserve ses deux agents jusqu’à la fin de son passage. Plusieurs missions peuvent avancer en parallèle quand elles utilisent des agents différents. Les missions en attente restent enregistrées au redémarrage du service. Une mission interrompue par un arrêt du service reprend au redémarrage si sa PR est déjà ouverte, comme une mission d’objectif. Sinon elle passe en échec et se relance depuis sa page. Tu peux mettre une planification en pause sans perdre sa place dans la file.
+
+Les CLI transmettent aux fournisseurs configurés le contexte de mission et les extraits de code nécessaires. Les projets, missions et éléments de mémoire sont enregistrés individuellement dans SQLite. Les nouvelles installations utilisent `.data/local-ai-team.sqlite`. Une base existante `atelier.sqlite` migre dans son fichier au démarrage. Les projets réels peuvent aussi être importés depuis `atelier.json`, qui est conservé. Les labels déjà configurés restent valides. Les notes Markdown et copies Git restent sous `.data/`. Utilise `LOCAL_AI_TEAM_DATA_DIR` pour changer l’emplacement. Les anciens noms `ATELIER_DATA_DIR` et `ATELIER_CONTAINER_ENGINE` restent acceptés.
+
+Une correction repart de la dernière proposition et soumet le diff cumulé aux tests et à la revue. Les copies Git sont supprimées après publication ou lorsqu’une nouvelle proposition les remplace. Les copies orphelines sont nettoyées au redémarrage. Au-delà de 200 analyses terminées par projet, les plus anciennes disparaissent de l’activité. Les diffs des missions publiées les plus anciennes sont tronqués.
+
+## Contribuer
+
+Le service Node.js (`server.mjs`) sert l’interface et orchestre les missions. L’interface est dans `public/`, la préparation et l’exécution des appels aux modèles dans `runner.mjs`, le développement et la revue dans `development.mjs`, les opérations Git dans `git.mjs`, GitHub dans `github.mjs`, les tests dans `containers.mjs`, et la persistance SQLite dans `storage.mjs`.
+
+| Commande | Résultat |
+| --- | --- |
+| `npm run check` | Vérifie la syntaxe des fichiers JavaScript. |
+| `npm run typecheck` | Vérifie les types JSDoc avec TypeScript, installé par `npm ci` comme dépendance de développement. Les types partagés de l’état sont dans `types.d.mts`. |
+| `npm test` | Exécute les tests avec de vrais dépôts Git temporaires et des doublures pour GitHub, les moteurs de conteneurs et les CLI. |
+| `npm run preview` | Génère `Local-AI-Team-apercu.html`, ignoré par Git. |
+
+Le job GitHub Actions `tests` exécute ces commandes sur les PR et sur les pushes vers `main`. Le projet est distribué sous licence MIT. [Guide de contribution](CONTRIBUTING.md)
+
+### Analyses planifiées et audit Sécurité
+
+Une planification en mode PM limite le nombre de propositions par passage et le volume en attente pour son agent dans le projet. Si le plafond est atteint, le passage est ignoré avant tout appel au modèle. Après le premier passage, l’analyse reçoit le delta entre les commits des clones locaux, les PR fusionnées, les issues GitHub ouvertes ou mises à jour et les motifs conservés sur les propositions écartées. Les sources GitHub indisponibles sont signalées.
+
+Le script de rôle **Sécurité** utilise Ollama. Le rapport rassemble les lockfiles présents, les alertes ouvertes de Dependabot et de code scanning accessibles via GitHub, ainsi que des extraits bornés des fichiers source modifiés ou cités par les alertes au commit analysé. La présence d’un lockfile ne constitue pas un scan OSV. Les constats restent dans la boîte de réception locale. Une correction issue de ce rapport passe par deux agents Ollama et peut être publiée en PR brouillon sur un dépôt GitHub privé.

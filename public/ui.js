@@ -1,0 +1,126 @@
+import { Idiomorph } from './vendor/idiomorph.js';
+const paths = {
+  layers: '<path d="m12 3 9 5-9 5-9-5 9-5Z M3 12l9 5 9-5M3 16l9 5 9-5"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  users: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2m2-7a5 5 0 0 1 4 5v2M16 5a3 3 0 0 1 0 6"/>',
+  branch: '<circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><path d="M6 8v8m12-8c0 5-5 5-12 5"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-13 5h2m4 0h2"/>',
+  inbox: '<path d="M4 4h16l2 11v4a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-4L4 4Zm-2 11h6l2 3h4l2-3h6"/>',
+  book: '<path d="M12 6v14m0-13C9 4 5 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-2-1-6-1-9 2Z"/>',
+  chat: '<path d="M20 15a3 3 0 0 1-3 3H9l-5 3V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3Z M8 8h8m-8 5h6"/>',
+  activity: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  play: '<path d="m8 5 12 7-12 7V5Z"/>',
+  arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
+  chevron: '<path d="m9 6 6 6-6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  spark: '<path d="M12 2c0 6 4 10 10 10-6 0-10 4-10 10 0-6-4-10-10-10 6 0 10-4 10-10Z"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  folder: '<path d="M3 6a2 2 0 0 1 2-2h4l3 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Z"/>',
+  edit: '<path d="m14 5 5 5M5 19l4-1L20 7l-4-4L5 14l-1 6Z"/>',
+  changes: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="m9 8-2 2 2 2m6-4 2 2-2 2M8 16h8"/>',
+};
+const isPreview = false;
+const icon = name => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths[name] + '</svg>';
+const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+const pages = [
+  ['overview', 'grid', 'Accueil'], ...(!isPreview ? [['discussions', 'chat', 'Discussions']] : []), ['objectives', 'layers', 'Objectifs'], ['changes', 'changes', 'Missions de code'], ['workflow', 'activity', 'Workflow GitHub'], ['agents', 'users', 'Agents'], ['repos', 'branch', 'Dépôts'],
+  ['schedules', 'calendar', 'Planification'], ['inbox', 'inbox', 'Boîte de réception'],
+  ['memory', 'book', 'Mémoire'], ['activity', 'activity', 'Activité'],
+];
+const engines = { claude: 'Claude Code', codex: 'Codex', copilot: 'Copilot', ollama: 'Ollama · local' };
+const modelSuggestions = { claude: ['sonnet', 'opus', 'haiku'], ollama: ['qwen3-coder:30b'], copilot: ['auto', 'gpt-5.4'] };
+const taskLabels = { queued: ['En attente', 'peach'], building: ['Développement', 'lilac'], testing: ['Tests en cours', 'lilac'], reviewing: ['En revue', 'lilac'], ready: ['À valider', 'green'], changes: ['Corrections demandées', 'peach'], failed: ['Échec', 'rose'], canceled: ['Annulée', ''] };
+const runLabels = { queued: ['En attente', 'peach', 'clock'], done: ['Terminé', 'green', 'check'], failed: ['Échec', 'rose', 'close'], running: ['En cours', 'lilac', 'clock'], canceled: ['Annulé', '', 'close'] };
+const roleScripts = {
+  pm: { role: 'Product Manager', script: 'Analyse le projet, les enjeux utilisateurs, le backlog et les décisions précédentes. Respecte le nombre de propositions configuré et propose des évolutions concrètes avec leur objectif, les éléments qui les justifient, les dépôts concernés et des critères d’acceptation vérifiables. Évite les doublons et signale les hypothèses à valider.' },
+  dev: { role: 'Développeur', script: 'Traduis les critères de la mission en changements limités. Réutilise les conventions du dépôt et préserve le comportement existant. Ajoute les tests nécessaires à la régression et explique les fichiers modifiés, les hypothèses et les vérifications restantes.' },
+  lead: { role: 'Tech Lead', script: 'Vérifie les critères d’acceptation, les régressions, la cohérence entre dépôts et les tests exécutés. Priorise les défauts bloquants avec fichier, conséquence et correction attendue. Distingue les observations des risques à vérifier.' },
+  qa: { role: 'QA', script: 'Dérive une matrice de tests depuis les critères d’acceptation. Couvre les parcours principaux, les limites et les cas de régression. Pour chaque échec, donne le comportement attendu et le comportement observé. Indique clairement quels tests ont été exécutés.' },
+  security: { role: 'Sécurité', script: 'Analyse les alertes et les changements fournis. Cite les preuves, distingue les constats des hypothèses et propose des correctifs. Remets uniquement un rapport confidentiel.' },
+  expert: { role: 'Expert technique', script: 'Analyse la question dans le contexte de la stack. Compare des options reproductibles avec leurs impacts sur la maintenance, la performance et les interfaces. Appuie tes conclusions sur des fichiers ou des observations. Signale les décisions qui exigent un arbitrage.' },
+};
+const testScripts = {
+  node: { image: 'node:22-bookworm', command: 'npm test' },
+  python: { image: 'python:3.13-bookworm', command: 'python -m unittest discover' },
+  maven: { image: 'maven:3.9-eclipse-temurin-21', command: 'mvn -o test' },
+  go: { image: 'golang:1.24-bookworm', command: 'go test ./...' },
+};
+const modes = { manual: 'Manuel', draft: 'PR en brouillon', merge: 'Jusqu’au merge' };
+const days = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
+const dateLabel = date => new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Paris' }).format(new Date(date));
+const quotaNote = item => item?.waiting ? 'Quota ' + (engines[item.waiting.engine] || item.waiting.engine) + ' atteint. Reprise automatique vers ' + dateLabel(item.waiting.until) + '.' : '';
+const byId = id => document.getElementById(id);
+const view = { state: null, project: null, page: 'overview', filter: 'pending', menuOpen: false, activeForm: null };
+let timer;
+const dialog = byId('dialog');
+const items = key => view.state[key].filter(item => item.project === view.project?.id);
+const jobAgent = id => view.state.agents.find(agent => agent.id === id);
+const initials = name => [...String(name ?? '').trim()][0]?.toUpperCase() || '•';
+const avatar = (agent, extra = '') => '<span class="avatar ' + (agent?.cli || 'neutral') + ' ' + extra + '">' + esc(initials(agent?.name)) + '</span>';
+const chip = (text, style = '') => '<span class="chip ' + style + '">' + esc(text) + '</span>';
+const button = (label, action, glyph, style = 'secondary', id = '') =>
+  '<button class="btn ' + style + '" data-action="' + action + '" data-id="' + esc(id) + '">' + (glyph ? icon(glyph) : '') + esc(label) + '</button>';
+const route = (key, label) => '<a class="text-link" href="#' + key + '">' + esc(label) + icon('arrow') + '</a>';
+const empty = (glyph, title, text) => '<div class="empty"><span class="tile lilac">' + icon(glyph) + '</span><strong>' + esc(title) + '</strong><p>' + esc(text) + '</p></div>';
+const removeButton = (label, action, id) => id ? '<div class="danger-zone"><button class="btn secondary danger" type="button" data-action="' + action + '" data-id="' + esc(id) + '">' + esc(label) + '</button></div>' : '';
+const section = (title, subtitle, content, head = '') => '<section class="panel"><div class="panel-heading"><div><h2>' + title + '</h2><p>' + subtitle + '</p></div>' + head + '</div>' + content + '</section>';
+
+// What an agent received from the project memory, recorded with each analysis and mission.
+function memoryPanel(trace, title = 'Mémoire transmise') {
+  if (!trace) return '';
+  const groups = [['Leçons', trace.lessons, item => item.text], ['Notes', trace.notes, item => item.excerpt], ['Journal', trace.journal, item => item.title]]
+    .filter(([, list]) => list?.length);
+  const total = groups.reduce((sum, [, list]) => sum + list.length, 0);
+  const reason = item => item.matched ? chip('Pertinent', 'memory-match') : chip('Récent');
+  return '<details class="panel applied-memory"><summary>' + esc(title) + ' · ' + (total ? total + ' élément' + (total > 1 ? 's' : '') : 'aucun élément') + '</summary>' +
+    (total ? '' : '<p class="note">La mémoire du projet était vide pour ce brief.</p>') +
+    groups.map(([label, list, text]) => '<h3>' + label + '</h3><ul class="memory-trace">' +
+      list.map(item => '<li>' + reason(item) + '<span>' + esc(text(item) || '—') + '</span></li>').join('') + '</ul>').join('') +
+    (trace.files?.length ? '<p class="note">Fichiers pris en compte · ' + esc(trace.files.join(', ')) + '</p>' : '') +
+    '<p class="note">« Pertinent » : retenu pour ses mots communs avec le brief, les dépôts ou les fichiers, ou pour sa proximité sémantique. « Récent » : complète le contexte dans la limite du budget.</p></details>';
+}
+
+// Writes a view. A navigation replaces the markup; a refresh after a state change morphs it, so
+// open <details>, focus, selection, scroll and anything typed in a field survive the update.
+const preservedAttributes = { DETAILS: ['open'], INPUT: ['value', 'checked'], TEXTAREA: ['value'], OPTION: ['selected'], SELECT: ['value'] };
+function paint(element, html) {
+  if (!view.morph || !element.firstChild) {
+    element.innerHTML = html;
+    return;
+  }
+  Idiomorph.morph(element, html, { morphStyle: 'innerHTML', ignoreActiveValue: true, restoreFocus: true, callbacks: {
+    beforeAttributeUpdated: (name, node) => !preservedAttributes[node.tagName]?.includes(name),
+  } });
+}
+
+async function api(payload) {
+  const response = await fetch(payload ? '/api/action' : '/api/state', payload ? {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  } : undefined);
+  return responseBody(response);
+}
+
+async function responseBody(response) {
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error || 'Action impossible.');
+  return body;
+}
+
+function heading(title, subtitle, action = '') {
+  return '<div class="page-heading"><div><h1>' + esc(title) + '</h1><p>' + esc(subtitle) + '</p></div>' + action + '</div>';
+}
+
+function toast(message, error = false) {
+  const box = byId('toast');
+  box.textContent = message;
+  box.classList.toggle('error', error);
+  box.hidden = false;
+  clearTimeout(timer);
+  timer = setTimeout(() => { box.hidden = true; }, 4500);
+}
+
+export { api, avatar, button, byId, chip, memoryPanel, paint, dateLabel, quotaNote, days, dialog, empty, engines, esc, heading, icon, isPreview, items, jobAgent, modelSuggestions, modes, pages, removeButton, responseBody, roleScripts, route, runLabels, section, taskLabels, testScripts, toast, view };

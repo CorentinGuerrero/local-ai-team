@@ -1,0 +1,175 @@
+// Shapes of the persisted state, shared by the server modules through JSDoc
+// (`@param {import('./types').Task} task`). Fields not listed yet stay allowed
+// through the index signatures, so the types can be tightened gradually.
+
+export type Engine = 'claude' | 'codex' | 'copilot' | 'ollama';
+
+export interface CommandOptions {
+  input?: string;
+  timeout?: number;
+  maxBytes?: number;
+  env?: Record<string, string>;
+  includeOutputOnError?: boolean;
+  cwd?: string;
+  processGroup?: boolean;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  description?: string;
+  sample?: boolean;
+  /** Calls per local day this project may use, reserving the rest of the subscription quota. */
+  budget?: { dailyCalls?: number };
+  autonomy?: { id: string; mode: 'manual' | 'draft' | 'merge'; label: string; issueSource?: 'unassigned'; repos: string[]; developer: string; reviewer: string; paused?: boolean };
+  [key: string]: any;
+}
+
+export interface TestConfig {
+  mode?: 'container' | 'local';
+  command?: string;
+  image?: string;
+  requiredChecks?: string[];
+}
+
+export interface Repo {
+  id: string;
+  project: string;
+  name: string;
+  path: string;
+  tests?: TestConfig;
+  [key: string]: any;
+}
+
+export interface Agent {
+  id: string;
+  project?: string;
+  name?: string;
+  role?: string;
+  cli: Engine;
+  model?: string;
+  instructions?: string;
+  timeoutMinutes?: number;
+  createIssues?: boolean;
+  agenticDevelopment?: boolean;
+  githubBacklog?: boolean;
+  security?: boolean;
+  [key: string]: any;
+}
+
+export interface Patch {
+  id: string;
+  name?: string;
+  sha?: string;
+  diff?: string;
+  path?: string;
+  origin?: string;
+  [key: string]: any;
+}
+
+export interface TestResult {
+  state: 'passed' | 'failed' | 'skipped';
+  note?: string;
+  output?: string;
+  infrastructure?: boolean;
+  mode?: string;
+  command?: string;
+  image?: string;
+}
+
+export interface Task {
+  id: string;
+  project: string;
+  kind: 'code' | 'pull';
+  title: string;
+  status: 'queued' | 'building' | 'testing' | 'reviewing' | 'ready' | 'changes' | 'failed' | 'canceled';
+  developer?: string;
+  reviewer: string;
+  repos: string[];
+  patches?: Patch[];
+  comparison?: { peer: string; original: string; base: string; diff?: { files: number; added: number; removed: number }; seed?: { path: string; sha: string; origin?: string; branch?: string } };
+  tests?: (TestResult & { repo?: string; sha?: string })[];
+  review?: { verdict: 'ready' | 'changes'; comment: string };
+  [key: string]: any;
+}
+
+export interface Run {
+  id: string;
+  project: string;
+  agent: string;
+  title: string;
+  status: 'queued' | 'running' | 'done' | 'failed';
+  date: string;
+  [key: string]: any;
+}
+
+export interface Lesson {
+  id: string;
+  project: string;
+  text: string;
+  status: 'pending' | 'accepted' | 'dismissed';
+  repo?: string;
+  agent?: string;
+  origin?: string;
+  date: string;
+  decided?: string;
+  manual?: boolean;
+  /** Paths the lesson concerns, named in its text or changed by the mission that produced it. */
+  files?: string[];
+  /** Last comparison with the history of those files since the lesson was accepted. */
+  review?: { checked: string; commits: number; missing: string[]; stale: boolean };
+}
+
+export interface JournalEntry {
+  id: string;
+  project: string;
+  date: string;
+  kind: string;
+  title: string;
+  detail?: string;
+  agent?: string;
+  repo?: string;
+  links?: string[];
+}
+
+export interface UsageEntry {
+  id: string;
+  project: string;
+  date: string;
+  mission: string;
+  agent: string;
+  engine: Engine;
+  model: string;
+  estimated: boolean;
+  input: number;
+  output: number;
+  usd: number | null;
+  reportedCost?: boolean;
+  pending: boolean;
+}
+
+export interface State {
+  projects: Project[];
+  repos: Repo[];
+  agents: Agent[];
+  schedules: any[];
+  runs: Run[];
+  inbox: any[];
+  tasks: Task[];
+  journal: JournalEntry[];
+  lessons: Lesson[];
+  usage?: UsageEntry[];
+  engineQuota?: Record<string, { until: string; detail: string; date: string }>;
+  /** Limits reached by each engine, most recent first. */
+  quotaHistory?: { engine: Engine; date: string; until: string }[];
+  [key: string]: any;
+}
+
+// Services every factory (createMissions, createObjectives…) receives from server.mjs.
+export interface ServiceContext {
+  getState(): State;
+  commit(update: (next: State) => void): void;
+  belongs?<T extends { id: string; project?: string }>(items: T[], id: string, project: string): T | undefined;
+  now(): string;
+  [service: string]: any;
+}

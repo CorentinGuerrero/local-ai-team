@@ -1,0 +1,24 @@
+{
+  "name": "local-ai-team",
+  "version": "0.4.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test",
+    "preview": "node scripts/build-preview.mjs",
+    "doctor": "node scripts/doctor.mjs",
+    "check": "node scripts/check.mjs",
+    "exercise": "node scripts/exercise.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "mcp": "node mcp-server.mjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "typescript": "7.0.2"
+  }
+}

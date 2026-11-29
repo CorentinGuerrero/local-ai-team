@@ -1,0 +1,12 @@
+.data/
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.zip
+.DS_Store
+node_modules/
+/rapport-etonnement.docx
+/Local-AI-Team-apercu.html

@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { createMemory } from '../memory.mjs';
+import { createProjectMemory } from '../project-memory.mjs';
+import { openStateStore } from '../storage.mjs';
+
+test('memory retrieves older relevant entries, limits context and scopes results to repositories', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-memory-'));
+  const store = openStateStore(dir);
+  try {
+    const context = {
+      notes: 'Contexte général\n'.repeat(1400) + '\n# Kafka\nLe rééquilibrage déclenche un contrôle.',
+      lessons: [...Array.from({ length: 50 }, (_, i) => ({ text: 'Convention générique ' + i })),
+        { text: 'Kafka Streams utilise un rééquilibrage coopératif.', repo: 'consumer' },
+        { text: 'Kafka rééquilibrage dans le producteur.', repo: 'producer' }],
+      journal: [...Array.from({ length: 40 }, (_, i) => ({ text: 'Événement générique ' + i })),
+        { text: 'Incident de rééquilibrage dans Kafka.' }],
+      repos: [{ id: 'consumer', name: 'Consumer' }], files: ['src/kafka/Reequilibrage.java'],
+    };
+    for (const memory of [createMemory(store, { embedModel: '' }), createMemory({ ...store, searchMemory: null }, { embedModel: '' })]) {
+      await memory.context('other-project', { ...context, notes: 'Kafka propre à un autre projet' });
+      const result = await memory.context('project', context);
+      assert.match(result.notes, /^# Kafka\nLe rééquilibrage/);
+      assert.ok(result.notes.length <= 16_000);
+      assert.doesNotMatch(result.notes, /propre à un autre projet/);
+      assert.match(result.leçons[0], /coopératif/);
+      assert.ok(result.leçons.every(text => !text.includes('producteur')));
+      assert.match(result.journal[0], /Incident/);
+      assert.deepEqual(result.picks.leçons.slice(0, 1).map(({ position, matched }) => [position, matched]), [[50, true]]);
+      assert.equal(result.picks.leçons.at(-1).matched, false, 'les leçons récentes complètent le contexte');
+      assert.equal(result.picks.leçons.length, result.leçons.length);
+      assert.equal(JSON.stringify(result).includes('picks'), false);
+      const updated = await memory.context('project', { ...context, notes: 'Nouvelles notes', lessons: [] });
+      assert.equal(updated.notes, 'Nouvelles notes');
+      assert.deepEqual(updated.leçons, []);
+    }
+  } finally {
+    store.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('Ollama promotes a semantic match in the trace and reuses document embeddings', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-embeddings-'));
+  const store = openStateStore(dir);
+  t.after(async () => {
+    store.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const lessons = [...Array.from({ length: 41 }, (_, i) => ({ id: String(i), text: 'Convention générique ' + i })),
+    { id: 'older', text: 'Aucun créneau disponible.' }].map(item => ({ ...item, project: 'project', status: 'accepted' }));
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, 'http://127.0.0.1:11434/api/embed');
+    assert.equal(options.method, 'POST');
+    const { model, input } = JSON.parse(options.body);
+    assert.equal(model, 'test-model');
+    requests.push(input);
+    return Response.json({ embeddings: input.map(text => text === 'planning vide' || text.includes('créneau') ? [1, 0] : [0, 1]) });
+  });
+  const service = () => createProjectMemory({
+    getState: () => ({ lessons, journal: [] }), now: () => '', memoryPath: () => join(dir, 'missing.md'),
+    memory: createMemory(store, { embedModel: 'test-model' }),
+  });
+  const context = await service().memoryContext('project', 'planning vide', []);
+  assert.equal(context.leçons[0], lessons.at(-1).text);
+  assert.equal(context.leçons.length, 40);
+  assert.deepEqual(context.trace.lessons[0], { id: 'older', text: lessons.at(-1).text, matched: true });
+  assert.equal(context.trace.lessons[1].matched, false);
+  await service().memoryContext('project', 'planning vide', []);
+  lessons.at(-1).text = 'Aucun créneau proposé.';
+  await service().memoryContext('project', 'planning vide', []);
+  assert.deepEqual(requests.map(input => input.length), [43, 1, 2]);
+  assert.deepEqual(requests[2], ['planning vide', lessons.at(-1).text]);
+});
+
+test('an Ollama failure preserves lexical results and selection flags', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-embeddings-'));
+  const store = openStateStore(dir);
+  t.after(async () => {
+    store.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const fetch = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Ollama indisponible'); });
+  const input = { notes: '', lessons: [{ text: 'Aucun créneau disponible.' }, { text: 'Planning hebdomadaire.' }], journal: [], brief: 'planning vide' };
+  for (const backend of [store, { ...store, searchMemory: null }]) {
+    const lexical = await createMemory(backend, { embedModel: '' }).context('project', input);
+    const fallback = await createMemory(backend, { embedModel: 'test-model' }).context('project', input);
+    assert.deepEqual(fallback, lexical);
+    assert.deepEqual(fallback.picks, lexical.picks);
+    assert.equal(fallback.leçons[0], 'Planning hebdomadaire.');
+  }
+  assert.equal(fetch.mock.callCount(), 2);
+});

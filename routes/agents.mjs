@@ -1,0 +1,141 @@
+import { randomUUID } from 'node:crypto';
+import { runPrompt } from '../runner.mjs';
+
+export function agentsActions({ clean, required, commit, belongs, getState, drainQueue, now, activeTask, agentModels, modelName, tick, launch }) {
+  return {
+    async ollamaModels({ reply }) {
+      const response = await fetch('http://127.0.0.1:11434/api/tags', { redirect: 'error', signal: AbortSignal.timeout(4000) })
+        .catch(() => { throw new Error('Démarre Ollama sur cette machine puis recharge les modèles.'); });
+      if (!response.ok) throw new Error('Ollama ne répond pas. Relance le serveur puis recharge les modèles.');
+      const { models } = /** @type {{ models: { name: unknown }[] }} */ (await response.json());
+      return reply(200, { models: models.map(item => item.name).filter(name => typeof name === 'string') });
+    },
+    async prepareTeam({ input, reply, projectId }) {
+      if (!Object.hasOwn(agentModels, input.cli)) throw new Error('Sélectionne un moteur.');
+      const model = modelName(input.model);
+      if (input.cli === 'ollama' && !model) throw new Error('Sélectionne un modèle installé.');
+      const roles = [
+        { role: 'Développeur', name: 'Camille', instructions: 'Implémente les critères, préserve les données et documente les tests exécutés.' },
+        { role: 'Tech Lead', name: 'Sam', instructions: 'Relis les changements et les tests. Signale les régressions et justifie ton verdict.' }
+      ];
+      const missing = (agents, role) => !agents.some(a => a.project === projectId && a.role.toLowerCase() === role.toLowerCase());
+      if (!roles.some(item => missing(getState().agents, item.role))) return reply(200, { added: 0 });
+      try { await runPrompt({ cli: input.cli, model, timeoutMinutes: 1 }, 'Réponds simplement OK.'); }
+      catch (error) { throw new Error('Vérifie le modèle et la connexion au moteur, puis réessaie. ' + error.message); }
+      let added = 0;
+      commit(next => {
+        if (!next.projects.some(item => item.id === projectId)) throw new Error('Projet introuvable.');
+        for (const preset of roles.filter(item => missing(next.agents, item.role))) {
+          next.agents.push({ ...preset, project: projectId, id: randomUUID(), cli: input.cli, model, timeoutMinutes: 15, repoIds: null });
+          added++;
+        }
+      });
+      return reply(200, { added });
+    },
+    agent({ input, projectId, id }) {
+      const name = required(input.name, 'Le nom de l’agent');
+      const role = required(input.role, 'Le rôle');
+      if (!Object.hasOwn(agentModels, input.cli)) throw new Error('CLI inconnu.');
+      const repoIds = input.repoScope === 'selected'
+        ? Object.keys(input).filter(key => key.startsWith('repo:') && input[key] === 'on').map(key => key.slice(5)).filter(repoId => belongs(getState().repos, repoId, projectId))
+        : null;
+      if (repoIds && !repoIds.length) throw new Error('Sélectionne au moins un dépôt.');
+      const timeout = clean(input.timeoutMinutes, 3);
+      if (timeout && !/^([1-9]|[1-5]\d|60)$/.test(timeout)) throw new Error('Le délai doit être compris entre 1 et 60 minutes.');
+      if (input.cli === 'ollama' && !modelName(input.model)) throw new Error('Indique un modèle Ollama installé.');
+      const security = role.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase() === 'securite';
+      if (security && input.cli !== 'ollama') throw new Error('Sélectionne Ollama pour garder les preuves de sécurité en local.');
+      const value = { security, project: projectId, name, role, cli: input.cli, model: modelName(input.model), repoIds, githubBacklog: input.githubBacklog === 'on',
+        agenticDevelopment: input.agenticDevelopment === 'on',
+        workspaceDevelopment: ['codex', 'claude'].includes(input.cli) && input.workspaceDevelopment === 'on',
+        timeoutMinutes: timeout ? Number(timeout) : null, createIssues: !security && input.createIssues === 'on', instructions: clean(input.instructions, 6000) };
+      commit(next => {
+        const existing = belongs(next.agents, id, projectId);
+        if (existing) Object.assign(existing, value);
+        else next.agents.push({ id: randomUUID(), ...value });
+      });
+    },
+    agentRemove({ project, projectId, id }) {
+      if (!belongs(getState().agents, id, projectId)) throw new Error('Agent introuvable.');
+      if (getState().runs.some(run => run.project === projectId && run.agent === id && ['queued', 'running'].includes(run.status)) ||
+        getState().tasks.some(task => task.project === projectId && activeTask(task) && [task.developer, task.reviewer].includes(id))) {
+        throw new Error('Cet agent a une mission en attente ou en cours.');
+      }
+      const autonomy = project.autonomy;
+      if (autonomy && autonomy.mode !== 'manual' && [autonomy.developer, autonomy.reviewer].includes(id)) {
+        throw new Error('Cet agent est utilisé par le workflow GitHub. Modifie le workflow avant de le supprimer.');
+      }
+      commit(next => {
+        next.schedules = next.schedules.filter(item => item.project !== projectId || item.agent !== id);
+        next.agents = next.agents.filter(item => item.project !== projectId || item.id !== id);
+      });
+    },
+    schedule({ input, projectId, id, agent }) {
+      if (!agent) throw new Error('Sélectionne un agent.');
+      if (input.day !== 'available' && (!/^(daily|[0-6])$/.test(input.day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time))) throw new Error('Horaire invalide.');
+      const limit = (value, fallback, maximum) => {
+        const number = value == null || value === '' ? fallback : Number(value);
+        if (!Number.isInteger(number) || number < 1 || number > maximum) throw new Error('Renseigne des limites entre 1 et ' + maximum + '.');
+        return number;
+      };
+      const proposalLimit = limit(input.proposalLimit, 3, 10);
+      const pendingLimit = limit(input.pendingLimit, 9, 100);
+      const proposalMode = input.proposalMode === 'on' ? true : input.proposalMode === 'off' ? false : undefined;
+      const value = { proposalMode, proposalLimit, pendingLimit, project: projectId, agent: agent.id, model: modelName(input.model), title: required(input.title, 'Le titre'), instructions: clean(input.instructions, 6000), day: input.day,
+        time: input.day === 'available' ? null : input.time, active: input.active === 'on', changed: now(), lastSlot: null };
+      commit(next => {
+        const existing = belongs(next.schedules, id, projectId);
+        if (existing) {
+          if (existing.agent !== agent.id) delete existing.analysisCursor;
+          Object.assign(existing, value);
+          for (const run of next.runs.filter(run => run.scheduleId === id && run.status === 'queued')) {
+            run.status = 'canceled';
+            run.error = 'La planification a été remplacée.';
+          }
+        }
+        else next.schedules.push({ id: randomUUID(), ...value });
+      });
+      tick();
+    },
+    scheduleNow({ reply, project, projectId, id }) {
+      const schedule = belongs(getState().schedules, id, projectId);
+      if (!schedule) throw new Error('Planification introuvable.');
+      const scheduledAgent = belongs(getState().agents, schedule.agent, projectId);
+      if (!scheduledAgent) throw new Error('Agent de la planification introuvable.');
+      const pending = getState().runs.find(run => run.scheduleId === id && run.status === 'queued');
+      if (pending && (schedule.active || schedule.day === 'available')) {
+        if (!schedule.active) commit(next => { belongs(next.schedules, id, projectId).active = true; });
+        drainQueue();
+        return reply(200, { id: pending.id });
+      }
+      if (schedule.day === 'available' && schedule.lastSlot !== 'available') {
+        if (!schedule.active) commit(next => { belongs(next.schedules, id, projectId).active = true; });
+        tick();
+        return reply(200, { id: getState().runs.find(run => run.scheduleId === id)?.id });
+      }
+      return reply(200, { id: launch(project, scheduledAgent, schedule.title, schedule.instructions, schedule, undefined, null, schedule.model) });
+    },
+    scheduleRemove({ projectId, id }) {
+      if (!belongs(getState().schedules, id, projectId)) throw new Error('Planification introuvable.');
+      commit(next => {
+        for (const run of next.runs.filter(run => run.scheduleId === id && run.status === 'queued')) {
+          Object.assign(run, { status: 'canceled', error: 'La planification a été supprimée.' });
+        }
+        next.schedules = next.schedules.filter(item => item.project !== projectId || item.id !== id);
+      });
+    },
+    toggle({ projectId, id }) {
+      commit(next => {
+        const item = belongs(next.schedules, id, projectId);
+        if (!item) throw new Error('Planification introuvable.');
+        const pending = next.runs.some(run => run.scheduleId === item.id && run.status === 'queued');
+        Object.assign(item, { active: !item.active, changed: now(), lastSlot: pending ? item.lastSlot : null });
+      });
+      tick();
+    },
+    run({ input, reply, project, projectId, agent }) {
+      if (!agent) throw new Error('Sélectionne un agent.');
+      return reply(200, { id: launch(project, agent, required(input.title, 'Le titre'), clean(input.instructions, 6000), null, null, belongs(getState().inbox, input.source, projectId), modelName(input.model)) });
+    },
+  };
+}
