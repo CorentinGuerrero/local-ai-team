@@ -114,7 +114,10 @@ export function createMemory(store, { embedModel = process.env.LOCAL_AI_TEAM_EMB
       indexed.set(project, snapshot);
     }
     const repoIds = repos.map(repo => repo.id);
-    const targets = files.map(file => typeof file === 'string' ? { path: file, repo: undefined } : file);
+    const targets = files.map(file => {
+      const { path, repo } = typeof file === 'string' ? { path: file, repo: undefined } : file;
+      return { path: posix.normalize(path), repo };
+    });
     const keywords = [...new Set(terms([...targets.map(file => file.path), ...repos.map(repo => repo.name), brief].join(' ')).filter(term => !stopWords.has(term)))].slice(0, 48);
     const query = keywords.map(term => '"' + term + '"').join(' OR ');
     const keywordsSet = new Set(keywords);

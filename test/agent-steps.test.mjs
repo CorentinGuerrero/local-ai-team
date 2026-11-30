@@ -37,12 +37,20 @@ cat '${dir}/response-'$count
     process.env.PATH = bin + delimiter + originalPath;
     const repos = [{ path: repo, id: 'repo', name: 'Fixture' }];
     const developer = { cli: 'claude', agenticDevelopment: true };
-    const stopped = await develop({ title: 'Modifier' }, repos, developer).catch(error => error);
+    const memoryForFiles = async files => {
+      assert.deepEqual(files, [{ repo: 'repo', path: 'README.md' }]);
+      return { leçons: ['Leçon du fichier lu'] };
+    };
+    const stopped = await develop({ title: 'Corriger', memory: { leçons: ['Leçon de la proposition précédente'] } },
+      repos, developer, { comment: 'Corriger le fichier' }, memoryForFiles).catch(error => error);
     assert.match(stopped.message, /Limite de 20 étapes.*relance la mission pour continuer/);
     assert.equal(stopped.progress.turn, 20);
     assert.deepEqual(stopped.progress.changes.map(({ path }) => path), ['README.md']);
     assert.deepEqual(stopped.progress.ranges, [[JSON.stringify(['repo', 'README.md']), ['1-120', '121-240']]]);
+    const first = await readFile(join(prompts, '0'), 'utf8');
+    assert.match(first, /"mémoire":\{"leçons":\["Leçon de la proposition précédente"\]\}/);
     const last = await readFile(join(prompts, '19'), 'utf8');
+    assert.match(last, /"mémoire":\{"leçons":\["Leçon du fichier lu"\]\}/);
     assert.match(last, /"fichiersLus":\[\{"repo":"repo","path":"README\.md","lignes":"1-120, 121-240"\}\]/);
 
     const resumed = await develop({ title: 'Modifier', developmentProgress: stopped.progress }, repos, developer);

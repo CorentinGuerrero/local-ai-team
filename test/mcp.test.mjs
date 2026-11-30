@@ -32,7 +32,11 @@ test('the MCP server finds the project from the working directory, serves its me
   store.save({
     projects: [{ id: project, name: 'Planning' }],
     repos: [{ id: 'other', project, name: 'acme/other' }], agents: [], schedules: [], runs: [], inbox: [], tasks: [],
-    lessons: [{ id: 'outside', project, repo: 'other', status: 'accepted', text: 'Règle externe', files: ['src/planning.js'] }],
+    lessons: [
+      { id: 'outside', project, repo: 'other', status: 'accepted', text: 'Règle externe', files: ['src/planning.js'] },
+      { id: 'sibling', project, status: 'accepted', text: 'Règle du dossier', files: ['src/calendar.js'] },
+      { id: 'exact', project, status: 'accepted', text: 'Règle exacte', files: ['src/planning.js'] },
+    ],
     journal: [{ id: 'decision', project, kind: 'decision', date: '2026-01-01T10:00:00Z',
       title: 'Format du planning', detail: 'Les semaines commencent le lundi.' }],
   });
@@ -85,6 +89,9 @@ test('the MCP server finds the project from the working directory, serves its me
   const audited = await (await fetch(base + '/api/memory/context?' + new URLSearchParams({ project }))).json();
   assert.equal(audited.trace.notes[0].excerpt, 'Architecture');
   assert.equal(audited.trace.journal[0].title, 'Format du planning');
+
+  const relative = (await call('tools/call', { name: 'project_memory', arguments: { task: 'Ajuster le calendrier', files: ['./src/planning.js'] } })).result;
+  assert.match(relative.content[0].text, /## Leçons validées\n\n- Règle exacte \(pertinent\)/);
 
   const proposed = (await call('tools/call', { name: 'propose_lesson', arguments: { text: 'Les dates passent par `src/dates.js`.' } })).result;
   assert.match(proposed.content[0].text, /après validation/);

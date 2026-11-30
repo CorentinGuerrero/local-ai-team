@@ -86,7 +86,7 @@ test('exact paths and directories outrank text and recency within the requested 
   });
   const input = {
     notes: '', journal: [], brief: 'planning',
-    repos: [{ id: 'app', name: 'App' }], files: [{ repo: 'app', path: 'src/planning.js' }],
+    repos: [{ id: 'app', name: 'App' }], files: [{ repo: 'app', path: './src/planning.js' }],
     lessons: [
       ...Array.from({ length: 60 }, (_, i) => ({ text: 'Planning ' + i })),
       { text: 'Autre dépôt', repo: 'other', files: ['src/planning.js'] },
