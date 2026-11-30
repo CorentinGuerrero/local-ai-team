@@ -184,3 +184,40 @@ test('an Ollama failure preserves lexical results and selection flags', async t 
   }
   assert.equal(fetch.mock.callCount(), 2);
 });
+
+test('files at the repository root do not outrank a lesson that matches the brief', async () => {
+  const memory = createMemory({}, { embedModel: '' });
+  const result = await memory.context('project', {
+    notes: '', journal: [], brief: 'quota abonnement', repos: [{ id: 'app', name: 'App' }], files: ['server.mjs'],
+    lessons: [
+      ...Array.from({ length: 45 }, (_, i) => ({ text: 'Convention ' + i, files: ['module-' + i + '.mjs'] })),
+      { text: 'Le quota reprend après le reset', files: ['lib/quota.mjs'] },
+      { text: 'Règle exacte', files: ['server.mjs'] },
+    ],
+  });
+  assert.deepEqual(result.leçons.slice(0, 2), ['Règle exacte', 'Le quota reprend après le reset']);
+  assert.equal(result.picks.leçons.filter(item => item.matched).length, 2);
+});
+
+test('an Ollama too slow for a whole batch still fills the cache over successive searches', async t => {
+  const cache = new Map();
+  const store = { readEmbedding: (_, kind, hash) => cache.get(kind + hash),
+    saveEmbeddings: (_, model, entries) => entries.forEach(({ kind, hash, vector }) => cache.set(kind + hash, JSON.stringify(vector))) };
+  let timeout;
+  t.mock.method(AbortSignal, 'timeout', () => (timeout = new AbortController()).signal);
+  const sizes = [];
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    const { input } = JSON.parse(options.body);
+    sizes.push(input.length);
+    if (input.length > 5) {
+      timeout.abort(new DOMException('Expiration', 'TimeoutError'));
+      throw timeout.signal.reason;
+    }
+    return Response.json({ embeddings: input.map(() => [1, 0]) });
+  });
+  const memory = createMemory(store, { embedModel: 'slow' });
+  const input = { notes: '', journal: [], brief: 'planning', lessons: Array.from({ length: 10 }, (_, i) => ({ text: 'Convention ' + i })) };
+  for (let search = 0; search < 3; search++) await memory.context('project', input);
+  assert.deepEqual(sizes, [11, 9, 5, 4, 2]);
+  assert.equal(cache.size, 10);
+});

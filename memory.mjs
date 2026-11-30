@@ -38,6 +38,8 @@ function unitVector(vector) {
 export function createMemory(store, { embedModel = process.env.LOCAL_AI_TEAM_EMBED_MODEL?.trim() } = {}) {
   const indexed = new Map();
   const pendingEmbeddings = new Map();
+  // Batch size per project, reduced when Ollama is too slow to finish even one batch.
+  const batchSizes = new Map();
 
   function clear(project) {
     pendingEmbeddings.get(project)?.abort();
@@ -50,6 +52,9 @@ export function createMemory(store, { embedModel = process.env.LOCAL_AI_TEAM_EMB
   async function semanticScores(project, brief, documents) {
     if (!embedModel || !brief.trim() || !documents.length) return null;
     const controller = new AbortController();
+    const batchSize = batchSizes.get(project) || embeddingBatchSize;
+    let timeout;
+    let saved = 0;
     try {
       const entries = new Map();
       const keys = documents.map(({ kind, text }) => {
@@ -67,10 +72,11 @@ export function createMemory(store, { embedModel = process.env.LOCAL_AI_TEAM_EMB
         if (pendingEmbeddings.has(project)) return null;
         pendingEmbeddings.set(project, controller);
       }
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
+      timeout = AbortSignal.timeout(5000);
+      const signal = AbortSignal.any([controller.signal, timeout]);
       let query;
-      for (let offset = 0; offset < Math.max(1, missing.length); offset += embeddingBatchSize) {
-        const batch = missing.slice(offset, offset + embeddingBatchSize);
+      for (let offset = 0; offset < Math.max(1, missing.length); offset += batchSize) {
+        const batch = missing.slice(offset, offset + batchSize);
         const includeQuery = offset === 0;
         const input = [...(includeQuery ? [brief] : []), ...batch.map(entry => entry.text)];
         const response = await fetch('http://127.0.0.1:11434/api/embed', {
@@ -88,6 +94,7 @@ export function createMemory(store, { embedModel = process.env.LOCAL_AI_TEAM_EMB
         if (!query || vectors.some(vector => vector?.length !== query.length)) return null;
         batch.forEach((entry, index) => { entry.vector = vectors[index]; });
         if (batch.length) store.saveEmbeddings(project, embedModel, batch);
+        saved += batch.length;
       }
       if ([...entries.values()].some(entry => entry.vector.length !== query.length)) return null;
       return new Map(documents.map((item, index) => {
@@ -96,6 +103,10 @@ export function createMemory(store, { embedModel = process.env.LOCAL_AI_TEAM_EMB
         return [item, cosine];
       }));
     } catch {
+      // Without this, the next search would send the same batch and time out again.
+      if (timeout?.aborted && pendingEmbeddings.get(project) === controller && !saved) {
+        batchSizes.set(project, Math.max(1, Math.floor(batchSize / 2)));
+      }
       return null;
     } finally {
       if (pendingEmbeddings.get(project) === controller) pendingEmbeddings.delete(project);
@@ -154,7 +165,8 @@ export function createMemory(store, { embedModel = process.env.LOCAL_AI_TEAM_EMB
           const paths = targets.filter(target => !item.repo || !target.repo || item.repo === target.repo);
           const exact = paths.some(target => item.files.includes(target.path));
           const sameDirectory = !exact && paths.some(target =>
-            item.files.some(file => posix.dirname(file) === posix.dirname(target.path)));
+            // The root is not a meaningful folder: every root file would match every other.
+            posix.dirname(target.path) !== '.' && item.files.some(file => posix.dirname(file) === posix.dirname(target.path)));
           if (exact || sameDirectory) pathRanks.set(item.position, exact ? 2 : 1);
         }
         // Keep the existing ranking within each path priority.

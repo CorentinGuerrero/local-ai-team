@@ -15,7 +15,7 @@ import { withUsage } from '../usage.mjs';
 
 function developmentMemory(dir, path) {
   const lessons = [
-    ...Array.from({ length: 60 }, (_, i) => ({ text: 'Convention ' + i })),
+    ...Array.from({ length: 60 }, (_, i) => ({ text: 'Convention ' + i, files: ['recent/file-' + i + '.js'] })),
     { repo: 'other', text: 'Règle externe', files: [path] },
     { repo: 'repo', text: 'Règle locale ancienne', files: [path] },
   ].map(item => ({ ...item, project: 'project', status: 'accepted' }));
@@ -75,7 +75,13 @@ case " $* " in
   *) exit 2 ;;
 esac
 test "$(git rev-parse HEAD)" = '${sha}' || exit 3
-grep -F '"leçonsParChemin":{"large.js":["Règle locale ancienne"]}' >/dev/null || exit 4
+prompt=$(cat)
+case "$prompt" in *leçonsParChemin*'"large.js":["Règle locale ancienne"]'*) exit 4 ;; esac
+set -- .local-ai-team-lecons-*.jsonl
+grep -Fx '{"path":"large.js","leçons":["Règle locale ancienne"]}' "$1" >/dev/null || exit 5
+grep -F 'Règle externe' "$1" && exit 6
+case "$prompt" in *"Le fichier $1 "*) ;; *) exit 7 ;; esac
+git add -A
 printf 'export const changed = true;\\n' >> large.js
 printf '%s\\n' '{"summary":"Fonction ajoutée"}'
 `, { mode: 0o700 });

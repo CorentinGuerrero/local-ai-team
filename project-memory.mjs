@@ -61,6 +61,17 @@ export function createProjectMemory(/** @type {import('./types.mjs').ServiceCont
     }
     return Object.fromEntries(byPath);
   }
+  // Every lesson linked to a file of the repository, one JSON line per path, without the prompt's limits.
+  function fullLessonIndex(lessons, repo) {
+    const byPath = new Map();
+    for (const lesson of lessons) {
+      if (lesson.repo && lesson.repo !== repo) continue;
+      for (const path of new Set(lesson.files || [])) {
+        if (validPath(path)) byPath.set(path, [...(byPath.get(path) || []), lesson.text]);
+      }
+    }
+    return [...byPath].map(([path, texts]) => JSON.stringify({ path, leçons: texts }) + '\n').join('');
+  }
   async function memoryContext(project, brief, repos, files = [], indexByPath = false) {
     // Agents see which lessons predate many changes to their files, so they weigh them accordingly.
     const lessons = getState().lessons.filter(item => item.project === project && item.status === 'accepted')
@@ -78,6 +89,8 @@ export function createProjectMemory(/** @type {import('./types.mjs').ServiceCont
       const positions = new Set(picks.leçons.map(({ position }) => position));
       const ordered = [...Array.from(positions, position => lessons[position]), ...lessons.filter((_, position) => !positions.has(position))];
       Object.assign(context, { leçonsParChemin: indexLessonsByPath(ordered, repos[0].id) });
+      // Not enumerable, so prompts never include it. Native development writes it next to the sources.
+      Object.defineProperty(context, 'lessonIndex', { value: fullLessonIndex(ordered, repos[0].id) });
     }
     // The trace records what the agent received, with short snapshots, since lessons and notes change later.
     const trace = {
