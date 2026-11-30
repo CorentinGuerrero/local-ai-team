@@ -48,10 +48,8 @@ export function createMemory(store, { embedModel = process.env.LOCAL_AI_TEAM_EMB
   }
 
   async function semanticScores(project, brief, documents) {
-    // Concurrent searches can use lexical results while this project is embedding.
-    if (!embedModel || !brief.trim() || !documents.length || pendingEmbeddings.has(project)) return null;
+    if (!embedModel || !brief.trim() || !documents.length) return null;
     const controller = new AbortController();
-    pendingEmbeddings.set(project, controller);
     try {
       const entries = new Map();
       const keys = documents.map(({ kind, text }) => {
@@ -64,6 +62,11 @@ export function createMemory(store, { embedModel = process.env.LOCAL_AI_TEAM_EMB
         return key;
       });
       const missing = [...entries.values()].filter(entry => !entry.vector);
+      // Only searches that need to fill the document cache compete for this lock.
+      if (missing.length) {
+        if (pendingEmbeddings.has(project)) return null;
+        pendingEmbeddings.set(project, controller);
+      }
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
       let query;
       for (let offset = 0; offset < Math.max(1, missing.length); offset += embeddingBatchSize) {

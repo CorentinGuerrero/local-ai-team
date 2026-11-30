@@ -130,6 +130,8 @@ test('Ollama timeouts keep completed batches and allow concurrent lexical retrie
     if (requests.length === 2) {
       const concurrent = await memory.context('project', input);
       assert.equal(concurrent.leçons[0], 'Planning hebdomadaire');
+      const cached = await memory.context('project', { ...input, lessons: input.lessons.slice(0, 16) });
+      assert.equal(cached.picks.leçons[0].matched, true);
       timeout.abort(new DOMException('Expiration', 'TimeoutError'));
     }
     return Response.json({ embeddings: texts.map(() => [1, 0]) });
@@ -137,8 +139,9 @@ test('Ollama timeouts keep completed batches and allow concurrent lexical retrie
   const fallback = await memory.context('project', input);
   assert.equal(fallback.leçons[0], 'Planning hebdomadaire');
   await memory.context('project', input);
-  assert.deepEqual(requests.map(texts => texts.length), [17, 2, 3]);
-  assert.deepEqual(requests[2], [input.brief, 'Convention 16', 'Planning hebdomadaire']);
+  assert.deepEqual(requests.map(texts => texts.length), [17, 2, 1, 3]);
+  assert.deepEqual(requests[2], [input.brief]);
+  assert.deepEqual(requests[3], [input.brief, 'Convention 16', 'Planning hebdomadaire']);
 });
 
 test('the native path index limits both associations and serialized size', async () => {
@@ -151,6 +154,12 @@ test('the native path index limits both associations and serialized size', async
   });
   const getIndex = async () => (await service.memoryContext('project', '', [{ id: 'app', name: 'App' }], [], true)).leçonsParChemin;
   assert.equal(Object.keys(await getIndex()).length, 40);
+  lessons[59].files.push(...Array.from({ length: 10 }, (_, i) => 'extra/file-' + i + '.js'));
+  const { leçonsParChemin: ranked } = await service.memoryContext('project', '', [{ id: 'app', name: 'App' }],
+    [{ repo: 'app', path: 'src/file-59.js' }], true);
+  assert.equal(Object.keys(ranked)[0], 'src/file-59.js');
+  assert.equal(Object.values(ranked).flat().filter(text => text === 'Règle 59').length, 4);
+  assert.equal(Object.keys(ranked).length, 40);
   for (const lesson of lessons) lesson.text = '"'.repeat(300);
   const index = await getIndex();
   assert.ok(Object.keys(index).length > 0 && Object.keys(index).length < 40);

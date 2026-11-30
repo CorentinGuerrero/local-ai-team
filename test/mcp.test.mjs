@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { handle } from '../mcp-server.mjs';
 import { openStateStore } from '../storage.mjs';
 
@@ -100,4 +103,39 @@ test('the MCP server finds the project from the working directory, serves its me
   assert.equal(unknown.isError, true);
   assert.match(unknown.content[0].text, /Projet inconnu/);
   assert.equal((await call('resources/list')).error.code, -32601);
+
+  await t.test('the MCP executable serves project memory over stdio and HTTP', { timeout: 10_000 }, async t => {
+    const listening = once(server, 'listening');
+    server.listen(Number(port), '127.0.0.1');
+    try {
+      await listening;
+    } catch (error) {
+      if (['EPERM', 'EACCES'].includes(error.code)) return t.skip('Loopback socket unavailable: ' + error.code);
+      throw error;
+    }
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    const child = spawn(process.execPath, [fileURLToPath(new URL('../mcp-server.mjs', import.meta.url))], {
+      cwd: join(repo, 'src'),
+      env: { ...process.env, PORT: '1', LOCAL_AI_TEAM_PORT: port },
+      stdio: ['pipe', 'pipe', 'inherit'],
+    });
+    const closed = once(child, 'close');
+    t.after(async () => { child.kill(); await closed; });
+    const replies = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    const send = async (id, method, params) => {
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+      const { value } = await replies.next();
+      assert.ok(value, 'the executable sent no response');
+      const response = JSON.parse(value);
+      assert.equal(response.id, id);
+      return response.result;
+    };
+    const initialized = await send(1, 'initialize', { protocolVersion: '2025-06-18' });
+    assert.equal(initialized.protocolVersion, '2025-06-18');
+    const result = await send(2, 'tools/call', { name: 'project_memory', arguments: { task: 'planning' } });
+    assert.equal(result.isError, undefined, result.content[0].text);
+    assert.match(result.content[0].text, /Les semaines commencent le lundi/);
+    child.stdin.end();
+    assert.deepEqual(await closed, [0, null]);
+  });
 });

@@ -46,6 +46,7 @@ export function createProjectMemory(/** @type {import('./types.mjs').ServiceCont
     let links = 0;
     for (const lesson of lessons) {
       if (lesson.repo && lesson.repo !== repo) continue;
+      let lessonLinks = 0;
       for (const path of new Set(lesson.files || [])) {
         if (!validPath(path)) continue;
         const texts = byPath.get(path);
@@ -55,6 +56,7 @@ export function createProjectMemory(/** @type {import('./types.mjs').ServiceCont
         else byPath.set(path, [lesson.text]);
         remaining -= cost;
         if (++links === 40) return Object.fromEntries(byPath);
+        if (++lessonLinks === 4) break;
       }
     }
     return Object.fromEntries(byPath);
@@ -71,10 +73,12 @@ export function createProjectMemory(/** @type {import('./types.mjs').ServiceCont
           (item.detail ? ' — ' + item.detail.slice(0, 300) : ''),
       })),
     });
-    if (indexByPath && repos.length === 1) {
-      Object.assign(context, { leçonsParChemin: indexLessonsByPath(lessons, repos[0].id) });
-    }
     const { picks } = context;
+    if (indexByPath && repos.length === 1) {
+      const positions = new Set(picks.leçons.map(({ position }) => position));
+      const ordered = [...Array.from(positions, position => lessons[position]), ...lessons.filter((_, position) => !positions.has(position))];
+      Object.assign(context, { leçonsParChemin: indexLessonsByPath(ordered, repos[0].id) });
+    }
     // The trace records what the agent received, with short snapshots, since lessons and notes change later.
     const trace = {
       date: now(), brief: String(brief ?? '').slice(0, 200), files: files.slice(0, 20).map(file => typeof file === 'string' ? file : file.path),
