@@ -40,7 +40,26 @@ export function createProjectMemory(/** @type {import('./types.mjs').ServiceCont
     const file = memoryPath(project);
     return existsSync(file) ? readFileSync(file, 'utf8') : '';
   }
-  async function memoryContext(project, brief, repos, files = []) {
+  function indexLessonsByPath(lessons, repo) {
+    const byPath = new Map();
+    let remaining = 8_000 - 2; // JSON object delimiters
+    let links = 0;
+    for (const lesson of lessons) {
+      if (lesson.repo && lesson.repo !== repo) continue;
+      for (const path of new Set(lesson.files || [])) {
+        if (!validPath(path)) continue;
+        const texts = byPath.get(path);
+        const cost = JSON.stringify(lesson.text).length + (texts ? 1 : JSON.stringify(path).length + 4);
+        if (cost > remaining) continue;
+        if (texts) texts.push(lesson.text);
+        else byPath.set(path, [lesson.text]);
+        remaining -= cost;
+        if (++links === 40) return Object.fromEntries(byPath);
+      }
+    }
+    return Object.fromEntries(byPath);
+  }
+  async function memoryContext(project, brief, repos, files = [], indexByPath = false) {
     // Agents see which lessons predate many changes to their files, so they weigh them accordingly.
     const lessons = getState().lessons.filter(item => item.project === project && item.status === 'accepted')
       .map(item => item.review?.stale ? { ...item, text: '[À revalider : fichiers modifiés depuis] ' + item.text } : item);
@@ -52,10 +71,13 @@ export function createProjectMemory(/** @type {import('./types.mjs').ServiceCont
           (item.detail ? ' — ' + item.detail.slice(0, 300) : ''),
       })),
     });
+    if (indexByPath && repos.length === 1) {
+      Object.assign(context, { leçonsParChemin: indexLessonsByPath(lessons, repos[0].id) });
+    }
     const { picks } = context;
     // The trace records what the agent received, with short snapshots, since lessons and notes change later.
     const trace = {
-      date: now(), brief: String(brief ?? '').slice(0, 200), files: files.slice(0, 20),
+      date: now(), brief: String(brief ?? '').slice(0, 200), files: files.slice(0, 20).map(file => typeof file === 'string' ? file : file.path),
       lessons: picks.leçons.map(({ position, matched }) => ({ id: lessons[position]?.id, text: String(lessons[position]?.text ?? '').slice(0, 300), matched })),
       notes: picks.notes.map(({ text, matched }) => ({ excerpt: text.split('\n').find(line => line.trim())?.replace(/^#+\s*/, '').slice(0, 120) || '', matched })),
       journal: picks.journal.map(({ position, matched }) => ({ id: entries[position]?.id, title: String(entries[position]?.title ?? '').slice(0, 200), matched })),

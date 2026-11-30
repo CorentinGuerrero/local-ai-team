@@ -142,8 +142,8 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
       const dev = developer && { ...developer, model: task.developerModelUsed };
       const { kind, number, feedback } = task;
       const brief = { ...task };
-      const relatedMemory = async files => {
-        const context = await memoryContext(project.id, [brief.title, brief.instructions].join(' '), repos, files);
+      const relatedMemory = async (files, indexByPath = false) => {
+        const context = await memoryContext(project.id, [brief.title, brief.instructions].join(' '), repos, files, indexByPath);
         recordMemory(task.id, context);
         return context;
       };
@@ -237,8 +237,12 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
             bases.push(base);
           }
         }
+        const changedFiles = patches => patches.flatMap(patch => (patch.files || []).map(path => ({ repo: patch.id, path })));
+        const previousFiles = changedFiles(previousPatches);
+        const developmentMemory = (files = previousFiles, indexByPath = false) => relatedMemory(files, indexByPath);
         const plan = checkpoint ? { summary: task.summary, lessons: task.developmentLessons || [] }
-          : await develop({ ...brief, memory: await relatedMemory(previousPatches.flatMap(patch => patch.files || [])) }, bases, dev, feedback, relatedMemory);
+          : await develop(usesNativeDevelopment(dev, bases.length) ? brief : { ...brief, memory: await developmentMemory() },
+            bases, dev, feedback, developmentMemory);
         if (canceled()) return;
         const patches = checkpoint ? task.patches : await prepareRevision(task, plan, revisionsDir);
         if (canceled()) {
@@ -271,7 +275,7 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
         const pullUrl = opened?.url || null;
         const previousApproval = checkpoint && task.retryTests && task.review?.verdict === 'ready' ? task.review : null;
         if (!previousApproval) taskUpdate(task.id, { status: 'reviewing' });
-        const result = previousApproval || await review({ ...brief, tests, memory: await relatedMemory(patches.flatMap(patch => patch.files || [])) }, lead, patches);
+        const result = previousApproval || await review({ ...brief, tests, memory: await relatedMemory(changedFiles(patches)) }, lead, patches);
         if (canceled()) return;
         saveHandoff(task, plan.summary, result);
         const failedTests = tests.filter(test => test.state === 'failed');

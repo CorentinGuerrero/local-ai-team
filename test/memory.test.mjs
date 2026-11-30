@@ -73,8 +73,88 @@ test('Ollama promotes a semantic match in the trace and reuses document embeddin
   await service().memoryContext('project', 'planning vide', []);
   lessons.at(-1).text = 'Aucun créneau proposé.';
   await service().memoryContext('project', 'planning vide', []);
-  assert.deepEqual(requests.map(input => input.length), [43, 1, 2]);
-  assert.deepEqual(requests[2], ['planning vide', lessons.at(-1).text]);
+  assert.deepEqual(requests.map(input => input.length), [17, 16, 10, 1, 2]);
+  assert.deepEqual(requests.at(-1), ['planning vide', lessons.at(-1).text]);
+});
+
+test('exact paths and directories outrank text and recency within the requested repository', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-paths-'));
+  const store = openStateStore(dir);
+  t.after(async () => {
+    store.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const input = {
+    notes: '', journal: [], brief: 'planning',
+    repos: [{ id: 'app', name: 'App' }], files: [{ repo: 'app', path: 'src/planning.js' }],
+    lessons: [
+      ...Array.from({ length: 60 }, (_, i) => ({ text: 'Planning ' + i })),
+      { text: 'Autre dépôt', repo: 'other', files: ['src/planning.js'] },
+      { text: 'Même dossier', repo: 'app', files: ['src/dates.js'] },
+      { text: 'Ancienne règle', repo: 'app', files: ['src/planning.js'] },
+    ],
+  };
+  for (const backend of [store, { ...store, searchMemory: null }]) {
+    const memory = createMemory(backend, { embedModel: '' });
+    const result = await memory.context('project', input);
+    assert.deepEqual(result.leçons.slice(0, 3), ['Ancienne règle', 'Même dossier', 'Planning 0']);
+    assert.equal(result.leçons.length, 40);
+    assert.ok(!result.leçons.includes('Autre dépôt'));
+    assert.ok(result.picks.leçons[0].matched);
+
+    const multiRepo = await memory.context('project', {
+      ...input, repos: [...input.repos, { id: 'other', name: 'Other' }],
+    });
+    assert.deepEqual(multiRepo.leçons.slice(0, 3), result.leçons.slice(0, 3));
+  }
+});
+
+test('Ollama timeouts keep completed batches and allow concurrent lexical retrieval', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-batches-'));
+  const store = openStateStore(dir);
+  t.after(async () => {
+    store.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const input = {
+    notes: '', journal: [], brief: 'planning',
+    lessons: Array.from({ length: 18 }, (_, i) => ({ text: i === 17 ? 'Planning hebdomadaire' : 'Convention ' + i })),
+  };
+  const timeout = new AbortController();
+  t.mock.method(AbortSignal, 'timeout', () => timeout.signal, { times: 1 });
+  const memory = createMemory(store, { embedModel: 'test-model' });
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    const { input: texts } = JSON.parse(options.body);
+    requests.push(texts);
+    if (requests.length === 2) {
+      const concurrent = await memory.context('project', input);
+      assert.equal(concurrent.leçons[0], 'Planning hebdomadaire');
+      timeout.abort(new DOMException('Expiration', 'TimeoutError'));
+    }
+    return Response.json({ embeddings: texts.map(() => [1, 0]) });
+  });
+  const fallback = await memory.context('project', input);
+  assert.equal(fallback.leçons[0], 'Planning hebdomadaire');
+  await memory.context('project', input);
+  assert.deepEqual(requests.map(texts => texts.length), [17, 2, 3]);
+  assert.deepEqual(requests[2], [input.brief, 'Convention 16', 'Planning hebdomadaire']);
+});
+
+test('the native path index limits both associations and serialized size', async () => {
+  const lessons = Array.from({ length: 60 }, (_, i) => ({
+    project: 'project', status: 'accepted', text: 'Règle ' + i, files: ['src/file-' + i + '.js'],
+  }));
+  const service = createProjectMemory({
+    getState: () => ({ lessons, journal: [] }), memory: createMemory({}, { embedModel: '' }),
+    now: () => '', memoryPath: () => '',
+  });
+  const getIndex = async () => (await service.memoryContext('project', '', [{ id: 'app', name: 'App' }], [], true)).leçonsParChemin;
+  assert.equal(Object.keys(await getIndex()).length, 40);
+  for (const lesson of lessons) lesson.text = '"'.repeat(300);
+  const index = await getIndex();
+  assert.ok(Object.keys(index).length > 0 && Object.keys(index).length < 40);
+  assert.ok(JSON.stringify(index).length <= 8_000);
 });
 
 test('an Ollama failure preserves lexical results and selection flags', async t => {

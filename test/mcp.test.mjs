@@ -1,15 +1,20 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
+import { Readable } from 'node:stream';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { handle } from '../mcp-server.mjs';
+import { openStateStore } from '../storage.mjs';
 
 test('the MCP server finds the project from the working directory, serves its memory and proposes lessons for validation', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-mcp-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const cwd = process.cwd();
+  t.after(async () => {
+    process.chdir(cwd);
+    await rm(dir, { recursive: true, force: true });
+  });
   const port = String(41000 + Math.floor(Math.random() * 2000));
   Object.assign(process.env, { LOCAL_AI_TEAM_DATA_DIR: join(dir, 'data'), PORT: port });
   const repo = join(dir, 'planning');
@@ -17,31 +22,46 @@ test('the MCP server finds the project from the working directory, serves its me
   execFileSync('git', ['-C', repo, 'init', '-q']);
   await writeFile(join(repo, 'README.md'), '# Planning\n');
 
+  const project = 'planning-project';
+  const data = join(dir, 'data');
+  await mkdir(data);
+  const store = openStateStore(data);
+  store.save({
+    projects: [{ id: project, name: 'Planning' }],
+    repos: [{ id: 'other', project, name: 'acme/other' }], agents: [], schedules: [], runs: [], inbox: [], tasks: [],
+    lessons: [{ id: 'outside', project, repo: 'other', status: 'accepted', text: 'Règle externe', files: ['src/planning.js'] }],
+    journal: [{ id: 'decision', project, kind: 'decision', date: '2026-01-01T10:00:00Z',
+      title: 'Format du planning', detail: 'Les semaines commencent le lundi.' }],
+  });
+  store.close();
   const { server } = await import('../server.mjs');
-  await new Promise(done => server.listen(Number(port), '127.0.0.1', done));
-  t.after(() => server.close());
   const base = 'http://127.0.0.1:' + port;
+  t.mock.method(globalThis, 'fetch', (url, options) => new Promise(resolve => {
+    const target = new URL(url);
+    const request = Object.assign(Readable.from(options?.body ? [options.body] : []), {
+      method: options?.method || 'GET', url: target.pathname + target.search,
+      headers: { host: target.host, origin: options?.headers?.Origin, 'content-type': options?.headers?.['Content-Type'] },
+    });
+    server.emit('request', request, {
+      writeHead(status) { this.status = status; },
+      end(body) { resolve(new Response(body, { status: this.status })); },
+    });
+  }));
   const act = async payload => {
     const response = await fetch(base + '/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base }, body: JSON.stringify(payload) });
     const body = await response.json();
     assert.equal(response.status, 200, JSON.stringify(body));
     return body;
   };
-  const { id: project } = await act({ action: 'project', name: 'Planning' });
   await act({ project, action: 'repo', name: 'acme/planning', path: repo });
   await act({ project, action: 'lessonAdd', text: 'Le planning vide affiche « Jour de repos ».' });
   await act({ project, action: 'memory', text: '# Architecture\nLe calcul du planning vit dans src/planning.js.' });
 
-  const child = spawn(process.execPath, [fileURLToPath(new URL('../mcp-server.mjs', import.meta.url))], {
-    cwd: join(repo, 'src'), env: { ...process.env, LOCAL_AI_TEAM_PORT: port }, stdio: ['pipe', 'pipe', 'inherit'] });
-  t.after(() => child.kill());
-  const answers = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  process.chdir(join(repo, 'src'));
   let next = 1;
   const call = async (method, params) => {
     const id = next++;
-    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
-    const { value } = await answers.next();
-    const message = JSON.parse(value);
+    const message = await handle({ jsonrpc: '2.0', id, method, params });
     assert.equal(message.id, id);
     return message;
   };
@@ -49,24 +69,30 @@ test('the MCP server finds the project from the working directory, serves its me
   const init = await call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
   assert.equal(init.result.protocolVersion, '2025-06-18');
   assert.deepEqual(init.result.capabilities, { tools: {} });
-  child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+  assert.equal(await handle({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
   assert.deepEqual((await call('tools/list')).result.tools.map(tool => tool.name), ['project_memory', 'list_lessons', 'propose_lesson']);
 
   const memory = (await call('tools/call', { name: 'project_memory', arguments: { task: 'Afficher le planning vide', files: ['src/planning.js'] } })).result;
   assert.equal(memory.isError, undefined, memory.content[0].text);
   assert.match(memory.content[0].text, /# Mémoire de Planning · acme\/planning/);
   assert.match(memory.content[0].text, /Jour de repos.*\(pertinent\)/);
-  assert.match(memory.content[0].text, /Architecture/);
+  assert.doesNotMatch(memory.content[0].text, /Règle externe/);
+  assert.match(memory.content[0].text, /# Architecture\nLe calcul du planning vit dans src\/planning\.js\./);
+  assert.match(memory.content[0].text, /Format du planning — Les semaines commencent le lundi\./);
+  const audited = await (await fetch(base + '/api/memory/context?' + new URLSearchParams({ project }))).json();
+  assert.equal(audited.trace.notes[0].excerpt, 'Architecture');
+  assert.equal(audited.trace.journal[0].title, 'Format du planning');
 
   const proposed = (await call('tools/call', { name: 'propose_lesson', arguments: { text: 'Les dates passent par `src/dates.js`.' } })).result;
   assert.match(proposed.content[0].text, /après validation/);
   const lessons = (await call('tools/call', { name: 'list_lessons', arguments: {} })).result.content[0].text;
   assert.match(lessons, /Jour de repos/);
+  assert.doesNotMatch(lessons, /Règle externe/);
   assert.doesNotMatch(lessons, /dates\.js/, 'une leçon proposée attend la validation');
   assert.match(lessons, /1 leçon\(s\) attendent une validation/);
   const state = await (await fetch(base + '/api/state')).json();
   const pending = state.lessons.find(item => item.status === 'pending');
-  assert.deepEqual([pending.origin, pending.files, pending.repo], ['Session d’agent (MCP)', ['src/dates.js'], state.repos[0].id]);
+  assert.deepEqual([pending.origin, pending.files, pending.repo], ['Session d’agent (MCP)', ['src/dates.js'], state.repos.find(item => item.name === 'acme/planning').id]);
   const duplicate = (await call('tools/call', { name: 'propose_lesson', arguments: { text: 'Les dates passent par `src/dates.js`.' } })).result;
   assert.equal(duplicate.isError, true);
 

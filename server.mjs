@@ -381,11 +381,12 @@ const server = createServer(async (req, res) => {
       const repos = state.repos.filter(repo => repo.project === project.id && (!params.get('repo') || [repo.id, repo.name].includes(params.get('repo'))));
       const files = params.getAll('file').map(file => clean(file, 300)).filter(Boolean).slice(0, 40);
       const context = await memoryContext(project.id, clean(params.get('brief'), 2000), repos, files);
-      return reply(200, { project: { id: project.id, name: project.name }, trace: context.trace,
-        lessons: state.lessons.filter(item => item.project === project.id && item.status === 'accepted')
+      const inScope = item => item.project === project.id && (!item.repo || repos.some(repo => repo.id === item.repo));
+      return reply(200, { project: { id: project.id, name: project.name }, context, trace: context.trace,
+        lessons: state.lessons.filter(item => inScope(item) && item.status === 'accepted')
           .map(({ id, text, repo, files: paths, review }) => ({ id, text, repo, files: paths, stale: Boolean(review?.stale) })),
-        pending: state.lessons.filter(item => item.project === project.id && item.status === 'pending').length,
-        journal: state.journal.filter(item => item.project === project.id && item.kind !== 'lesson').slice(0, 40)
+        pending: state.lessons.filter(item => inScope(item) && item.status === 'pending').length,
+        journal: state.journal.filter(item => inScope(item) && item.kind !== 'lesson').slice(0, 40)
           .map(({ date, kind, title, detail, repo }) => ({ date, kind, title, detail, repo })) });
     }
     if (req.method === 'GET' && endpoint === '/api/memory/export') {
