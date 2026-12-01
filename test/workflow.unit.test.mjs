@@ -8,8 +8,23 @@ import { containerEngine, verifyPatch } from '../containers.mjs';
 import { develop, modelJson } from '../development.mjs';
 import { checkoutBranch, githubOrigin, prepareRevision, pruneRevisions, validPath } from '../git.mjs';
 import { correctionFeedback } from '../github.mjs';
+import { createMemory } from '../memory.mjs';
+import { createProjectMemory } from '../project-memory.mjs';
 import { agentsActions } from '../routes/agents.mjs';
 import { withUsage } from '../usage.mjs';
+
+function developmentMemory(dir, path) {
+  const lessons = [
+    ...Array.from({ length: 60 }, (_, i) => ({ text: 'Convention ' + i, files: ['recent/file-' + i + '.js'] })),
+    { repo: 'other', text: 'Règle externe', files: [path] },
+    { repo: 'repo', text: 'Règle locale ancienne', files: [path] },
+  ].map(item => ({ ...item, project: 'project', status: 'accepted' }));
+  const service = createProjectMemory({
+    getState: () => ({ lessons, journal: [] }), memory: createMemory({}, { embedModel: '' }),
+    now: () => '', memoryPath: () => join(dir, 'no-notes.md'),
+  });
+  return (files, indexByPath) => service.memoryContext('project', 'Corriger', [{ id: 'repo', name: 'Fixture' }], files, indexByPath);
+}
 
 test('githubOrigin accepts github.com remotes only', () => {
   assert.equal(githubOrigin('https://github.com/acme/web.git'), 'acme/web');
@@ -60,13 +75,21 @@ case " $* " in
   *) exit 2 ;;
 esac
 test "$(git rev-parse HEAD)" = '${sha}' || exit 3
+prompt=$(cat)
+case "$prompt" in *leçonsParChemin*'"large.js":["Règle locale ancienne"]'*) exit 4 ;; esac
+set -- .local-ai-team-lecons-*.jsonl
+grep -Fx '{"path":"large.js","leçons":["Règle locale ancienne"]}' "$1" >/dev/null || exit 5
+grep -F 'Règle externe' "$1" && exit 6
+case "$prompt" in *"Le fichier $1 "*) ;; *) exit 7 ;; esac
+git add -A
 printf 'export const changed = true;\\n' >> large.js
 printf '%s\\n' '{"summary":"Fonction ajoutée"}'
 `, { mode: 0o700 });
     process.env.PATH = bin + delimiter + originalPath;
     const task = { title: 'Modifier un gros fichier', instructions: 'Ajoute une constante.' };
     // Codex's own agent in its Git copy wins over the step-by-step loop when both options are enabled.
-    const result = await develop(task, [{ id: 'repo', name: 'Fixture', path: repo }], { cli: 'codex', workspaceDevelopment: true, agenticDevelopment: true });
+    const result = await develop(task, [{ id: 'repo', name: 'Fixture', path: repo }],
+      { cli: 'codex', workspaceDevelopment: true, agenticDevelopment: true }, undefined, developmentMemory(dir, 'large.js'));
     const [patch] = await prepareRevision(task, result, join(dir, 'revisions'));
     assert.equal(patch.base, sha);
     assert.deepEqual(patch.files, ['large.js']);
@@ -350,16 +373,31 @@ fi
       { tool: 'finish', summary: 'Corrigé après les tests' },
     ];
     let step = 0;
-    t.mock.method(globalThis, 'fetch', async (_, options) => {
-      if (step === 3) assert.match(JSON.parse(options.body).prompt, /Échec spécifique du test/);
+    const model = t.mock.method(globalThis, 'fetch', async (_, options) => {
+      const { prompt } = JSON.parse(options.body);
+      if (step === 1) {
+        assert.match(prompt, /"leçons":\["Règle locale ancienne"/);
+        assert.doesNotMatch(prompt, /Règle externe/);
+      }
+      if (step === 3) assert.match(prompt, /Échec spécifique du test/);
       return Response.json({ response: JSON.stringify(responses[step++]) });
     });
     const result = await develop({ title: 'Corriger' },
       [{ path: repo, id: 'repo', name: 'Fixture', test: { mode: 'container', image: 'node:22', command: 'npm test' } }],
-      { cli: 'ollama', model: 'fixture', agenticDevelopment: true });
+      { cli: 'ollama', model: 'fixture', agenticDevelopment: true }, undefined, developmentMemory(dir, 'README.md'));
     assert.deepEqual(result.changes, [{ repo: 'repo', path: 'README.md', content: 'Corrigé\n' }]);
     assert.equal(await readFile(join(repo, 'README.md'), 'utf8'), 'Initial\n');
     assert.equal(step, responses.length);
+    model.mock.mockImplementation(async (_, options) => {
+      const { prompt } = JSON.parse(options.body);
+      if (prompt.startsWith('Identifie')) return Response.json({ response: JSON.stringify({ files: [{ repo: 'repo', path: 'README.md' }] }) });
+      assert.match(prompt, /"leçons":\["Règle locale ancienne"/);
+      assert.doesNotMatch(prompt, /Règle externe/);
+      return Response.json({ response: JSON.stringify({ summary: 'Corrigé', changes: [{ repo: 'repo', path: 'README.md', content: 'Corrigé\n' }] }) });
+    });
+    const selected = await develop({ title: 'Corriger' }, [{ path: repo, id: 'repo', name: 'Fixture' }],
+      { cli: 'ollama', model: 'fixture' }, undefined, developmentMemory(dir, 'README.md'));
+    assert.equal(selected.changes[0].content, 'Corrigé\n');
   } finally {
     process.env.PATH = originalPath;
     if (originalEngine === undefined) delete process.env.LOCAL_AI_TEAM_CONTAINER_ENGINE;

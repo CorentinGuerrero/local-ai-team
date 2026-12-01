@@ -279,6 +279,10 @@ if (args[0] === 'pr' && args[1] === 'list') {
     await update('memory', { text: notes });
     assert.equal((await state()).memories, undefined);
     assert.deepEqual(JSON.parse((await request('/api/memory?project=' + project))[1]), { notes: notes + '\n' });
+    const scopedLesson = 'Conserver les exemples minimaux.';
+    await update('lessonPropose', { repo: process.env.LOCAL_AI_TEAM_REPO_web, text: scopedLesson, files: ['README.md'] });
+    await update('lesson', { id: (await state()).lessons.find(item => item.text === scopedLesson).id, status: 'accepted' });
+    await update('lessonAdd', { text: 'Modifier les deux dépôts avec précaution.' });
     await update('repoTest', { id: process.env.LOCAL_AI_TEAM_REPO_web, mode: 'local', command: 'test -f README.md' });
     process.env.LOCAL_AI_TEAM_TEST_VERDICT = 'changes';
     const { id } = await update('task', { kind: 'code', title: 'Modifier les deux dépôts', developer: developer.id, reviewer: agent,
@@ -349,6 +353,14 @@ if (args[0] === 'pr' && args[1] === 'list') {
     assert.equal(JSON.parse(send.input).commit_id, testedHead);
     assert.equal(JSON.parse(send.input).event, 'COMMENT');
     const modelCalls = (await readFile(modelLog, 'utf8')).trim().split('\n').map(JSON.parse);
+    const missionPrompts = modelCalls.map(call => call.prompt).filter(prompt => prompt.includes('"mission":"Modifier les deux dépôts"'));
+    for (const prompt of [
+      missionPrompts.find(prompt => prompt.startsWith('Tu relis')),
+      missionPrompts.find(prompt => prompt.startsWith('Identifie') && prompt.includes('Corrige la proposition existante')),
+    ]) {
+      assert.ok(prompt);
+      assert.equal(JSON.parse(prompt.split('\n\n').at(-1)).mémoire.leçons[0], scopedLesson);
+    }
     const prReview = JSON.parse(modelCalls.findLast(call => call.prompt.startsWith('Tu relis')).prompt.split('\n\n').at(-1));
     assert.equal(prReview.descriptionPR, 'Ancien échec : npm check');
     assert.equal(prReview.tests[0].sha, testedHead);
