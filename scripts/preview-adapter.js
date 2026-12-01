@@ -41,7 +41,10 @@ function previewEnqueue(source, project, scheduleId) {
 async function api(command) {
   if (!command) {
     previewDrain();
-    return structuredClone(previewState);
+    return structuredClone({ ...previewState,
+      lessonOutcomes: Object.fromEntries(lessonOutcomes(previewState.tasks || [])),
+      lessonDuplicates: lessonDuplicates(previewState.lessons),
+    });
   }
   const store = previewState;
   const project = store.projects.find(item => item.id === command.project);
@@ -115,6 +118,9 @@ async function api(command) {
       break;
     case 'lesson':
       Object.assign(store.lessons.find(item => item.id === id), { status: command.status });
+      break;
+    case 'lessonRelate':
+      relateLessons(store.lessons, by('lessons'), by('lessons', command.target), command.relation, new Date().toISOString());
       break;
     case 'lessonAdd':
       store.lessons.unshift({ id, project: project.id, text: command.text, status: 'accepted', date: new Date().toISOString(), manual: true });

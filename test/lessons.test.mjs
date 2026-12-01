@@ -33,6 +33,24 @@ test('recurring review remarks require three distinct non-confidential missions'
   assert.equal(state.lessons.length, 1);
 });
 
+test('an older partial match cannot split three similar remarks', () => {
+  const remarks = [
+    '1 2 3 4 5 6 7 8 9 10',
+    '1 2 3 4 5 6 7 8 a b',
+    '1 2 3 4 5 6 7 a b c',
+    '1 2 3 4 5 6 7 a b d',
+  ];
+  for (const order of [[0, 1, 2, 3], [3, 0, 2, 1]]) {
+    const state = { lessons: [], tasks: order.map(id => ({
+      id: String(id), project: 'p', reviewRemarks: [remarks[id]],
+    })).reverse() };
+    proposeRecurringLessons(state, 'p', 'date');
+    proposeRecurringLessons(state, 'p', 'later');
+    assert.equal(state.lessons.length, 1);
+    assert.deepEqual(new Set(state.lessons[0].missions), new Set(['0', '1', '2', '3']));
+  }
+});
+
 test('lesson outcomes count each public mission once and preserve relevance across passes', () => {
   const task = (matched, fields = {}) => ({ memoryUsed: { lessons: [{ id: 'lesson', matched }] }, ...fields });
   const results = lessonOutcomes([
@@ -50,7 +68,7 @@ test('lesson outcomes count each public mission once and preserve relevance acro
 test('human confirmation merges or relates lessons, retaining history and sending decision details', async () => {
   const lesson = (id, text, fields = {}) => ({ id, project: 'p', status: 'accepted', text, ...fields });
   const decision = { author: 'Camille', date: '2026-12-01', reason: 'Garder la compatibilité', alternatives: 'Migrer toutes les données' };
-  const keeper = lesson('keeper', 'Valider les chemins relatifs avant de lire les fichiers.', { decision });
+  const keeper = lesson('keeper', 'Valider les chemins relatifs avant de lire les fichiers.', { decision, repo: 'repo' });
   const duplicate = lesson('duplicate', 'Valider les chemins relatifs avant de lire les fichiers locaux.', { missions: ['source'] });
   const outdated = lesson('old', 'Les anciens chemins sont acceptés.');
   const opposite = lesson('opposite', 'Autoriser tout chemin du projet.');
@@ -63,16 +81,23 @@ test('human confirmation merges or relates lessons, retaining history and sendin
   });
   assert.deepEqual(lessonDuplicates(state.lessons), [['keeper', 'duplicate']]);
   assert.equal((await memory.memoryContext('p', '', [])).leçons.length, 4);
-  const { lessonRelate } = memoryActions({ belongs, commit: update => update(state), now: () => decision.date, addJournal() {} });
+  const journal = [];
+  const { lessonRelate } = memoryActions({ belongs, commit: update => update(state), now: () => decision.date, addJournal: (...entry) => journal.push(entry) });
   const relate = (relation, target) => lessonRelate({ id: keeper.id, projectId: 'p', input: { relation, target } });
+  const contradict = (id, target) => lessonRelate({ id, projectId: 'p', input: { relation: 'contradict', target } });
+  contradict(duplicate.id, opposite.id);
+  assert.throws(() => contradict(opposite.id, duplicate.id), /déjà enregistrée/);
+  assert.equal(journal.length, 1);
+  const pairs = lessonDuplicates(state.lessons);
+  assert.equal(lessonDuplicates(structuredClone(state.lessons))[0], pairs[0]);
   relate('merge', duplicate.id);
+  assert.equal(keeper.repo, undefined);
   relate('replace', outdated.id);
-  relate('contradict', opposite.id);
   assert.equal(state.lessons.length, 4);
   assert.deepEqual(keeper.missions, ['source']);
   assert.deepEqual(duplicate.replacedBy, { id: keeper.id, date: decision.date, merged: true });
   assert.equal(outdated.replacedBy.id, keeper.id);
-  assert.equal(opposite.contradicts[0].id, keeper.id);
+  assert.deepEqual(opposite.contradicts.map(link => link.id), [keeper.id]);
   assert.equal(keeper.contradicts[0].id, opposite.id);
   const { leçons, trace } = await memory.memoryContext('p', '', []);
   assert.deepEqual(trace.lessons.map(item => item.id), ['keeper', 'opposite']);

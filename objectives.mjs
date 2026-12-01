@@ -12,10 +12,14 @@ export function createObjectives(/** @type {import('./types.mjs').ServiceContext
     if (run.status !== 'done') throw new Error('Le plan doit être prêt.');
     const plan = required(editedPlan ?? goal.plan, 'Le plan', 6000);
     const decision = goal.question ? required(answer, 'Ta décision', 1200) : '';
+    const reason = String(details.reason ?? '').trim();
+    const alternatives = String(details.alternatives ?? '').trim();
+    if (reason.length > 1200 || alternatives.length > 1200) {
+      throw new Error('La raison et les alternatives sont limitées à 1 200 caractères chacune.');
+    }
     const decisionDetails = {
       author: String(details.author ?? '').trim().slice(0, 120) || 'Utilisateur local',
-      reason: String(details.reason ?? '').trim().slice(0, 1200),
-      alternatives: String(details.alternatives ?? '').trim().slice(0, 1200),
+      reason, alternatives,
     };
     return startTask(project, { kind: 'code', title: run.title, instructions: run.instructions,
       developer: goal.developer, reviewer: goal.reviewer, ['repo:' + goal.repo]: 'on', autoFix: 'on' },

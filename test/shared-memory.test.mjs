@@ -50,13 +50,22 @@ test('a memory exported from one project imports into another as pending lessons
   const repoId = JSON.parse((await request('/api/state'))[1]).repos.find(item => item.project === target).id;
   await act({ project: target, action: 'memoryImport', repo: repoId }, 400);
   await mkdir(join(repo, '.local-ai-team'));
-  await writeFile(join(repo, '.local-ai-team', 'memoire.md'), exported);
+  const decision = 'Conserver les données existantes. '.repeat(34).trim() + ' Vérifier leur intégrité.';
+  assert.ok(decision.length > 300 && decision.length <= 1200);
+  const shared = exported.replace('<!-- lessons:end -->', '- ' + decision + '\n\n<!-- lessons:end -->');
+  await writeFile(join(repo, '.local-ai-team', 'memoire.md'), shared);
   git('add', '.');
   git('commit', '-qm', 'Partager la mémoire');
   const first = await act({ project: target, action: 'memoryImport', repo: repoId });
-  assert.deepEqual([first.added, first.notes], [1, 'imported']);
+  assert.deepEqual([first.added, first.notes], [2, 'imported']);
   const state = JSON.parse((await request('/api/state'))[1]);
-  const lesson = state.lessons.find(item => item.project === target);
+  const imported = state.lessons.filter(item => item.project === target);
+  const lesson = imported.find(item => item.text.startsWith('Les dates'));
+  const longLesson = imported.find(item => item.text === decision);
+  assert.equal(longLesson?.status, 'pending');
+  await act({ project: target, action: 'lesson', id: longLesson.id, status: 'accepted', text: decision });
+  const [, roundTrip] = await request('/api/memory/export?project=' + target);
+  assert.equal(parseSharedMemory(roundTrip).lessons[0].text, decision);
   assert.deepEqual([lesson.status, lesson.files, lesson.origin], ['pending', ['src/dates.js'], 'Import · acme/app']);
   assert.equal(await readFile(join(dir, 'data', target + '.md'), 'utf8'), '# Contexte\nApplication de planning.\n');
 

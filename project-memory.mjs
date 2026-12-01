@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { localGit, validPath } from './git.mjs';
-import { isMerged } from './delivery.mjs';
-
-/** @param {import('./types.mjs').Lesson} lesson */
-export const activeLesson = lesson => lesson.status === 'accepted' && !lesson.replacedBy;
+import { activeLesson, remarkTerms, requestedCorrections, similar, words } from './lesson-analysis.mjs';
+export { activeLesson, lessonDuplicates, lessonOutcomes } from './lesson-analysis.mjs';
 
 /** @param {import('./types.mjs').Lesson} lesson */
 function lessonContent(lesson) {
@@ -13,61 +11,6 @@ function lessonContent(lesson) {
   return ['Décision · ' + lesson.text, 'Auteur · ' + decision.author, 'Date · ' + decision.date,
     decision.reason && 'Raison · ' + decision.reason,
     decision.alternatives && 'Alternatives écartées · ' + decision.alternatives].filter(Boolean).join('\n');
-}
-
-const words = text => new Set(text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').match(/[\p{L}\p{N}]+/gu) || []);
-function similar(left, right) {
-  if (left.trim().toLowerCase() === right.trim().toLowerCase()) return true;
-  const a = words(left);
-  const b = words(right);
-  if (Math.min(a.size, b.size) < 4) return false;
-  const shared = [...a].filter(word => b.has(word)).length;
-  return 2 * shared / (a.size + b.size) >= 0.8;
-}
-
-/** @param {import('./types.mjs').Lesson[]} lessons */
-export function lessonDuplicates(lessons) {
-  const candidates = lessons.filter(lesson => lesson.status !== 'dismissed' && !lesson.replacedBy);
-  const pairs = [];
-  for (const [index, left] of candidates.entries()) {
-    for (const right of candidates.slice(index + 1)) {
-      if (left.project === right.project && (!left.repo || !right.repo || left.repo === right.repo) && similar(left.text, right.text)) {
-        pairs.push([left.id, right.id]);
-      }
-    }
-  }
-  return pairs;
-}
-
-/** @param {import('./types.mjs').Task[]} tasks */
-export function lessonOutcomes(tasks) {
-  const results = new Map();
-  for (const task of tasks) {
-    if (task.confidential) continue;
-    const corrections = requestedCorrections(task);
-    const firstPass = (task.attempt ?? 1) === 1 && !corrections && !task.autoFixUsed && !task.fixRounds &&
-      !task.reviewRequests && !task.githubRepair?.attempted && (isMerged(task) || task.automatic?.stage === 'merged');
-    const traces = new Map();
-    for (const { id, matched } of task.memoryUsed?.lessons || []) {
-      if (id) traces.set(id, Boolean(traces.get(id) || matched));
-    }
-    for (const [id, matched] of traces) {
-      if (!results.has(id)) results.set(id, { pertinent: outcomeCounts(), recent: outcomeCounts() });
-      const counts = results.get(id)[matched ? 'pertinent' : 'recent'];
-      counts.transmissions++;
-      counts.firstPass += Number(Boolean(firstPass));
-      counts.corrections += Number(Boolean(corrections));
-    }
-  }
-  return results;
-}
-
-const outcomeCounts = () => ({ transmissions: 0, firstPass: 0, corrections: 0 });
-
-/** @param {import('./types.mjs').Task} task */
-function requestedCorrections(task) {
-  return task.correctionsRequested ?? (task.review?.verdict === 'changes' || task.feedback?.verdict === 'changes' ||
-    task.events?.some(event => event.label === 'Corrections demandées'));
 }
 
 function reviewRemarks(review) {
@@ -94,28 +37,48 @@ export function rememberReview(task, review) {
 
 /** @param {import('./types.mjs').State} state */
 export function proposeRecurringLessons(state, project, date) {
-  const groups = [];
+  const byText = new Map();
   for (const task of state.tasks.slice().reverse()) {
     if (task.project !== project || task.confidential) continue;
     for (const text of new Set(storedRemarks(task))) {
-      let group = groups.find(candidate => similar(candidate.text, text));
-      if (!group) groups.push(group = { text, missions: new Set() });
-      group.missions.add(task.id);
+      if (!byText.has(text)) byText.set(text, { text, terms: remarkTerms(text), missions: new Set(), neighbors: [] });
+      byText.get(text).missions.add(task.id);
     }
   }
-  const known = state.lessons.filter(lesson => lesson.project === project && lesson.recurringRemark);
-  for (const { text, missions } of groups) {
-    if (missions.size < 3) continue;
-    const existing = known.find(lesson => similar(lesson.recurringRemark, text));
+  const remarks = [...byText.values()];
+  for (const [index, left] of remarks.entries()) {
+    left.neighbors.push(left);
+    for (let j = index + 1; j < remarks.length; j++) {
+      const right = remarks[j];
+      if (!similar(left.terms, right.terms)) continue;
+      left.neighbors.push(right);
+      right.neighbors.push(left);
+    }
+  }
+  const known = state.lessons.filter(lesson => lesson.project === project && lesson.recurringRemark)
+    .map(lesson => ({ lesson, terms: remarkTerms(lesson.recurringRemark) }));
+  const covered = new Set();
+  while (true) {
+    let best;
+    for (const remark of remarks) {
+      if (covered.has(remark)) continue;
+      const neighbors = remark.neighbors.filter(candidate => !covered.has(candidate));
+      const missions = new Set(neighbors.flatMap(candidate => [...candidate.missions]));
+      if (missions.size >= 3 && (!best || missions.size > best.missions.size)) best = { remark, neighbors, missions };
+    }
+    if (!best) break;
+    const { remark, neighbors, missions } = best;
+    for (const candidate of neighbors) covered.add(candidate);
+    const existing = known.find(({ terms }) => similar(terms, remark.terms))?.lesson;
     if (existing) {
-      existing.missions = [...new Set([...existing.missions, ...missions])];
+      existing.missions = [...new Set([...(existing.missions || []), ...missions])];
       continue;
     }
     /** @type {import('./types.mjs').Lesson} */
     const lesson = { id: randomUUID(), project, date, status: 'pending', origin: 'Remarque de revue récurrente',
-      text: text.slice(0, 300), recurringRemark: text, missions: [...missions] };
+      text: remark.text.slice(0, 300), recurringRemark: remark.text, missions: [...missions] };
     state.lessons.unshift(lesson);
-    known.push(lesson);
+    known.push({ lesson, terms: remark.terms });
   }
 }
 
@@ -146,7 +109,7 @@ export function parseSharedMemory(text) {
     return from === -1 || to === -1 ? '' : source.slice(from + start.length, to).trim();
   };
   const lessons = between('<!-- lessons:start -->', '<!-- lessons:end -->').split('\n').map(line => /^\s*-\s+(.+?)(?:\s*<!-- repo: (.+?) -->)?\s*$/.exec(line))
-    .filter(Boolean).map(([, lesson, repo]) => ({ text: lesson.trim().slice(0, 300), repo: repo?.trim() })).filter(lesson => lesson.text);
+    .filter(Boolean).map(([, lesson, repo]) => ({ text: lesson.trim().slice(0, 1200), repo: repo?.trim() })).filter(lesson => lesson.text);
   return { notes: between('<!-- notes:start -->', '<!-- notes:end -->'), lessons };
 }
 // A lesson needs revalidation once its files changed this many times, or all disappeared.

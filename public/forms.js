@@ -3,8 +3,8 @@ import { api, button, byId, chip, dateLabel, memoryPanel, quotaNote, days, dialo
 
 const field = (name, label, value = '', { placeholder = '', required = true, type = 'text' } = {}) =>
   '<label>' + label + '<input name="' + name + '" type="' + type + '" value="' + esc(value) + '" placeholder="' + esc(placeholder) + '"' + (required ? ' required' : '') + '></label>';
-const area = (name, label, value = '', placeholder = '') =>
-  '<label>' + label + '<textarea name="' + name + '" rows="4" maxlength="6000" placeholder="' + esc(placeholder) + '">' + esc(value) + '</textarea></label>';
+const area = (name, label, value = '', placeholder = '', maxLength = 6000) =>
+  '<label>' + label + '<textarea name="' + name + '" rows="4" maxlength="' + maxLength + '" placeholder="' + esc(placeholder) + '">' + esc(value) + '</textarea></label>';
 const select = (name, label, options, current, required = true) =>
   '<label>' + label + '<select name="' + name + '"' + (required ? ' required' : '') + '>' + options.map(([value, text]) => '<option value="' + esc(value) + '"' +
     (String(current) === String(value) ? ' selected' : '') + '>' + esc(text) + '</option>').join('') + '</select></label>';
@@ -116,10 +116,10 @@ function openForm(action, id) {
     case 'goal-approve': {
       const goal = items('runs').find(item => item.id === id).objective;
       show('Examiner le plan', 'Ajuste le travail avant de le transmettre au développeur.',
-        area('plan', 'Plan et critères', goal.plan) + (goal.question ? area('answer', esc(goal.question)) +
+        area('plan', 'Plan et critères', goal.plan) + (goal.question ? area('answer', esc(goal.question), '', '', 1200) +
           '<label class="check-field"><input type="checkbox" name="remember"> Valider et conserver cette décision dans la mémoire du projet</label>' +
           '<details><summary>Fiche de décision</summary>' + field('decisionAuthor', 'Auteur', '', { placeholder: 'Utilisateur local', required: false }) +
-          area('decisionReason', 'Raison de la décision') + area('decisionAlternatives', 'Alternatives écartées') + '</details>' : ''),
+          area('decisionReason', 'Raison de la décision', '', '', 1200) + area('decisionAlternatives', 'Alternatives écartées', '', '', 1200) + '</details>' : ''),
         { action: 'objectiveApprove', id, submit: 'Lancer le développement' });
       break;
     }
