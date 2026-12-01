@@ -236,7 +236,8 @@ textarea { resize: vertical; }
 }
 .danger-zone { display: flex; justify-content: flex-start; padding-top: 6px; border-top: 1px solid rgba(0, 0, 0, .06); }
 .btn.danger { color: #a43b5a; }
-.lesson-row .page-actions { flex-shrink: 0; }
+.lesson-row { flex-wrap: wrap; }
+.lesson-row .row-text { flex-basis: min(100%, 22rem); }
 .lesson-row .row-text strong { white-space: normal; }
 .published-links h3 { margin: 0 0 6px; font-size: 13px; }
 

@@ -5,12 +5,17 @@ import { join } from 'node:path';
 import { previewSeed } from './preview-seed.mjs';
 
 const modules = ['vendor/idiomorph', 'ui', 'memory-view', 'missions', 'dashboard', 'forms', 'app'];
-const [html, css, favicon, adapter, ...sources] = await Promise.all([
+const [html, css, favicon, adapter, delivery, lessonAnalysis, ...sources] = await Promise.all([
   'public/index.html', 'public/style.css', 'public/favicon.svg', 'scripts/preview-adapter.js',
+  'delivery.mjs', 'lesson-analysis.mjs',
   ...modules.map(name => 'public/' + name + '.js'),
 ].map(path => readFile(path, 'utf8')));
-const source = sources.map(text => text.replace(/^(?:import|export) \{[^\n]+\}[^\n]*;\n/gm, '')).join('\n');
-const script = 'const previewSeed = ' + JSON.stringify(previewSeed).replace(/</g, '\\u003c') + ';\n' + source
+const withoutImports = text => text.replace(/^(?:import|export) \{[^\n]+\}[^\n]*;\n/gm, '');
+const source = sources.map(withoutImports).join('\n');
+const shared = [delivery, lessonAnalysis].map(text => withoutImports(text).replace(/^export /gm, '')).join('\n');
+const previewMemory = 'const { lessonOutcomes, lessonDuplicates, relateLessons, restoreLesson } = (() => {\n' +
+  shared + '\nreturn { lessonOutcomes, lessonDuplicates, relateLessons, restoreLesson };\n})();\n';
+const script = 'const previewSeed = ' + JSON.stringify(previewSeed).replace(/</g, '\\u003c') + ';\n' + previewMemory + source
   .replace('const isPreview = false;', 'const isPreview = true;')
   .replace(/async function api\(payload\) \{[\s\S]*?\n\}/, () => adapter);
 const tmp = await mkdtemp(join(tmpdir(), 'local-ai-team-preview-'));

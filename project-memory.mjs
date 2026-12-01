@@ -1,6 +1,95 @@
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { localGit, validPath } from './git.mjs';
+import { activeLesson, remarkTerms, requestedCorrections, sameRemark, words } from './lesson-analysis.mjs';
+export { activeLesson, lessonDuplicates, lessonOutcomes } from './lesson-analysis.mjs';
+
+// Agents share one budget for all lessons; the full record stays in the interface.
+const excerpt = text => text.length > 500 ? text.slice(0, 499) + '…' : text;
+/** @param {import('./types.mjs').Lesson} lesson */
+function lessonContent(lesson) {
+  const { decision } = lesson;
+  if (!decision) return lesson.text;
+  return ['Décision · ' + lesson.text, 'Auteur · ' + decision.author, 'Date · ' + decision.date,
+    decision.reason && 'Raison · ' + excerpt(decision.reason),
+    decision.alternatives && 'Alternatives écartées · ' + excerpt(decision.alternatives)].filter(Boolean).join('\n');
+}
+
+function reviewRemarks(review) {
+  const remarks = [...(review?.comments || []).map(comment => comment.body), ...(review?.suggestions || [])];
+  if (!remarks.length && review?.verdict === 'changes') {
+    remarks.push(...(review.comment || '').split('\n').filter(text => words(text).size >= 4));
+  }
+  return remarks.map(text => String(text ?? '').trim().slice(0, 1000)).filter(Boolean);
+}
+
+/** @param {import('./types.mjs').Task} task */
+function storedRemarks(task) {
+  return [...(task.reviewRemarks || []), ...reviewRemarks(task.review),
+    ...reviewRemarks({ verdict: task.feedback?.verdict, comment: task.feedback?.review,
+      comments: task.feedback?.remarksByLine, suggestions: task.feedback?.suggestions })];
+}
+
+/** @param {import('./types.mjs').Task} task */
+export function rememberReview(task, review) {
+  if (task.confidential) return;
+  task.correctionsRequested = Boolean(review.verdict === 'changes' || requestedCorrections(task));
+  task.reviewRemarks = [...new Set([...storedRemarks(task), ...reviewRemarks(review)])];
+}
+
+/** @param {import('./types.mjs').State} state */
+export function proposeRecurringLessons(state, project, date) {
+  const bySource = new Map();
+  for (const task of state.tasks.slice().reverse()) {
+    if (task.project !== project || task.confidential) continue;
+    const repo = task.repos?.length === 1 ? task.repos[0] : undefined;
+    for (const text of new Set(storedRemarks(task))) {
+      const key = JSON.stringify([repo, text]);
+      if (!bySource.has(key)) bySource.set(key, { text, repo, terms: remarkTerms(text), missions: new Set(), neighbors: [] });
+      // Both variants of a comparison are the same mission.
+      bySource.get(key).missions.add(task.comparison?.original || task.id);
+    }
+  }
+  const remarks = [...bySource.values()];
+  for (const [index, left] of remarks.entries()) {
+    left.neighbors.push(left);
+    for (let j = index + 1; j < remarks.length; j++) {
+      const right = remarks[j];
+      if (!sameRemark(left.terms, right.terms)) continue;
+      left.neighbors.push(right);
+      right.neighbors.push(left);
+    }
+  }
+  // Remarks already behind a lesson, even a dismissed one, never count towards another. A lesson only covers its own repository.
+  const covered = new Set();
+  for (const lesson of state.lessons) {
+    if (lesson.project !== project || !lesson.recurringRemark) continue;
+    const terms = remarkTerms(lesson.recurringRemark);
+    for (const remark of remarks) {
+      if (covered.has(remark) || (lesson.repo && lesson.repo !== remark.repo) || !sameRemark(terms, remark.terms)) continue;
+      covered.add(remark);
+      lesson.missions = [...new Set([...(lesson.missions || []), ...remark.missions])];
+    }
+  }
+  while (true) {
+    let best;
+    for (const remark of remarks) {
+      if (covered.has(remark)) continue;
+      const neighbors = remark.neighbors.filter(candidate => !covered.has(candidate));
+      const missions = new Set(neighbors.flatMap(candidate => [...candidate.missions]));
+      if (missions.size >= 3 && (!best || missions.size > best.missions.size)) best = { remark, neighbors, missions };
+    }
+    if (!best) break;
+    const { remark, neighbors, missions } = best;
+    for (const candidate of neighbors) covered.add(candidate);
+    const [{ repo }] = neighbors;
+    /** @type {import('./types.mjs').Lesson} */
+    const lesson = { id: randomUUID(), project, date, status: 'pending', origin: 'Remarque de revue récurrente',
+      text: remark.text.slice(0, 300), recurringRemark: remark.text, missions: [...missions],
+      ...(repo && neighbors.every(item => item.repo === repo) ? { repo } : {}) };
+    state.lessons.unshift(lesson);
+  }
+}
 
 // Paths a lesson names, in backquotes or as a path with a known extension.
 const pathPattern = /`([^`\s]+)`|(?<![\w/.-])((?:[\w.-]+\/)*[\w.-]+\.(?:[cm]?[jt]sx?|json|ya?ml|md|py|go|rs|java|kt|rb|php|css|html|sql|toml|sh))(?![\w/-])/g;
@@ -29,7 +118,7 @@ export function parseSharedMemory(text) {
     return from === -1 || to === -1 ? '' : source.slice(from + start.length, to).trim();
   };
   const lessons = between('<!-- lessons:start -->', '<!-- lessons:end -->').split('\n').map(line => /^\s*-\s+(.+?)(?:\s*<!-- repo: (.+?) -->)?\s*$/.exec(line))
-    .filter(Boolean).map(([, lesson, repo]) => ({ text: lesson.trim().slice(0, 300), repo: repo?.trim() })).filter(lesson => lesson.text);
+    .filter(Boolean).map(([, lesson, repo]) => ({ text: lesson.trim().slice(0, 1200), repo: repo?.trim() })).filter(lesson => lesson.text);
   return { notes: between('<!-- notes:start -->', '<!-- notes:end -->'), lessons };
 }
 // A lesson needs revalidation once its files changed this many times, or all disappeared.
@@ -74,8 +163,8 @@ export function createProjectMemory(/** @type {import('./types.mjs').ServiceCont
   }
   async function memoryContext(project, brief, repos, files = [], indexByPath = false) {
     // Agents see which lessons predate many changes to their files, so they weigh them accordingly.
-    const lessons = getState().lessons.filter(item => item.project === project && item.status === 'accepted')
-      .map(item => item.review?.stale ? { ...item, text: '[À revalider : fichiers modifiés depuis] ' + item.text } : item);
+    const lessons = getState().lessons.filter(item => item.project === project && activeLesson(item))
+      .map(item => ({ ...item, text: (item.review?.stale ? '[À revalider : fichiers modifiés depuis] ' : '') + lessonContent(item) }));
     const entries = getState().journal.filter(item => item.project === project && item.kind !== 'lesson');
     const context = await memory.context(project, {
       notes: projectNotes(project), brief, repos, files, lessons,
@@ -108,7 +197,9 @@ export function createProjectMemory(/** @type {import('./types.mjs').ServiceCont
     if (!previous) return trace;
     const union = (left, right, key) => [...new Map([...left, ...right].map(item => [item[key] ?? item.excerpt, item])).values()];
     return { ...trace, files: [...new Set([...previous.files, ...trace.files])].slice(0, 40),
-      lessons: union(previous.lessons, trace.lessons, 'id'), notes: union(previous.notes, trace.notes, 'excerpt'),
+      lessons: union(previous.lessons, trace.lessons.map(item => ({
+        ...item, matched: item.matched || previous.lessons.some(earlier => earlier.id === item.id && earlier.matched),
+      })), 'id'), notes: union(previous.notes, trace.notes, 'excerpt'),
       journal: union(previous.journal, trace.journal, 'id') };
   }
   const journalKinds = { analysis: 'Analyse', decision: 'Décision', issue: 'Issue', mission: 'Mission', review: 'Revue', publication: 'Publication', merge: 'Merge', failure: 'Échec', lesson: 'Leçon' };
@@ -148,7 +239,7 @@ export function createProjectMemory(/** @type {import('./types.mjs').ServiceCont
     lessonReviews.set(projectId, true);
     try {
       const repos = getState().repos.filter(repo => repo.project === projectId && repo.path);
-      const lessons = getState().lessons.filter(item => item.project === projectId && item.status === 'accepted' && item.files?.length);
+      const lessons = getState().lessons.filter(item => item.project === projectId && activeLesson(item) && item.files?.length);
       const results = new Map();
       for (const lesson of lessons) {
         const since = lesson.decided || lesson.date;
@@ -172,7 +263,7 @@ export function createProjectMemory(/** @type {import('./types.mjs').ServiceCont
       commit(next => {
         for (const [id, review] of results) {
           const lesson = belongs(next.lessons, id, projectId);
-          if (!lesson || lesson.status !== 'accepted') continue;
+          if (!lesson || !activeLesson(lesson)) continue;
           const becameStale = review.stale && !lesson.review?.stale;
           lesson.review = review;
           if (becameStale) addJournal(next, projectId, { kind: 'lesson', title: 'Leçon à revalider', repo: lesson.repo, attention: true, path: 'memory',

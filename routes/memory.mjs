@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { renameSync, writeFileSync } from 'node:fs';
 import { lessonPaths, parseSharedMemory, sharedMemoryPath } from '../project-memory.mjs';
+import { relateLessons, restoreLesson } from '../lesson-analysis.mjs';
 import { localGit, validPath } from '../git.mjs';
 
 export function memoryActions({ clean, required, commit, belongs, getState, now, memoryPath, projectNotes, addJournal, reviewLessons }) {
@@ -9,8 +10,8 @@ export function memoryActions({ clean, required, commit, belongs, getState, now,
       if (!['accepted', 'dismissed'].includes(input.status)) throw new Error('Décision invalide.');
       commit(next => {
         const lesson = belongs(next.lessons, id, projectId);
-        if (!lesson) throw new Error('Leçon introuvable.');
-        const text = clean(input.text, 300) || lesson.text;
+        if (!lesson || lesson.replacedBy) throw new Error('Leçon introuvable ou remplacée.');
+        const text = clean(input.text, Math.max(lesson.text.length, lesson.decision ? 1200 : 300)) || lesson.text;
         Object.assign(lesson, { status: input.status, text, decided: now() });
         delete lesson.review;
         // Lessons proposed before files were recorded still get the paths their text names.
@@ -19,11 +20,28 @@ export function memoryActions({ clean, required, commit, belongs, getState, now,
         if (input.status === 'accepted') addJournal(next, projectId, { kind: 'lesson', title: 'Leçon retenue', detail: text });
       });
     },
+    lessonRelate({ input, projectId, id }) {
+      commit(next => {
+        const keeper = belongs(next.lessons, id, projectId);
+        const other = belongs(next.lessons, input.target, projectId);
+        relateLessons(next.lessons, keeper, other, input.relation, now());
+        addJournal(next, projectId, { kind: 'lesson',
+          title: { merge: 'Leçons fusionnées', replace: 'Leçon remplacée', contradict: 'Contradiction entre leçons' }[input.relation],
+          detail: keeper.text + ' · ' + other.text });
+      });
+    },
+    lessonRestore({ projectId, id }) {
+      commit(next => {
+        const lesson = belongs(next.lessons, id, projectId);
+        restoreLesson(lesson);
+        addJournal(next, projectId, { kind: 'lesson', title: 'Leçon rétablie, à valider', detail: lesson.text });
+      });
+    },
     // Confirms a stale lesson: its files are compared again from now on.
     lessonConfirm({ projectId, id }) {
       commit(next => {
         const lesson = belongs(next.lessons, id, projectId);
-        if (!lesson?.review?.stale) throw new Error('Cette leçon n’est pas à revalider.');
+        if (!lesson?.review?.stale || lesson.replacedBy) throw new Error('Cette leçon n’est pas à revalider.');
         lesson.decided = now();
         delete lesson.review;
         addJournal(next, projectId, { kind: 'lesson', title: 'Leçon confirmée', detail: lesson.text, repo: lesson.repo });

@@ -4,7 +4,7 @@ import { ensureLabel, labelIssue, proposalLabel, publishIssue, pullOutcome, read
 import { command } from './process.mjs';
 
 export function createObjectives(/** @type {import('./types.mjs').ServiceContext} */ { getState, startTask, commit, belongs, now, required, scopedRepos, activeTask, drainQueue, nextQueueOrder, addJournal, journalEntry, testDir }) {
-  function dispatchObjective(project, run, editedPlan, answer, remember, manual = false) {
+  function dispatchObjective(project, run, editedPlan, answer, remember, manual = false, details = {}) {
     const goal = run.objective;
     if (goal.canceledAt) throw new Error('Cet objectif est annulé.');
     if (goal.task) return goal.task;
@@ -12,9 +12,18 @@ export function createObjectives(/** @type {import('./types.mjs').ServiceContext
     if (run.status !== 'done') throw new Error('Le plan doit être prêt.');
     const plan = required(editedPlan ?? goal.plan, 'Le plan', 6000);
     const decision = goal.question ? required(answer, 'Ta décision', 1200) : '';
+    const reason = String(details.reason ?? '').trim();
+    const alternatives = String(details.alternatives ?? '').trim();
+    if (reason.length > 1200 || alternatives.length > 1200) {
+      throw new Error('La raison et les alternatives sont limitées à 1 200 caractères chacune.');
+    }
+    const decisionDetails = {
+      author: String(details.author ?? '').trim().slice(0, 120) || 'Utilisateur local',
+      reason, alternatives,
+    };
     return startTask(project, { kind: 'code', title: run.title, instructions: run.instructions,
       developer: goal.developer, reviewer: goal.reviewer, ['repo:' + goal.repo]: 'on', autoFix: 'on' },
-      null, null, null, { id: run.id, plan, decision, remember, manual });
+      null, null, null, { id: run.id, plan, decision, decisionDetails, remember, manual });
   }
   async function sendIssue(project, proposal, input) {
     if (proposal.confidential) throw new Error('Ce constat de sécurité reste confidentiel.');

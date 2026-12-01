@@ -187,6 +187,14 @@ document.addEventListener('click', async event => {
       if (draft !== undefined && byId('memory-text')) byId('memory-text').value = draft;
       toast(action === 'lesson-accept' ? 'Leçon ajoutée à la mémoire.' : 'Leçon écartée.');
     }
+    else if (action === 'lesson-restore') {
+      target.disabled = true;
+      const draft = byId('memory-text')?.value;
+      await api({ action: 'lessonRestore', id, project: view.project.id });
+      await refresh();
+      if (draft !== undefined && byId('memory-text')) byId('memory-text').value = draft;
+      toast('Leçon rétablie. Elle attend ta validation.');
+    }
     else if (action === 'lesson-confirm' || action === 'lesson-review') {
       target.disabled = true;
       const draft = byId('memory-text')?.value;

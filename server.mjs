@@ -7,11 +7,10 @@ import { automationActions } from './routes/automation.mjs';
 import { memoryActions } from './routes/memory.mjs';
 import { createAutomation } from './automation.mjs';
 import { canCompareTask, comparisonDiff, comparisonResults, createMissions } from './missions.mjs';
-import { createProjectMemory } from './project-memory.mjs';
+import { activeLesson, createProjectMemory, formatSharedMemory, lessonDuplicates, lessonOutcomes, proposeRecurringLessons, rememberReview } from './project-memory.mjs';
 import { createObjectives } from './objectives.mjs';
 import { createAnalysisRuns } from './analysis-runs.mjs';
 import { createNotifier } from './notify.mjs';
-import { formatSharedMemory } from './project-memory.mjs';
 import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -74,7 +73,9 @@ function compactHistory(next) {
       const dropped = new Set(finished.slice(keptRuns).map(run => run.id));
       next.runs = next.runs.filter(run => !dropped.has(run.id));
     }
-    const dismissed = new Set((next.lessons || []).filter(item => item.project === id && item.status === 'dismissed').slice(100).map(item => item.id));
+    const dismissed = new Set((next.lessons || []).filter(item => item.project === id && item.status === 'dismissed' &&
+      !item.recurringRemark && !item.replacedBy && !item.contradicts?.length &&
+      !next.lessons.some(lesson => lesson.replacedBy?.id === item.id)).slice(100).map(item => item.id));
     if (dismissed.size) next.lessons = next.lessons.filter(item => !dismissed.has(item.id));
     const published = (next.tasks || []).filter(task => task.project === id && task.publication?.state === 'done');
     for (const task of published.slice(keptPublishedTasks)) {
@@ -139,6 +140,7 @@ function initialize() {
       if (proposal.issue?.state === 'sending') proposal.issue.state = 'failed';
       for (const draft of proposal.issueDrafts || []) if (draft.state === 'sending') draft.state = 'failed';
     }
+    for (const project of next.projects) proposeRecurringLessons(next, project.id, now());
   });
   // Only directories created before this start can be orphans; newer ones belong to running missions.
   void pruneRevisions(revisionsDir, revisionPaths(), { olderThan: Date.now() }).catch(() => {});
@@ -231,6 +233,7 @@ const discussionBusy = turns => turns.some(turn => ['queued', 'running'].include
 function taskUpdate(id, changes) {
   commit(next => {
     const task = next.tasks.find(item => item.id === id);
+    if (changes.review) rememberReview(task, changes.review);
     const labels = { building: 'Développement', testing: 'Tests', reviewing: 'Revue', ready: 'Prêt à valider',
       changes: 'Corrections demandées', failed: 'Échec', sending: 'Publication en cours', done: 'Publié', queued: 'En attente du quota' };
     const stage = changes.status || changes.publication?.state;
@@ -238,6 +241,7 @@ function taskUpdate(id, changes) {
       (task.events ||= []).push({ date: now(), label: changes.retryTests && stage === 'changes' ? 'Tests bloqués' : labels[stage] || stage });
     }
     Object.assign(task, changes);
+    if (changes.review && !task.confidential) proposeRecurringLessons(next, task.project, now());
     task.blockedSince = deliveryBlocked(task) ? task.blockedSince || now() : null;
   });
 }
@@ -356,7 +360,9 @@ const server = createServer(async (req, res) => {
       const { usage = [], ...snapshot } = state;
       const projects = state.projects.map(project => ({ ...project, engineStatus: engineStatus(state, project.id), modelUsage: usageSummary(
         usage.filter(entry => entry.project === project.id), state.tasks.filter(task => task.project === project.id)) }));
-      return reply(200, { ...snapshot, projects, inbox, journal, tasks: state.tasks.map(taskSummary), metrics, codexModels: models, onboardingVersion: 1 });
+      return reply(200, { ...snapshot, projects, inbox, journal, tasks: state.tasks.map(taskSummary), metrics,
+        lessonOutcomes: Object.fromEntries(lessonOutcomes(state.tasks)), lessonDuplicates: lessonDuplicates(state.lessons),
+        codexModels: models, onboardingVersion: 1 });
     }
     if (req.method === 'GET' && endpoint === '/api/task') {
       const params = new URL(req.url, 'http://localhost').searchParams;
@@ -383,9 +389,9 @@ const server = createServer(async (req, res) => {
       const context = await memoryContext(project.id, clean(params.get('brief'), 2000), repos, files);
       const inScope = item => item.project === project.id && (!item.repo || repos.some(repo => repo.id === item.repo));
       return reply(200, { project: { id: project.id, name: project.name }, context, trace: context.trace,
-        lessons: state.lessons.filter(item => inScope(item) && item.status === 'accepted')
+        lessons: state.lessons.filter(item => inScope(item) && activeLesson(item))
           .map(({ id, text, repo, files: paths, review }) => ({ id, text, repo, files: paths, stale: Boolean(review?.stale) })),
-        pending: state.lessons.filter(item => inScope(item) && item.status === 'pending').length,
+        pending: state.lessons.filter(item => inScope(item) && item.status === 'pending' && !item.replacedBy).length,
         journal: state.journal.filter(item => inScope(item) && item.kind !== 'lesson').slice(0, 40)
           .map(({ date, kind, title, detail, repo }) => ({ date, kind, title, detail, repo })) });
     }
@@ -394,7 +400,7 @@ const server = createServer(async (req, res) => {
       if (!project) return reply(404, { error: 'Projet introuvable.' });
       res.setHeader('Content-Disposition', 'attachment; filename="memoire.md"');
       return reply(200, formatSharedMemory({ project: project.name, notes: projectNotes(project.id), date: now().slice(0, 10),
-        lessons: state.lessons.filter(item => item.project === project.id && item.status === 'accepted'),
+        lessons: state.lessons.filter(item => item.project === project.id && activeLesson(item)),
         repos: state.repos.filter(repo => repo.project === project.id) }), 'text/markdown');
     }
     if (req.method === 'GET' && endpoint === '/api/patch') {

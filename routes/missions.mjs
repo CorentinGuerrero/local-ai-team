@@ -31,7 +31,8 @@ export function missionsActions({ addressReview, requestReview, clean, required,
     objectiveApprove({ input, reply, project, projectId, id }) {
       const run = belongs(getState().runs, id, projectId);
       if (!run?.objective) throw new Error('Objectif introuvable.');
-      return reply(200, { id: dispatchObjective(project, run, input.plan, input.answer, input.remember === 'on', true) });
+      return reply(200, { id: dispatchObjective(project, run, input.plan, input.answer, input.remember === 'on', true,
+        { author: input.decisionAuthor, reason: input.decisionReason, alternatives: input.decisionAlternatives }) });
     },
     cancelDecision({ input, projectId, id }) {
       const run = input.kind === 'objectif' ? belongs(getState().runs, id, projectId) : null;
