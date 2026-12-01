@@ -51,6 +51,82 @@ test('an older partial match cannot split three similar remarks', () => {
   }
 });
 
+const remarkState = (remarks, fields = () => ({})) => ({ lessons: [], tasks: remarks.map((text, i) =>
+  ({ id: 't' + i, project: 'p', reviewRemarks: [text], ...fields(i) })).reverse() });
+const emptyList = ['Ajouter un test pour le cas où la liste est vide.', 'Ajoute un test quand la liste est vide.', 'Il manque un test de la liste vide.'];
+
+test('reworded remarks are recognized, unrelated or opposite ones are not', () => {
+  const proposals = remarks => {
+    const state = remarkState(remarks);
+    proposeRecurringLessons(state, 'p', 'date');
+    return state.lessons.length;
+  };
+  assert.equal(proposals(emptyList), 1);
+  assert.equal(proposals(emptyList.slice(1)), 0);
+  assert.equal(proposals(['Ajouter un test pour la liste vide.', 'Ajouter un test pour la liste nulle.', 'Ajouter un test pour le fichier vide.']), 0);
+  const opposite = ['Ne jamais supprimer les fichiers temporaires pendant la revue', 'Supprimer les fichiers temporaires pendant la revue',
+    'Il faut supprimer les fichiers temporaires pendant la revue'];
+  assert.equal(proposals(opposite), 0);
+  assert.deepEqual(lessonDuplicates(opposite.map((text, id) => ({ id: 'o' + id, project: 'opposite', status: 'accepted', text }))), [['o1', 'o2']]);
+});
+
+test('a recurring lesson keeps its repository and counts a comparison once', () => {
+  const run = fields => {
+    const state = remarkState(Array(3).fill(emptyList[0]), fields);
+    proposeRecurringLessons(state, 'p', 'date');
+    return state;
+  };
+  const web = run(() => ({ repos: ['web'] }));
+  assert.equal(web.lessons[0].repo, 'web');
+  assert.equal(run(i => ({ repos: [i ? 'web' : 'api'] })).lessons[0].repo, undefined);
+  assert.deepEqual(run(i => i < 2 ? { comparison: { original: 't0', peer: 't' + (1 - i) } } : {}).lessons, []);
+  // Another repository is not covered by the lesson of the first one, and never widens it.
+  web.lessons[0].status = 'accepted';
+  for (let i = 0; i < 3; i++) {
+    web.tasks.unshift({ id: 'api' + i, project: 'p', repos: ['api'], reviewRemarks: [emptyList[0]] });
+    proposeRecurringLessons(web, 'p', 'later');
+    assert.equal(web.lessons.length, i < 2 ? 1 : 2);
+  }
+  assert.deepEqual(web.lessons.map(lesson => lesson.repo), ['api', 'web']);
+});
+
+test('missions already behind a lesson never create a second one when the closest remark moves', () => {
+  // Ten words each: seven in common are enough.
+  const sequence = ['1 2 3 4 5 6 7 8 9 10', '1 2 3 4 5 6 7 a1 b1 c1', '1 2 3 4 5 8 9 a1 b1 d1', '1 2 3 4 5 a1 b1 c1 d1 e1', '1 2 3 4 a1 b1 c1 d1 e1 f1'];
+  for (const status of ['pending', 'accepted', 'dismissed']) {
+    const state = { lessons: [], tasks: [] };
+    for (const [id, text] of sequence.entries()) {
+      state.tasks.unshift({ id: String(id), project: 'p', reviewRemarks: [text] });
+      proposeRecurringLessons(state, 'p', 'date');
+      if (state.lessons.length) state.lessons[0].status = status;
+    }
+    assert.equal(state.lessons.length, 1, status);
+  }
+});
+
+test('a merged lesson can be restored after the kept one is dismissed, and waits for validation', () => {
+  const state = { journal: [], lessons: ['Valider les chemins relatifs avant de lire les fichiers.', 'Valider les chemins relatifs avant de lire les fichiers locaux.']
+    .map((text, i) => ({ id: 'l' + i, project: 'p', status: 'accepted', text })) };
+  const actions = memoryActions({ belongs: (items, id, project) => items.find(item => item.id === id && item.project === project),
+    commit: update => update(state), now: () => 'date', addJournal() {}, clean: text => String(text ?? '') });
+  actions.lessonRelate({ id: 'l0', projectId: 'p', input: { relation: 'merge', target: 'l1' } });
+  actions.lesson({ id: 'l0', projectId: 'p', input: { status: 'dismissed' } });
+  assert.throws(() => actions.lessonRestore({ id: 'l1', projectId: 'other' }), /ni fusionnée/);
+  actions.lessonRestore({ id: 'l1', projectId: 'p' });
+  assert.equal(state.lessons[1].status, 'pending');
+  assert.equal(state.lessons[1].replacedBy, undefined);
+  actions.lesson({ id: 'l1', projectId: 'p', input: { status: 'accepted' } });
+  assert.equal(state.lessons[1].status, 'accepted');
+});
+
+test('failed tests alone are not corrections requested by the review', () => {
+  const events = [{ label: 'Corrections demandées' }];
+  const memoryUsed = { lessons: [{ id: 'lesson', matched: true }] };
+  const corrections = review => lessonOutcomes([{ memoryUsed, events, review }]).get('lesson').pertinent.corrections;
+  assert.equal(corrections({ verdict: 'ready' }), 0);
+  assert.equal(corrections({ verdict: 'changes' }), 1);
+});
+
 test('lesson outcomes count each public mission once and preserve relevance across passes', () => {
   const task = (matched, fields = {}) => ({ memoryUsed: { lessons: [{ id: 'lesson', matched }] }, ...fields });
   const results = lessonOutcomes([

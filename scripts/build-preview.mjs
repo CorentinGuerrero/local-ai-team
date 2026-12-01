@@ -13,8 +13,8 @@ const [html, css, favicon, adapter, delivery, lessonAnalysis, ...sources] = awai
 const withoutImports = text => text.replace(/^(?:import|export) \{[^\n]+\}[^\n]*;\n/gm, '');
 const source = sources.map(withoutImports).join('\n');
 const shared = [delivery, lessonAnalysis].map(text => withoutImports(text).replace(/^export /gm, '')).join('\n');
-const previewMemory = 'const { lessonOutcomes, lessonDuplicates, relateLessons } = (() => {\n' +
-  shared + '\nreturn { lessonOutcomes, lessonDuplicates, relateLessons };\n})();\n';
+const previewMemory = 'const { lessonOutcomes, lessonDuplicates, relateLessons, restoreLesson } = (() => {\n' +
+  shared + '\nreturn { lessonOutcomes, lessonDuplicates, relateLessons, restoreLesson };\n})();\n';
 const script = 'const previewSeed = ' + JSON.stringify(previewSeed).replace(/</g, '\\u003c') + ';\n' + previewMemory + source
   .replace('const isPreview = false;', 'const isPreview = true;')
   .replace(/async function api\(payload\) \{[\s\S]*?\n\}/, () => adapter);

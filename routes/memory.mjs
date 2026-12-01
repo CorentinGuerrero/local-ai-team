@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { renameSync, writeFileSync } from 'node:fs';
 import { lessonPaths, parseSharedMemory, sharedMemoryPath } from '../project-memory.mjs';
-import { relateLessons } from '../lesson-analysis.mjs';
+import { relateLessons, restoreLesson } from '../lesson-analysis.mjs';
 import { localGit, validPath } from '../git.mjs';
 
 export function memoryActions({ clean, required, commit, belongs, getState, now, memoryPath, projectNotes, addJournal, reviewLessons }) {
@@ -28,6 +28,13 @@ export function memoryActions({ clean, required, commit, belongs, getState, now,
         addJournal(next, projectId, { kind: 'lesson',
           title: { merge: 'Leçons fusionnées', replace: 'Leçon remplacée', contradict: 'Contradiction entre leçons' }[input.relation],
           detail: keeper.text + ' · ' + other.text });
+      });
+    },
+    lessonRestore({ projectId, id }) {
+      commit(next => {
+        const lesson = belongs(next.lessons, id, projectId);
+        restoreLesson(lesson);
+        addJournal(next, projectId, { kind: 'lesson', title: 'Leçon rétablie, à valider', detail: lesson.text });
       });
     },
     // Confirms a stale lesson: its files are compared again from now on.

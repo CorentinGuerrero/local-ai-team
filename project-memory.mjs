@@ -1,16 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { localGit, validPath } from './git.mjs';
-import { activeLesson, remarkTerms, requestedCorrections, similar, words } from './lesson-analysis.mjs';
+import { activeLesson, remarkTerms, requestedCorrections, sameRemark, words } from './lesson-analysis.mjs';
 export { activeLesson, lessonDuplicates, lessonOutcomes } from './lesson-analysis.mjs';
 
+// Agents share one budget for all lessons; the full record stays in the interface.
+const excerpt = text => text.length > 500 ? text.slice(0, 499) + '…' : text;
 /** @param {import('./types.mjs').Lesson} lesson */
 function lessonContent(lesson) {
   const { decision } = lesson;
   if (!decision) return lesson.text;
   return ['Décision · ' + lesson.text, 'Auteur · ' + decision.author, 'Date · ' + decision.date,
-    decision.reason && 'Raison · ' + decision.reason,
-    decision.alternatives && 'Alternatives écartées · ' + decision.alternatives].filter(Boolean).join('\n');
+    decision.reason && 'Raison · ' + excerpt(decision.reason),
+    decision.alternatives && 'Alternatives écartées · ' + excerpt(decision.alternatives)].filter(Boolean).join('\n');
 }
 
 function reviewRemarks(review) {
@@ -37,27 +39,38 @@ export function rememberReview(task, review) {
 
 /** @param {import('./types.mjs').State} state */
 export function proposeRecurringLessons(state, project, date) {
-  const byText = new Map();
+  const bySource = new Map();
   for (const task of state.tasks.slice().reverse()) {
     if (task.project !== project || task.confidential) continue;
+    const repo = task.repos?.length === 1 ? task.repos[0] : undefined;
     for (const text of new Set(storedRemarks(task))) {
-      if (!byText.has(text)) byText.set(text, { text, terms: remarkTerms(text), missions: new Set(), neighbors: [] });
-      byText.get(text).missions.add(task.id);
+      const key = JSON.stringify([repo, text]);
+      if (!bySource.has(key)) bySource.set(key, { text, repo, terms: remarkTerms(text), missions: new Set(), neighbors: [] });
+      // Both variants of a comparison are the same mission.
+      bySource.get(key).missions.add(task.comparison?.original || task.id);
     }
   }
-  const remarks = [...byText.values()];
+  const remarks = [...bySource.values()];
   for (const [index, left] of remarks.entries()) {
     left.neighbors.push(left);
     for (let j = index + 1; j < remarks.length; j++) {
       const right = remarks[j];
-      if (!similar(left.terms, right.terms)) continue;
+      if (!sameRemark(left.terms, right.terms)) continue;
       left.neighbors.push(right);
       right.neighbors.push(left);
     }
   }
-  const known = state.lessons.filter(lesson => lesson.project === project && lesson.recurringRemark)
-    .map(lesson => ({ lesson, terms: remarkTerms(lesson.recurringRemark) }));
+  // Remarks already behind a lesson, even a dismissed one, never count towards another. A lesson only covers its own repository.
   const covered = new Set();
+  for (const lesson of state.lessons) {
+    if (lesson.project !== project || !lesson.recurringRemark) continue;
+    const terms = remarkTerms(lesson.recurringRemark);
+    for (const remark of remarks) {
+      if (covered.has(remark) || (lesson.repo && lesson.repo !== remark.repo) || !sameRemark(terms, remark.terms)) continue;
+      covered.add(remark);
+      lesson.missions = [...new Set([...(lesson.missions || []), ...remark.missions])];
+    }
+  }
   while (true) {
     let best;
     for (const remark of remarks) {
@@ -69,16 +82,12 @@ export function proposeRecurringLessons(state, project, date) {
     if (!best) break;
     const { remark, neighbors, missions } = best;
     for (const candidate of neighbors) covered.add(candidate);
-    const existing = known.find(({ terms }) => similar(terms, remark.terms))?.lesson;
-    if (existing) {
-      existing.missions = [...new Set([...(existing.missions || []), ...missions])];
-      continue;
-    }
+    const [{ repo }] = neighbors;
     /** @type {import('./types.mjs').Lesson} */
     const lesson = { id: randomUUID(), project, date, status: 'pending', origin: 'Remarque de revue récurrente',
-      text: remark.text.slice(0, 300), recurringRemark: remark.text, missions: [...missions] };
+      text: remark.text.slice(0, 300), recurringRemark: remark.text, missions: [...missions],
+      ...(repo && neighbors.every(item => item.repo === repo) ? { repo } : {}) };
     state.lessons.unshift(lesson);
-    known.push({ lesson, terms: remark.terms });
   }
 }
 

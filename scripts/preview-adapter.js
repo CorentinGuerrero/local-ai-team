@@ -122,6 +122,9 @@ async function api(command) {
     case 'lessonRelate':
       relateLessons(store.lessons, by('lessons'), by('lessons', command.target), command.relation, new Date().toISOString());
       break;
+    case 'lessonRestore':
+      restoreLesson(by('lessons'));
+      break;
     case 'lessonAdd':
       store.lessons.unshift({ id, project: project.id, text: command.text, status: 'accepted', date: new Date().toISOString(), manual: true });
       break;

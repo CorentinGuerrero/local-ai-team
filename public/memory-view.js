@@ -35,7 +35,7 @@ function lessonRows(list) {
     duplicates.map(other => '<small>Quasi-doublon possible · ' + esc(other.text) + '</small>').join('') +
     (!pending ? countLine('Pertinent', counts?.pertinent) + countLine('Récent', counts?.recent) : '') +
     (!replaced && lesson.review?.stale ? '<small class="form-error">' + esc(staleReason(lesson.review)) + '</small>' : '') + '</div>' +
-    (replaced ? '' : '<div class="page-actions">' +
+    (replaced ? '<div class="page-actions">' + button('Rétablir', 'lesson-restore', '', 'secondary', lesson.id) + '</div>' : '<div class="page-actions">' +
       (mergeable ? button('Fusionner dans cette leçon', 'lesson-merge', '', 'secondary', lesson.id) : '') +
       (pending ? button('Écarter', 'lesson-dismiss', '', 'secondary', lesson.id) + button('Retenir', 'lesson-accept', 'check', 'primary', lesson.id) :
         (active.length > 1 ? button('Remplacer une leçon', 'lesson-replace', '', 'secondary', lesson.id) : '') +
