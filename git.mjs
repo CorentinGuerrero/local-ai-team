@@ -6,7 +6,9 @@ export const revisionPattern = /^[a-f0-9]{40,64}$/;
 export const namePattern = /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 export const maxFiles = 16;
 export const maxFileBytes = 18_000;
-export const maxDiffBytes = 65_000;
+export const maxDiffBytes = 200_000;
+
+export const diffBytes = patches => patches.reduce((sum, patch) => sum + (patch.oversized || Buffer.byteLength(patch.diff || '')), 0);
 
 export function localGit(path, args, options = {}) {
   return command('git', ['-C', path, '-c', 'core.hooksPath=/dev/null', ...args], {
@@ -84,9 +86,11 @@ export async function prepareRevision(task, result, revisionsDir) {
       await localGit(path, ['init', '--bare', '--quiet']);
       await localGit(path, ['fetch', '--no-tags', '--quiet', base.path, base.sha], { timeout: 120_000 });
       await localGit(path, ['read-tree', base.sha]);
+      const original = base.originalBase || base.sha;
       for (const entry of changes) {
         if (entry.content === null) {
-          await localGit(path, ['update-index', '--force-remove', '--', entry.path]);
+          // --force-remove needs a work tree, which a bare repository does not have; mode 0 removes the entry.
+          await localGit(path, ['update-index', '-z', '--index-info'], { input: '0 ' + '0'.repeat(original.length) + '\t' + entry.path + '\0' });
           continue;
         }
         const blob = (await localGit(path, ['hash-object', '-w', '--stdin'], { input: entry.content })).trim();
@@ -94,10 +98,9 @@ export async function prepareRevision(task, result, revisionsDir) {
         await localGit(path, ['update-index', '--add', '--cacheinfo', mode + ',' + blob + ',' + entry.path]);
       }
       const tree = (await localGit(path, ['write-tree'])).trim();
-      const original = base.originalBase || base.sha;
       const sha = (await localGit(path, ['-c', 'user.name=Local AI Team', '-c', 'user.email=local-ai-team@users.noreply.github.com', 'commit-tree', tree, '-p', base.commitParent || original, '-m', task.title])).trim();
       await localGit(path, ['update-ref', 'refs/heads/proposition', sha]);
-      const diff = await localGit(path, ['-c', 'color.ui=never', 'diff', '--no-ext-diff', '--no-textconv', original, sha, '--'], { maxBytes: maxDiffBytes });
+      const diff = await localGit(path, ['-c', 'color.ui=never', 'diff', '--no-ext-diff', '--no-textconv', original, sha, '--'], { maxBytes: 20_000_000 });
       if (!diff.trim()) {
         await rm(path, { recursive: true, force: true });
         continue;
@@ -106,10 +109,14 @@ export async function prepareRevision(task, result, revisionsDir) {
       patches.push({ id: base.id, name: base.name, origin: base.origin, branch: base.branch, base: original, sha, diff, path, files: names.split('\0').filter(Boolean) });
     }
     if (!patches.length) throw new Error('La proposition ne contient plus de modification par rapport au commit de départ.');
-    if (patches.reduce((sum, patch) => sum + Buffer.byteLength(patch.diff), 0) > maxDiffBytes) throw new Error('Le diff consolidé dépasse la taille prévue pour une revue. Découpe la mission.');
+    const size = diffBytes(patches);
+    // The revision is kept, so the developer can reduce this work instead of starting over.
+    if (size > maxDiffBytes) throw Object.assign(new Error('Le diff fait ' + size + ' octets, pour une limite de ' + maxDiffBytes +
+      '. Le travail est conservé : relance la mission pour que le développeur le réduise, ou découpe-la.'),
+    { oversized: patches.map(patch => ({ ...patch, diff: patch.diff.slice(0, 60_000), oversized: size })) });
     return patches;
   } catch (error) {
-    await rm(revision, { recursive: true, force: true });
+    if (!error.oversized) await rm(revision, { recursive: true, force: true });
     throw error;
   }
 }

@@ -6,7 +6,7 @@ import { isMerged, modifiesCI } from './delivery.mjs';
 import { verifyPatch } from './containers.mjs';
 import { develop, review, usesNativeDevelopment } from './development.mjs';
 import { checkoutPull } from './review-context.mjs';
-import { checkoutBranch, prepareRevision, revisionPattern } from './git.mjs';
+import { checkoutBranch, diffBytes, maxDiffBytes, prepareRevision, revisionPattern } from './git.mjs';
 import { checkoutIssue, commentOnPull, fetchPullRequest, markPullReady, matchesWorkflowIssue, postPullReview, publishDraft, pullHeadAfter, publishReview, pullBranch, requirePrivateGithubRepo, readIssue, updatePullBranch } from './github.mjs';
 
 // Correction passes the developer may make on a pull request opened first, before a person steps in.
@@ -88,8 +88,10 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
       blockedSince: null,
       manualRetries: previous?.manualRetries || 0,
       // The developer receives the whole review: its text, line remarks and non-blocking suggestions.
-      feedback: previous?.patches?.length || previous?.review ? { verdict: previous.review?.verdict, review: previous.review?.comment, remarksByLine: previous.review?.comments,
-        suggestions: previous.review?.suggestions, tests: previous.tests,
+      // A pass that failed before its review still answers the last one.
+      feedback: previous?.patches?.length || previous?.review ? { ...(previous.review ? { verdict: previous.review.verdict, review: previous.review.comment,
+        remarksByLine: previous.review.comments, suggestions: previous.review.suggestions } : { verdict: previous.feedback?.verdict, review: previous.feedback?.review,
+        remarksByLine: previous.feedback?.remarksByLine, suggestions: previous.feedback?.suggestions }), tests: previous.tests?.length ? previous.tests : previous.feedback?.tests || [],
         diffs: (previous.patches || []).map(patch => patch.diff.slice(0, 3500)) } : previous?.feedback,
     };
     commit(next => {
@@ -221,6 +223,9 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
         const bases = [];
         if (!checkpoint) {
           if (previousPatches.length) brief.instructions += '\n\nCorrige la proposition existante selon les retours de revue et de test. Conserve les changements déjà réalisés qui ne demandent pas de correction.';
+          const size = diffBytes(previousPatches);
+          if (size > maxDiffBytes / 2) brief.instructions += '\n\nLe diff cumulé avec la base fait ' + size + ' octets et ne doit pas dépasser ' + maxDiffBytes + '.' +
+            (size > maxDiffBytes ? ' Réduis-le sans retirer ce que demande la mission : code dupliqué, fichiers générés, modifications hors périmètre.' : '');
           // After an approval with suggestions, the developer applies them like an author answering a review.
           if (previousPatches.length && task.feedback?.verdict === 'ready') brief.instructions += '\n\nLe tech lead a validé la proposition avec des suggestions non bloquantes et des remarques par ligne. Applique celles qui sont pertinentes. Pour chacune que tu écartes, explique pourquoi dans ton résumé.';
           for (const repo of repos) {
@@ -253,7 +258,15 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
           : await develop(usesNativeDevelopment(dev, bases.length) ? brief : { ...brief, memory: await developmentMemory() },
             bases, dev, feedback, developmentMemory);
         if (canceled()) return;
-        const patches = checkpoint ? task.patches : await prepareRevision(task, plan, revisionsDir);
+        const patches = checkpoint ? task.patches : await prepareRevision(task, plan, revisionsDir).catch(error => {
+          if (!error.oversized) throw error;
+          if (seed || canceled()) releaseRevisions(error.oversized);
+          else {
+            taskUpdate(task.id, { patches: error.oversized, summary: plan.summary, tests: [], candidate: null });
+            releaseRevisions(previousPatches);
+          }
+          throw error;
+        });
         if (canceled()) {
           if (!checkpoint) releaseRevisions(patches);
           return;
@@ -299,7 +312,8 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
         const onPull = pullFirst || Boolean(task.publication?.early);
         const correcting = polishing || (status === 'changes' && !retryTests && task.autoFix && (onPull ? rounds < maxPullRounds : !task.autoFixUsed));
         const pullOutcome = pullUrl ? await reviewOnPull(task, pullUrl, patches[0], result, status === 'ready' && !polishing, reviewer) : null;
-        taskUpdate(task.id, { review: result, status, retryTests, candidate: randomUUID() });
+        taskUpdate(task.id, { review: result, status, retryTests, candidate: randomUUID(),
+          ...(previousApproval ? {} : { reviewed: patches.map(({ id, sha, base }) => ({ id, sha, base })) }) });
         if (opened?.blocked) {
           commit(next => {
             const current = belongs(next.tasks, task.id, task.project);
@@ -355,7 +369,7 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
       }
       // On an open PR the developer may set the remarks aside: its answer goes on the PR and the mission
       // returns to its last review and tests instead of failing.
-      if (error.noChange && task.publication?.early && task.patches?.length && task.feedback) {
+      if (error.noChange && task.publication?.early && task.patches?.length && !task.patches.some(patch => patch.oversized) && task.feedback) {
         const url = task.publication.links[task.patches[0].id];
         await commentOnPull(url, '**Réponse du développeur · aucune modification**\n\n' + (error.explanation || error.message),
           '<!-- local-ai-team-answer:' + task.id + ':' + task.attempt + ' -->').catch(() => {});
