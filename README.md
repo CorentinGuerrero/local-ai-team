@@ -38,6 +38,7 @@ flowchart LR
 | `memory.mjs` | Sélection du contexte de mission à partir de la mémoire du projet. |
 | `missions.mjs` | Exécution des missions, de la préparation à la publication. |
 | `development.mjs` | Développement (sélection de fichiers, boucle agentique, mode Codex), revue et discussions. |
+| `review-context.mjs` | Lecture seule du dépôt par le relecteur, au commit relu. |
 | `git.mjs` | Révisions de départ, copies Git isolées, chemins autorisés et révisions proposées. |
 | `containers.mjs` | Choix de Docker ou Podman et exécution des tests, en conteneur ou sur la machine. |
 | `github.mjs` | Appels à GitHub CLI : issues, PR, checks, merge et retours de correction. |
@@ -157,6 +158,7 @@ En mode **PR en brouillon**, l’équipe travaille comme dans un dépôt partag�
 
 1. Le développeur pousse sa branche et ouvre la PR en brouillon dès que les tests passent. La description reprend son résumé, les résultats des tests et `Closes #N`, pour que le merge ferme l’issue.
 2. Le tech lead publie sa revue sur la PR, attachée au commit relu : sa conclusion en texte et ses remarques en commentaires sur les lignes du diff, comme une revue humaine. Une remarque hors du diff reste dans le texte, et si GitHub refuse une ligne, toute la revue y est reprise. Avec un seul compte GitHub CLI, c’est une revue de type commentaire : GitHub interdit d’approuver sa propre PR.
+   Il ne se limite pas au diff. Il reçoit, au commit relu, l’arborescence, les fichiers modifiés entiers, `package.json`, les workflows CI et les fichiers qui citent ceux modifiés. Il peut ensuite lister, chercher et lire d’autres fichiers en quatre étapes au plus, chacune comptant comme un appel (deux étapes et un contexte réduit avec Ollama). Il n’exécute rien et n’a accès ni aux fichiers `.env`, ni aux clés, ni aux liens symboliques. La revue publiée liste les fichiers transmis. Pour une PR existante, Local AI Team récupère son commit dans une copie temporaire et, à défaut, relit le diff seul.
 3. S’il demande des corrections, le développeur pousse un nouveau commit sur la même PR, que le tech lead relit à son tour. S’il valide en laissant des suggestions ou des remarques par ligne, le développeur fait un passage pour les traiter, en expliquant celles qu’il écarte, avant que la PR te revienne. À chaque commit poussé, il répond dans la conversation de la PR. Après deux passages, la PR attend ton intervention.
 4. Quand le tech lead valide, la PR sort du brouillon et tu reçois une notification. Le merge reste à toi.
 

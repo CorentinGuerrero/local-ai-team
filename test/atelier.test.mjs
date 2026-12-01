@@ -76,6 +76,7 @@ case " $* " in
     for ref do :; done
     exec "$LOCAL_AI_TEAM_REAL_GIT" -C "$2" -c "$4" fetch --quiet --no-tags "$LOCAL_AI_TEAM_LOCAL_WEB" "$ref"
     ;;
+  *" https://github.com/acme/web.git refs/pull/"*) exit 1 ;;
   *" fetch --quiet --no-tags https://github.com/acme/web.git "*)
     for ref do :; done
     exec "$LOCAL_AI_TEAM_REAL_GIT" -C "$2" fetch --quiet --no-tags "$LOCAL_AI_TEAM_LOCAL_WEB" "$ref"
