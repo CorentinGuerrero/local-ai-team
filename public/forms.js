@@ -116,7 +116,10 @@ function openForm(action, id) {
     case 'goal-approve': {
       const goal = items('runs').find(item => item.id === id).objective;
       show('Examiner le plan', 'Ajuste le travail avant de le transmettre au développeur.',
-        area('plan', 'Plan et critères', goal.plan) + (goal.question ? area('answer', esc(goal.question)) + '<label class="check-field"><input type="checkbox" name="remember"> Conserver cette décision dans la mémoire du projet</label>' : ''),
+        area('plan', 'Plan et critères', goal.plan) + (goal.question ? area('answer', esc(goal.question)) +
+          '<label class="check-field"><input type="checkbox" name="remember"> Valider et conserver cette décision dans la mémoire du projet</label>' +
+          '<details><summary>Fiche de décision</summary>' + field('decisionAuthor', 'Auteur', '', { placeholder: 'Utilisateur local', required: false }) +
+          area('decisionReason', 'Raison de la décision') + area('decisionAlternatives', 'Alternatives écartées') + '</details>' : ''),
         { action: 'objectiveApprove', id, submit: 'Lancer le développement' });
       break;
     }
@@ -335,6 +338,27 @@ function openForm(action, id) {
       show('Supprimer ' + view.project.name, 'Les agents, dépôts associés, planifications, propositions et missions du projet sont supprimés. Les clones Git restent sur ta machine.',
         field('confirm', 'Saisis le nom du projet pour confirmer', '', { placeholder: view.project.name }), { action: 'projectRemove', submit: 'Supprimer définitivement' });
       break;
+    case 'lesson-merge':
+    case 'lesson-replace':
+    case 'lesson-contradict': {
+      const relation = action.slice('lesson-'.length);
+      const lessons = items('lessons');
+      const lesson = lessons.find(item => item.id === id);
+      if (!lesson) break;
+      const duplicates = (view.state.lessonDuplicates || []).filter(pair => pair.includes(id)).flat();
+      const options = lessons.filter(item => item.id !== id && !item.replacedBy && (relation === 'merge' ?
+        duplicates.includes(item.id) && (lesson.status === 'accepted' || item.status === 'pending') && (!item.decision || lesson.decision) :
+        item.status === 'accepted' && (relation !== 'contradict' || !lesson.contradicts?.some(link => link.id === item.id))));
+      if (!options.length) break;
+      const [title, label, submit] = {
+        merge: ['Fusionner les quasi-doublons', 'Leçon à fusionner dans celle-ci', 'Confirmer la fusion'],
+        replace: ['Remplacer une leçon', 'Leçon que celle-ci remplace', 'Confirmer le remplacement'],
+        contradict: ['Relier deux leçons contradictoires', 'Leçon que celle-ci contredit', 'Confirmer la contradiction'],
+      }[relation];
+      show(title, lesson.text, select('target', label, options.map(item => [item.id, item.text])),
+        { action: 'lessonRelate', id, relation, submit });
+      break;
+    }
     case 'lesson-add':
       show('Ajouter une leçon', 'Une convention, un piège ou une décision que chaque agent doit connaître.',
         '<label>Leçon<textarea name="text" rows="3" maxlength="300" required placeholder="Ex. Les dates sont stockées en UTC et affichées en Europe/Paris."></textarea></label>',

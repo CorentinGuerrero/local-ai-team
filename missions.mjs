@@ -66,6 +66,9 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
       reviewModel, devModel, reviewerModelUsed: lead.model, developerModelUsed: dev?.model,
       autoFix: previous?.autoFix ?? original?.autoFix ?? input.autoFix === 'on',
       autoFixUsed: previous?.autoFixUsed || false,
+      memoryUsed: previous?.memoryUsed,
+      correctionsRequested: previous?.correctionsRequested,
+      reviewRemarks: previous?.reviewRemarks,
       fixRounds: previous?.fixRounds || 0,
       suggestionsRound: previous?.suggestionsRound || false,
       manualPull: previous?.manualPull || undefined,
@@ -95,8 +98,10 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
         Object.assign(goal, { task: task.id, plan: objective.plan, answer: objective.decision });
         if (objective.remember && objective.decision) {
           addJournal(next, project.id, { kind: 'decision', title: task.title, detail: objective.decision });
+          const date = now();
           next.lessons.unshift({ id: randomUUID(), project: project.id, origin: task.title, status: 'accepted',
-            date: now(), text: objective.decision.slice(0, 300), decided: now() });
+            date, text: objective.decision, decided: date, missions: [task.id],
+            decision: { date, ...objective.decisionDetails } });
         }
         task.instructions += '\n\nPlan validé\n' + objective.plan + (objective.decision ? '\nDécision : ' + objective.decision : '');
         if (goal.criterion) task.instructions += '\n\nCritère de réussite de l’objectif : ' + goal.criterion;
@@ -148,7 +153,7 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
         recordMemory(task.id, context);
         return context;
       };
-      taskUpdate(task.id, { status: kind === 'pull' ? 'reviewing' : task.retryTests || task.resumeReview ? 'testing' : 'building', waiting: null, resumeReview: false, developmentProgress: null, startedAt: now(), memoryUsed: null });
+      taskUpdate(task.id, { status: kind === 'pull' ? 'reviewing' : task.retryTests || task.resumeReview ? 'testing' : 'building', waiting: null, resumeReview: false, developmentProgress: null, startedAt: now() });
       if (project.sample) {
         await new Promise(done => setTimeout(done, 550));
         const diff = 'diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n # Running Coach\n+Afficher la prochaine séance depuis le tableau de bord.\n';
@@ -176,7 +181,7 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
         saveHandoff(task, '', result);
         taskUpdate(task.id, { review: result, status: 'ready' });
         journalEntry(project.id, { kind: 'review', agent: reviewer.id, title: 'PR #' + number + ' relue par ' + reviewer.name, detail: pull.title, links: [pull.url].filter(Boolean) },
-          result.lessons, { agent: reviewer.id, origin: task.title, repo: repo.id });
+          result.lessons, { agent: reviewer.id, origin: task.title, repo: repo.id, missions: [task.id] });
       } else {
         let previousPatches = task.patches || [];
         let resumeReview = Boolean(task.resumeReview && previousPatches.length &&
@@ -322,8 +327,9 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
             (status === 'ready' ? 'prête à valider' : retryTests ? 'en attente des tests' : 'renvoyée en correction') +
             (previousApproval ? '' : ' (' + developer.name + ' → ' + reviewer.name + ')'), detail: plan.summary.slice(0, 400), repo: repos.length === 1 ? repos[0].id : undefined,
             attention: status === 'ready' && !task.automatic, path: 'mission/' + project.id + '/' + task.id });
-          if (!task.confidential && (!checkpoint || resumeReview)) addLessons(next, project.id, plan.lessons, { agent: developer.id, origin: task.title, repo: repos.length === 1 ? repos[0].id : undefined, files: patches.flatMap(patch => patch.files || []) });
-          if (!task.confidential && !previousApproval) addLessons(next, project.id, result.lessons, { agent: reviewer.id, origin: task.title, repo: repos.length === 1 ? repos[0].id : undefined, files: patches.flatMap(patch => patch.files || []) });
+          const source = { origin: task.title, repo: repos.length === 1 ? repos[0].id : undefined, files: patches.flatMap(patch => patch.files || []), missions: [task.id] };
+          if (!task.confidential && (!checkpoint || resumeReview)) addLessons(next, project.id, plan.lessons, { ...source, agent: developer.id });
+          if (!task.confidential && !previousApproval) addLessons(next, project.id, result.lessons, { ...source, agent: reviewer.id });
         });
         const goal = getState().runs.find(run => run.id === task.objectiveId)?.objective;
         if (status === 'ready' && goal?.mode === 'draft' && !currentTask().comparison) {

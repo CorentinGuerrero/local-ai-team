@@ -89,7 +89,9 @@ export interface Task {
   patches?: Patch[];
   comparison?: { peer: string; original: string; base: string; diff?: { files: number; added: number; removed: number }; seed?: { path: string; sha: string; origin?: string; branch?: string } };
   tests?: (TestResult & { repo?: string; sha?: string })[];
-  review?: { verdict: 'ready' | 'changes'; comment: string };
+  review?: { verdict: 'ready' | 'changes'; comment: string; comments?: { body: string }[]; suggestions?: string[] };
+  correctionsRequested?: boolean;
+  reviewRemarks?: string[];
   [key: string]: any;
 }
 
@@ -114,6 +116,11 @@ export interface Lesson {
   date: string;
   decided?: string;
   manual?: boolean;
+  missions?: string[];
+  recurringRemark?: string;
+  replacedBy?: { id: string; date: string; merged?: boolean };
+  contradicts?: { id: string; date: string }[];
+  decision?: { author: string; date: string; reason: string; alternatives: string };
   /** Paths the lesson concerns, named in its text or changed by the mission that produced it. */
   files?: string[];
   /** Last comparison with the history of those files since the lesson was accepted. */

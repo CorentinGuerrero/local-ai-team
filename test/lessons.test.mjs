@@ -4,7 +4,81 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createProjectMemory, lessonPaths } from '../project-memory.mjs';
+import { createProjectMemory, lessonDuplicates, lessonOutcomes, lessonPaths, proposeRecurringLessons, rememberReview } from '../project-memory.mjs';
+import { memoryActions } from '../routes/memory.mjs';
+
+test('recurring review remarks require three distinct non-confidential missions', () => {
+  const task = (id, remark, extra = {}) => ({ id, project: 'p', review: { verdict: 'ready', suggestions: [remark, remark] }, ...extra });
+  const remark = 'Valider les chemins relatifs avant de lire les fichiers.';
+  const state = { lessons: [], tasks: [
+    task('private', remark, { confidential: true }),
+    task('other-project', remark, { project: 'other' }),
+    task('first', remark),
+    task('second', 'Valider les chemins relatifs avant de lire les fichiers locaux.'),
+  ] };
+  proposeRecurringLessons(state, 'p', 'date');
+  assert.deepEqual(state.lessons, []);
+  const third = task('third', 'Valider les chemins relatifs avant de lire des fichiers.');
+  rememberReview(third, { verdict: 'ready', suggestions: [] });
+  third.review = null;
+  state.tasks.unshift(third);
+  proposeRecurringLessons(state, 'p', 'date');
+  assert.equal(state.lessons.length, 1);
+  const [proposal] = state.lessons;
+  assert.equal(proposal.status, 'pending');
+  assert.deepEqual(new Set(proposal.missions), new Set(['first', 'second', 'third']));
+  proposal.text = 'Texte édité après validation.';
+  proposal.status = 'accepted';
+  proposeRecurringLessons(state, 'p', 'later');
+  assert.equal(state.lessons.length, 1);
+});
+
+test('lesson outcomes count each public mission once and preserve relevance across passes', () => {
+  const task = (matched, fields = {}) => ({ memoryUsed: { lessons: [{ id: 'lesson', matched }] }, ...fields });
+  const results = lessonOutcomes([
+    task(true, { attempt: 1, patches: [{ id: 'repo' }], outcomes: { repo: { state: 'merged' } } }),
+    task(false, { attempt: 2, review: { verdict: 'changes' }, automatic: { stage: 'merged' } }),
+    task(false, { memoryUsed: { lessons: [{ id: 'lesson', matched: true }, { id: 'lesson', matched: false }] } }),
+    task(true, { confidential: true, review: { verdict: 'changes' } }),
+  ]);
+  assert.deepEqual(results.get('lesson'), {
+    pertinent: { transmissions: 2, firstPass: 1, corrections: 0 },
+    recent: { transmissions: 1, firstPass: 0, corrections: 1 },
+  });
+});
+
+test('human confirmation merges or relates lessons, retaining history and sending decision details', async () => {
+  const lesson = (id, text, fields = {}) => ({ id, project: 'p', status: 'accepted', text, ...fields });
+  const decision = { author: 'Camille', date: '2026-12-01', reason: 'Garder la compatibilité', alternatives: 'Migrer toutes les données' };
+  const keeper = lesson('keeper', 'Valider les chemins relatifs avant de lire les fichiers.', { decision });
+  const duplicate = lesson('duplicate', 'Valider les chemins relatifs avant de lire les fichiers locaux.', { missions: ['source'] });
+  const outdated = lesson('old', 'Les anciens chemins sont acceptés.');
+  const opposite = lesson('opposite', 'Autoriser tout chemin du projet.');
+  const state = { lessons: [keeper, duplicate, outdated, opposite], journal: [] };
+  const belongs = (items, id, project) => items.find(item => item.id === id && item.project === project);
+  const memory = createProjectMemory({
+    getState: () => state, memoryPath: () => '', now: () => decision.date,
+    memory: { context: (_, { lessons }) => ({ leçons: lessons.map(item => item.text),
+      picks: { leçons: lessons.map((_, position) => ({ position, matched: true })), journal: [], notes: [] } }) },
+  });
+  assert.deepEqual(lessonDuplicates(state.lessons), [['keeper', 'duplicate']]);
+  assert.equal((await memory.memoryContext('p', '', [])).leçons.length, 4);
+  const { lessonRelate } = memoryActions({ belongs, commit: update => update(state), now: () => decision.date, addJournal() {} });
+  const relate = (relation, target) => lessonRelate({ id: keeper.id, projectId: 'p', input: { relation, target } });
+  relate('merge', duplicate.id);
+  relate('replace', outdated.id);
+  relate('contradict', opposite.id);
+  assert.equal(state.lessons.length, 4);
+  assert.deepEqual(keeper.missions, ['source']);
+  assert.deepEqual(duplicate.replacedBy, { id: keeper.id, date: decision.date, merged: true });
+  assert.equal(outdated.replacedBy.id, keeper.id);
+  assert.equal(opposite.contradicts[0].id, keeper.id);
+  assert.equal(keeper.contradicts[0].id, opposite.id);
+  const { leçons, trace } = await memory.memoryContext('p', '', []);
+  assert.deepEqual(trace.lessons.map(item => item.id), ['keeper', 'opposite']);
+  for (const value of Object.values(decision)) assert.ok(leçons[0].includes(value));
+  assert.deepEqual(lessonDuplicates(state.lessons), []);
+});
 
 test('lesson paths come from backquotes and file-like names, never from URLs or traversal', () => {
   assert.deepEqual(lessonPaths('Toujours passer par `src/api/client.ts` et relire docs/setup.md, pas https://x.dev/a.js ni `../secret.json`.'),

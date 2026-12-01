@@ -198,6 +198,12 @@ Au démarrage, définis `LOCAL_AI_TEAM_EMBED_MODEL` (par exemple `nomic-embed-te
 
 Chaque analyse, discussion, objectif et mission affiche **Mémoire transmise** : les leçons, sections de notes et entrées du journal reçues par les agents, marquées **Pertinent** quand elles sont retenues par correspondance de mots ou par proximité sémantique, ou **Récent** quand elles complètent le contexte. Une leçon qui s’est propagée à tort se repère ainsi dans les missions qui l’ont reçue.
 
+Dans **Mémoire**, chaque leçon validée affiche ses transmissions, les fusions au premier passage et les missions où la revue a demandé des corrections. Une mission compte une fois par leçon, comme **Pertinent** si au moins un passage la marque ainsi, sinon comme **Récent**. Ces chiffres décrivent une corrélation à partir de l’historique disponible. Les missions confidentielles sont exclues du bilan et de la détection des remarques récurrentes.
+
+Quand des remarques de revue formulées de façon similaire apparaissent dans au moins trois missions distinctes du projet, **Mémoire** propose une leçon à valider avec les liens vers les missions. Les quasi-doublons sont signalés par similarité de vocabulaire. Choisis la leçon à conserver et confirme la fusion. Tu peux aussi confirmer qu’une leçon en remplace ou en contredit une autre. Les leçons fusionnées ou remplacées restent consultables dans l’historique et sortent des transmissions.
+
+En validant le plan d’un objectif qui requiert une décision, tu peux conserver la réponse dans la mémoire. Renseigne son auteur, sa raison et les alternatives écartées dans **Fiche de décision**. Sa date est enregistrée à la validation. La fiche est consultable dans **Mémoire** et accompagne la décision quand les agents la reçoivent.
+
 Une leçon est rattachée aux fichiers qu’elle cite, ou à ceux modifiés par la mission qui l’a proposée. Chaque heure, Local AI Team compare ces fichiers à l’historique des clones locaux. Après trois commits sur ces fichiers depuis sa validation, ou si tous ont disparu, la leçon passe dans **Leçons à revalider** et le journal le signale. Les agents la reçoivent alors avec l’avertissement « À revalider ». **Toujours valable** la confirme et repart de ce jour, **Retirer** l’écarte.
 
 ### Partager la mémoire
