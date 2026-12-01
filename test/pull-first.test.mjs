@@ -42,7 +42,15 @@ const file = [{ repo: process.env.LOCAL_AI_TEAM_REPO, path: 'README.md' }];
 const step = await fs.readFile(process.env.LOCAL_AI_TEAM_BREAK, 'utf8').catch(() => '');
 const broken = async () => step === 'break' && prompt.startsWith('Propose') && (await fs.writeFile(process.env.LOCAL_AI_TEAM_BREAK, 'repair'), true);
 const repaired = async () => step === 'repair' && prompt.startsWith('Propose') && (await fs.rm(process.env.LOCAL_AI_TEAM_BREAK), true);
-if (prompt.startsWith('Identifie')) console.log(JSON.stringify({ files: file }));
+// 'big' proposes a diff over the limit, then 'reduce' removes it while answering the same review.
+const extra = Array.from({ length: 16 }, (_, index) => ({ repo: file[0].repo, path: 'big-' + index + '.md' }));
+if (['big', 'reduce'].includes(step) && prompt.startsWith('Identifie')) console.log(JSON.stringify({ files: step === 'big' ? extra : [...extra.slice(1), file[0]] }));
+else if (['big', 'reduce'].includes(step) && prompt.startsWith('Propose')) {
+  await fs.writeFile(process.env.LOCAL_AI_TEAM_BREAK, step === 'big' ? 'reduce' : 'done');
+  console.log(JSON.stringify({ summary: 'Taille', changes: step === 'big' ? extra.map(item => ({ ...item, content: '€'.repeat(5900) }))
+    : extra.slice(1).map(item => ({ ...item, content: null })) }));
+}
+else if (prompt.startsWith('Identifie')) console.log(JSON.stringify({ files: file }));
 else if (prompt.startsWith('Propose')) console.log(JSON.stringify({ summary: 'Mise à jour du README',
   changes: [{ ...file[0], content: await broken() ? '# Broken\\n' : await repaired() ? '# Updated\\nRéparé.\\n' : prompt.includes('suggestions non bloquantes') ? '# Updated\\nCorrigé.\\nSuggestion appliquée.\\n'
     : prompt.includes('Corrige la proposition existante') ? '# Updated\\nCorrigé.\\n' : '# Updated\\n' }] }));
@@ -251,6 +259,26 @@ else if (endpoint.endsWith('/pulls') && input) {
   assert.equal(git('rev-parse', 'main'), merged.base, 'le diff est relu par rapport à main après le merge');
   assert.deepEqual(merged.files, ['README.md']);
   assert.equal((await act({ action: 'taskRequestReview', id: 'inconnue' }, 400)).error, 'Cette action concerne une PR ouverte par l’équipe, quand aucune étape n’est en cours.');
+
+  // A diff over the limit fails with its work kept; the retry reduces it and still answers the last review.
+  const before = task(19)(await state());
+  await writeFile(process.env.LOCAL_AI_TEAM_BREAK, 'big');
+  await act({ action: 'taskAddressReview', id: mission.id });
+  const oversized = task(19)(await until(current => task(19)(current)?.status === 'failed', 'diff trop gros'));
+  assert.match(oversized.error, /^Le diff fait \d{6} octets, pour une limite de 200000\. Le travail est conservé/);
+  assert.equal(oversized.publication.sha, before.publication.sha, 'rien n’est poussé');
+  assert.equal(oversized.patches[0].files.length, 17);
+  await act({ action: 'taskRequestReview', id: mission.id }, 400);
+  await act({ action: 'taskRetry', id: mission.id });
+  await until(current => settled(current) && task(19)(current).publication.sha !== before.publication.sha, 'diff réduit poussé');
+  assert.deepEqual(task(19)(await state()).patches[0].files.toSorted(), ['README.md', 'big-0.md']);
+  const prompts = (await readFile(process.env.LOCAL_AI_TEAM_PROMPTS, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  const reduction = JSON.parse(prompts.findLast(prompt => prompt.startsWith('Propose')).split('\n\n').at(-1));
+  assert.match(reduction.instructions, /ne doit pas dépasser 200000\. Réduis-le/);
+  assert.equal(reduction.revuePrécédente.review, 'Rien à ajouter.');
+  const lastReview = JSON.parse(prompts.findLast(prompt => prompt.startsWith('Tu relis')).split('\n\n').at(-1));
+  assert.equal(lastReview.revuePrécédente.review, 'Rien à ajouter.');
+  assert.equal(lastReview.modifications[0].depuis, before.publication.sha, 'la revue porte sur les changements depuis le dernier commit relu');
 
   // An issue whose label is removed during development is not published.
   await act({ action: 'autonomyNow' });

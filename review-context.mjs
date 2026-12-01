@@ -5,14 +5,15 @@ import { localGit, namePattern, repoBase, revisionPattern, validPath } from './g
 
 // What a reviewer may read around the diff. Local models get less, their context window being small.
 const limits = {
-  default: { rounds: 4, requests: 6, paths: 550, context: 100_000, file: 60_000, exploration: 100_000 },
-  ollama: { rounds: 2, requests: 3, paths: 150, context: 8_000, file: 6_000, exploration: 8_000 },
+  default: { requests: 8, paths: 300, references: 8, setup: 12_000, exploration: 32_000 },
+  ollama: { requests: 3, paths: 120, references: 4, setup: 2_000, exploration: 8_000 },
 };
-const readLines = 250;
-const readChars = 12_000;
+// Each reading step sends the whole prompt again: a large diff gets a single one.
+const largeDiff = 30_000;
+const maxOllamaDiff = 65_000;
+const readLines = 160;
+const readChars = 8_000;
 
-// Documentation comes after the code when the context is full.
-const prose = path => /\.(?:md|mdx|txt|rst|adoc)$/i.test(path);
 const numbered = (lines, first) => lines.map((line, index) => (first + index) + '\t' + line).join('\n');
 
 async function text(base, path) {
@@ -46,7 +47,7 @@ async function references(base, path) {
   if (!stem) return [];
   const named = new RegExp('/' + stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}_-])', 'u');
   const found = await search(base, '/' + stem).catch(() => []);
-  return [...new Set(found.filter(item => item.path !== path && named.test(item.content)).map(item => item.path))].slice(0, 20);
+  return [...new Set(found.filter(item => item.path !== path && named.test(item.content)).map(item => item.path))];
 }
 
 // Fetches the reviewed commit of an existing pull request without touching the user's clone.
@@ -66,49 +67,71 @@ export async function checkoutPull(pull, directory) {
   }
 }
 
+// The diff with wider context, or the standard one when widening it costs too much.
+async function widened(patch, from) {
+  const diff = context => localGit(patch.path, ['-c', 'color.ui=never', 'diff', '--no-ext-diff', '--no-textconv', '-U' + context, from, patch.sha, '--'], { maxBytes: 20_000_000 });
+  const standard = from === patch.base ? patch.diff : await diff(3);
+  const wide = await diff(10).catch(() => '');
+  return wide && wide.length <= Math.max(8_000, standard.length * 1.4) ? wide : standard;
+}
+
 /**
  * Read-only view of the repositories at the reviewed commits: a starting context, and bounded
  * list, read and search requests. Nothing is executed and no working copy is created.
+ * With the commits of the previous review, only the changes made since are given.
  */
-export async function reviewContext(reviewer, patches) {
+export async function reviewContext(reviewer, patches, /** @type {{ id: string, sha: string, base: string }[] | null} */ previous = null) {
   const limit = reviewer.cli === 'ollama' ? limits.ollama : limits.default;
   const bases = [];
   const overview = [];
-  // Only files whose content the reviewer received in full or in part.
+  const changes = [];
+  // Only files whose content the reviewer received in full or in part, besides the diff.
   const consulted = new Set();
   const label = (base, path) => (patches.length > 1 ? base.name + ' · ' : '') + path;
-  let left = limit.context;
+  // A base that moved would bring the changes of others into the diff, and a rewritten branch cannot be compared.
+  const since = new Map();
   for (const patch of patches) {
+    const last = previous?.find(item => item.id === patch.id);
+    if (!last || !patch.path || last.base !== patch.base || last.sha === patch.sha || !revisionPattern.test(last.sha)) break;
+    if (!await localGit(patch.path, ['merge-base', '--is-ancestor', last.sha, patch.sha]).then(() => true, () => false)) break;
+    since.set(patch, last.sha);
+  }
+  const targeted = patches.length > 0 && since.size === patches.length;
+  let left = limit.setup;
+  for (const patch of patches) {
+    const files = patch.files || [];
     let base;
     try {
       if (!patch.path) throw new Error('Sources indisponibles.');
       base = await repoBase({ id: patch.name, name: patch.name, path: patch.path, revision: { sha: patch.sha, branch: '', origin: '' } });
     } catch {
       overview.push({ dépôt: patch.name, commit: patch.sha, sources: 'indisponibles, seul le diff est fourni' });
+      changes.push({ dépôt: patch.name, commit: patch.sha, diff: patch.diff });
       continue;
     }
     bases.push(base);
-    const changed = (patch.files || []).filter(path => validPath(path));
-    const setup = [...base.files.keys()].filter(path => path === 'package.json' || /^\.github\/workflows\/[^/]+\.ya?ml$/.test(path)).slice(0, 5);
-    const files = [];
-    const omitted = [];
-    for (const path of new Set([...setup, ...changed.filter(path => !prose(path)), ...changed.filter(prose)])) {
-      if (!base.files.has(path)) continue;
+    const from = targeted ? since.get(patch) : patch.base;
+    const diff = from ? await widened(patch, from).catch(() => targeted ? null : patch.diff) : patch.diff;
+    if (diff === null) throw new Error('Les changements depuis la dernière revue sont illisibles.');
+    changes.push({ dépôt: patch.name, commit: patch.sha, ...(targeted ? { depuis: from, modifiés: files } : {}), diff });
+    const setup = [];
+    for (const path of [...base.files.keys()].filter(name => name === 'package.json' || /^\.github\/workflows\/[^/]+\.ya?ml$/.test(name)).slice(0, 5)) {
       const content = await text(base, path);
-      const body = content === null ? null : numbered(content.split('\n'), 1);
-      if (body === null || body.length > limit.file || body.length > left) {
-        omitted.push(path);
-        continue;
-      }
-      left -= body.length;
-      files.push({ path, contenu: body });
+      if (content === null || content.length > left) continue;
+      left -= content.length;
+      setup.push({ path, contenu: content });
       consulted.add(label(base, path));
     }
     const users = {};
-    for (const path of changed) users[path] = await references(base, path);
+    for (const path of files.filter(validPath).slice(0, 40)) {
+      const found = await references(base, path);
+      if (found.length) users[path] = found.length > limit.references ? [...found.slice(0, limit.references), '+' + (found.length - limit.references)] : found;
+    }
     overview.push({ dépôt: patch.name, commit: patch.sha, nombreDeFichiers: base.files.size, arborescence: [...base.files.keys()].slice(0, limit.paths),
-      fichiers: files, fichiersNonJoints: omitted, fichiersQuiCitentLesModifiés: users });
+      configuration: setup, fichiersQuiCitentLesModifiés: users });
   }
+  const size = changes.reduce((sum, change) => sum + change.diff.length, 0);
+  if (reviewer.cli === 'ollama' && size > maxOllamaDiff) throw new Error('Le diff est trop gros pour une revue avec Ollama (' + size + ' caractères, limite ' + maxOllamaDiff + '). Découpe la mission ou change de relecteur.');
   let budget = limit.exploration;
 
   async function answer(request) {
@@ -136,8 +159,9 @@ export async function reviewContext(reviewer, patches) {
   }
 
   return {
-    overview,
-    rounds: bases.length ? limit.rounds : 0,
+    overview, changes, targeted,
+    requests: limit.requests,
+    rounds: bases.length ? size > largeDiff || reviewer.cli === 'ollama' ? 1 : 2 : 0,
     consulted: () => [...consulted],
     async explore(requests) {
       const results = [];
