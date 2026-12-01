@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { isMerged, modifiesCI } from './delivery.mjs';
 import { verifyPatch } from './containers.mjs';
 import { develop, review, usesNativeDevelopment } from './development.mjs';
+import { checkoutPull } from './review-context.mjs';
 import { checkoutBranch, prepareRevision, revisionPattern } from './git.mjs';
 import { checkoutIssue, commentOnPull, fetchPullRequest, markPullReady, matchesWorkflowIssue, postPullReview, publishDraft, pullHeadAfter, publishReview, pullBranch, requirePrivateGithubRepo, readIssue, updatePullBranch } from './github.mjs';
 
@@ -168,7 +169,10 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
           }).find(Boolean);
         const evidence = recordedTest ? [recordedTest] : [];
         taskUpdate(task.id, { pull, tests: evidence, title: '#' + number + ' · ' + pull.title });
-        const result = await review({ ...brief, pull, tests: evidence, memory: await relatedMemory(pull.files) }, lead, [pull]);
+        // Without its sources (network, rights), the pull request is still reviewed on its diff.
+        const path = await checkoutPull(pull, intakeDir).catch(() => null);
+        if (path) temporaryBases.push(path);
+        const result = await review({ ...brief, pull, tests: evidence, memory: await relatedMemory(pull.files) }, lead, [{ ...pull, path }]);
         saveHandoff(task, '', result);
         taskUpdate(task.id, { review: result, status: 'ready' });
         journalEntry(project.id, { kind: 'review', agent: reviewer.id, title: 'PR #' + number + ' relue par ' + reviewer.name, detail: pull.title, links: [pull.url].filter(Boolean) },
@@ -416,7 +420,8 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
     try {
       const verdict = approved ? 'Validée, prête pour ta revue' : result.verdict === 'ready' ? 'Validée avec suggestions, le développeur les traite' : 'Corrections demandées';
       const suggestions = result.suggestions?.length ? '\n\n**Suggestions**\n\n' + result.suggestions.map(item => '- ' + item).join('\n') : '';
-      await postPullReview(url, patch.sha, '**Revue du tech lead · ' + (reviewer.name || 'Tech lead') + ' · ' + verdict + '**\n\n' + result.comment + suggestions,
+      await postPullReview(url, patch.sha, '**Revue du tech lead · ' + (reviewer.name || 'Tech lead') + ' · ' + verdict + '**\n\n' + result.comment + suggestions +
+        (result.consulted?.length ? '\n\n<details><summary>Fichiers transmis au tech lead (' + result.consulted.length + ')</summary>\n\n' + result.consulted.map(item => '- `' + item + '`').join('\n') + '\n\n</details>' : ''),
         '<!-- local-ai-team-review:' + task.id + ':' + patch.sha + ':' + (task.reviewRequests || 0) + ' -->', result.comments || [], patch.diff);
       if (approved) {
         await markPullReady(url);
