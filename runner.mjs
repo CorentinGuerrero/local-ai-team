@@ -1,4 +1,5 @@
 import { quotaFailure, startUsage } from './usage.mjs';
+import { awakeTimeout } from './process.mjs';
 import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -219,7 +220,7 @@ export function cliEnvelope(cli, stdout) {
     const answer = value.structured_output !== undefined && value.structured_output !== null
       ? JSON.stringify(value.structured_output) : typeof value.result === 'string' ? value.result : '';
     const usage = value.usage && { input: count(value.usage.input_tokens) + count(value.usage.cache_creation_input_tokens) +
-      count(value.usage.cache_read_input_tokens), output: count(value.usage.output_tokens),
+      count(value.usage.cache_read_input_tokens), output: count(value.usage.output_tokens), cached: count(value.usage.cache_read_input_tokens),
       usd: Number.isFinite(value.total_cost_usd) && value.total_cost_usd >= 0 ? value.total_cost_usd : undefined };
     return { text: answer, usage, error: value.is_error ? (answer || value.subtype || 'Erreur du CLI.') : '' };
   }
@@ -235,7 +236,8 @@ export function cliEnvelope(cli, stdout) {
     const answer = events.filter(event => event.type === 'item.completed' && event.item?.type === 'agent_message').at(-1)?.item.text || '';
     const turns = events.filter(event => event.type === 'turn.completed' && event.usage);
     const usage = turns.length ? { input: turns.reduce((total, event) => total + count(event.usage.input_tokens), 0),
-      output: turns.reduce((total, event) => total + count(event.usage.output_tokens), 0) } : undefined;
+      output: turns.reduce((total, event) => total + count(event.usage.output_tokens), 0),
+      cached: turns.reduce((total, event) => total + count(event.usage.cached_input_tokens), 0) } : undefined;
     const failed = events.filter(event => event.type === 'error' || event.type === 'turn.failed').at(-1);
     return { text: answer, usage, error: failed ? String(failed.message || failed.error?.message || 'Erreur du CLI.') : '' };
   }
@@ -288,7 +290,7 @@ async function invokePrompt(agent, prompt, measure, schema, claudeWorkspace) {
       let failure;
       let spawnError;
       const minutes = agent.timeoutMinutes || 5;
-      const timer = setTimeout(() => {
+      const cancelTimeout = awakeTimeout(() => {
         failure = 'Le CLI a dépassé le délai de ' + minutes + ' min. Augmente le délai de l’agent ou découpe la mission.';
         child.kill('SIGKILL');
       }, minutes * 60_000);
@@ -303,7 +305,7 @@ async function invokePrompt(agent, prompt, measure, schema, claudeWorkspace) {
       child.stdin.on('error', () => {});
       child.on('error', (/** @type {NodeJS.ErrnoException} */ error) => { spawnError = error.code === 'ENOENT' ? 'CLI introuvable. Installe-le et connecte ton compte dans le terminal.' : error.message; });
       child.on('close', code => {
-        clearTimeout(timer);
+        cancelTimeout();
         const envelope = cliEnvelope(agent.cli, stdout);
         const answer = (envelope ? envelope.text : stdout).trim();
         const failed = code !== 0 || Boolean(envelope?.error) || !answer;

@@ -21,7 +21,7 @@ export interface Project {
   sample?: boolean;
   /** Calls per local day this project may use, reserving the rest of the subscription quota. */
   budget?: { dailyCalls?: number };
-  autonomy?: { id: string; mode: 'manual' | 'draft' | 'merge'; label: string; issueSource?: 'unassigned'; repos: string[]; developer: string; reviewer: string; paused?: boolean };
+  autonomy?: { id: string; mode: 'manual' | 'draft' | 'merge'; label: string; issueSource?: 'unassigned'; repos: string[]; developer: string; reviewer: string; paused?: boolean; polish?: boolean };
   [key: string]: any;
 }
 
@@ -150,6 +150,8 @@ export interface UsageEntry {
   estimated: boolean;
   input: number;
   output: number;
+  /** Part of input read from the provider's cache. */
+  cached?: number;
   usd: number | null;
   reportedCost?: boolean;
   pending: boolean;

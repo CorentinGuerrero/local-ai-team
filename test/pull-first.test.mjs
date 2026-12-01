@@ -44,7 +44,16 @@ const broken = async () => step === 'break' && prompt.startsWith('Propose') && (
 const repaired = async () => step === 'repair' && prompt.startsWith('Propose') && (await fs.rm(process.env.LOCAL_AI_TEAM_BREAK), true);
 // 'big' proposes a diff over the limit, then 'reduce' removes it while answering the same review.
 const extra = Array.from({ length: 16 }, (_, index) => ({ repo: file[0].repo, path: 'big-' + index + '.md' }));
-if (['big', 'reduce'].includes(step) && prompt.startsWith('Identifie')) console.log(JSON.stringify({ files: step === 'big' ? extra : [...extra.slice(1), file[0]] }));
+// Native development: interrupted after writing a file, then resumed and found complete.
+if (prompt.startsWith('Réalise')) {
+  if (step === 'crash') {
+    await fs.writeFile('NATIVE.md', '# Natif\\n');
+    await fs.writeFile(process.env.LOCAL_AI_TEAM_BREAK, 'resume');
+    console.error('Connexion perdue');
+    process.exitCode = 1;
+  } else console.log(JSON.stringify({ summary: await fs.readFile('NATIVE.md', 'utf8').then(() => 'Travail complet', () => 'Fichier perdu'), lessons: [] }));
+}
+else if (['big', 'reduce'].includes(step) && prompt.startsWith('Identifie')) console.log(JSON.stringify({ files: step === 'big' ? extra : [...extra.slice(1), file[0]] }));
 else if (['big', 'reduce'].includes(step) && prompt.startsWith('Propose')) {
   await fs.writeFile(process.env.LOCAL_AI_TEAM_BREAK, step === 'big' ? 'reduce' : 'done');
   console.log(JSON.stringify({ summary: 'Taille', changes: step === 'big' ? extra.map(item => ({ ...item, content: '€'.repeat(5900) }))
@@ -168,7 +177,7 @@ else if (endpoint.endsWith('/pulls') && input) {
   await act({ action: 'agent', name: 'Dev', role: 'Développeur', cli: 'claude' });
   await act({ action: 'agent', name: 'Lead', role: 'Tech Lead', cli: 'claude' });
   const [developer, reviewer] = (await state()).agents.map(agent => agent.id);
-  await act({ action: 'autonomy', mode: 'draft', label: 'ai-team-ready', developer, reviewer, ['repo:' + repo]: 'on' });
+  await act({ action: 'autonomy', mode: 'draft', label: 'ai-team-ready', developer, reviewer, polish: 'on', ['repo:' + repo]: 'on' });
   await act({ action: 'autonomyNow' });
 
   const task = number => current => current.tasks.find(item => item.issue?.number === number);
@@ -279,6 +288,40 @@ else if (endpoint.endsWith('/pulls') && input) {
   const lastReview = JSON.parse(prompts.findLast(prompt => prompt.startsWith('Tu relis')).split('\n\n').at(-1));
   assert.equal(lastReview.revuePrécédente.review, 'Rien à ajouter.');
   assert.equal(lastReview.modifications[0].depuis, before.publication.sha, 'la revue porte sur les changements depuis le dernier commit relu');
+
+  // An interrupted native development keeps its files; found complete at the retry, it goes on to tests and review.
+  const agent = { action: 'agent', id: developer, name: 'Dev', role: 'Développeur', cli: 'claude' };
+  await act({ ...agent, workspaceDevelopment: 'on' });
+  const published = task(19)(await state()).publication.sha;
+  await writeFile(process.env.LOCAL_AI_TEAM_BREAK, 'crash');
+  await act({ action: 'taskAddressReview', id: mission.id });
+  const interrupted = task(19)(await until(current => task(19)(current)?.status === 'failed', 'développement interrompu'));
+  assert.equal(interrupted.error, 'Connexion perdue. Le travail est conservé : relance la mission pour le continuer.');
+  assert.equal(interrupted.patches[0].unfinished, true);
+  assert.equal(interrupted.publication.sha, published, 'un travail inachevé n’est pas poussé');
+  await act({ action: 'taskPublish', id: mission.id, revision: interrupted.candidate, approved: 'on', text: 'Non.' }, 400);
+  await act({ action: 'taskRetry', id: mission.id });
+  await until(current => settled(current) && task(19)(current).publication.sha !== published, 'travail repris et poussé');
+  const resumed = task(19)(await state());
+  assert.ok(resumed.patches[0].files.includes('NATIVE.md'));
+  assert.equal(resumed.patches[0].unfinished, undefined);
+  assert.equal(resumed.summary, 'Travail complet');
+  const native = (await readFile(process.env.LOCAL_AI_TEAM_PROMPTS, 'utf8')).trim().split('\n').map(line => JSON.parse(line)).findLast(prompt => prompt.startsWith('Réalise'));
+  assert.match(native, /développement interrompu\. Continue-le/);
+  // Without the option, suggestions come back with the approved pull request instead of starting another pass.
+  await act(agent);
+  await act({ action: 'autonomy', mode: 'draft', label: 'ai-team-ready', developer, reviewer, ['repo:' + repo]: 'on' });
+  await writeFile(process.env.LOCAL_AI_TEAM_BREAK, 'done');
+  await writeFile(process.env.LOCAL_AI_TEAM_VERDICTS, '1');
+  const rounds = (await remoteState()).reviews.length;
+  const proposed = async () => (await readFile(process.env.LOCAL_AI_TEAM_PROMPTS, 'utf8')).trim().split('\n').filter(line => /^Propose|^Identifie/.test(JSON.parse(line))).length;
+  const proposedBefore = await proposed();
+  await act({ action: 'taskRequestReview', id: mission.id });
+  await until(async current => settled(current) && (await remoteState()).reviews.length === rounds + 1, 'revue avec suggestions');
+  await delay(150);
+  const suggested = task(19)(await state());
+  assert.equal(await proposed(), proposedBefore, 'le développeur n’est pas relancé');
+  assert.deepEqual([suggested.status, suggested.review.suggestions.length, suggested.publication.sha], ['ready', 1, resumed.publication.sha]);
 
   // An issue whose label is removed during development is not published.
   await act({ action: 'autonomyNow' });

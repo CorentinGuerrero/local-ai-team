@@ -11,6 +11,7 @@ import { activeLesson, createProjectMemory, formatSharedMemory, lessonDuplicates
 import { createObjectives } from './objectives.mjs';
 import { createAnalysisRuns } from './analysis-runs.mjs';
 import { createNotifier } from './notify.mjs';
+import { keepAwake } from './process.mjs';
 import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -208,8 +209,8 @@ function drainQueue() {
   async function settle(job) {
     let failed = false;
     try {
-      await withUsage({ getState, commit, project: job.item.project, id: job.item.id, now },
-        () => job.run ? executeRun(job.item) : executeTask(job.item));
+      await keepAwake(() => withUsage({ getState, commit, project: job.item.project, id: job.item.id, now },
+        () => job.run ? executeRun(job.item) : executeTask(job.item)));
     } catch (error) {
       failed = true;
       console.error('Local AI Team · ' + (job.run ? 'analyse ' : 'mission ') + job.item.id + ' : ' + error.message);
@@ -296,8 +297,8 @@ const { automationPolls, automationAllowed, configureAutomation, pollAutomation 
     for (const agent of agents) reservations.add(agent);
     try {
       claim();
-      return await withUsage({ getState, commit, project: task.project, id: task.id, now },
-        () => prepareGithubCorrection(task, repo, access, feedback));
+      return await keepAwake(() => withUsage({ getState, commit, project: task.project, id: task.id, now },
+        () => prepareGithubCorrection(task, repo, access, feedback)));
     } catch (error) {
       if (!error.quota) throw error;
       // A quota pause must not consume the single correction attempt.
