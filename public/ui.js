@@ -84,6 +84,21 @@ function memoryPanel(trace, title = 'Mémoire transmise') {
     '<p class="note">« Pertinent » : retenu pour ses mots communs avec le brief, les dépôts ou les fichiers, ou pour sa proximité sémantique. « Récent » : complète le contexte dans la limite du budget.</p></details>';
 }
 
+// Lists what an analysis received from each repository.
+function filesPanel(coverage) {
+  if (!coverage?.length) return '';
+  const list = (label, values) => values.length ? '<h3>' + label + '</h3><ul class="memory-trace">' +
+    values.map(value => '<li><span>' + esc(value) + '</span></li>').join('') + '</ul>' : '';
+  return '<details class="panel applied-memory"><summary>Fichiers transmis à l’agent</summary>' + coverage.map(repo =>
+    '<p><strong>' + esc(repo.repository) + '</strong></p>' +
+    (repo.selectionFailed ? '<p class="note">Sélection indisponible : seul le contexte de base a été transmis.</p>' : '') +
+    list('Lus', repo.read) + list('Tronqués', repo.truncated) +
+    list('Écartés', repo.excluded.map(file => file.path + ' · ' + file.reason)) +
+    (repo.excludedMore ? '<p class="note">Autres fichiers écartés : ' + esc(String(repo.excludedMore)) + '</p>' : '') +
+    (repo.unlisted ? '<p class="note">Chemins non proposés à la sélection : ' + esc(String(repo.unlisted)) + '</p>' : '') +
+    (repo.read.length + repo.truncated.length ? '' : '<p class="note">Aucun contenu de fichier transmis.</p>')).join('') + '</details>';
+}
+
 // Writes a view. A navigation replaces the markup; a refresh after a state change morphs it, so
 // open <details>, focus, selection, scroll and anything typed in a field survive the update.
 const preservedAttributes = { DETAILS: ['open'], INPUT: ['value', 'checked'], TEXTAREA: ['value'], OPTION: ['selected'], SELECT: ['value'] };

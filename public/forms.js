@@ -448,7 +448,7 @@ function detail(action, id) {
     const result = items('inbox').find(item => item.run === id);
     if (result) return detail('proposal', result.id);
     const status = source.skipped || (source.status === 'queued' ? quotaNote(source) || 'La mission démarrera quand l’agent sera disponible.' : 'L’agent travaille sur la mission. Le résultat apparaîtra dans la boîte de réception.');
-    show(source.title, dateLabel(source.date), '<div class="result">' + esc(source.error || status) + '</div>' +
+    show(source.title, dateLabel(source.date), '<div class="result">' + esc(source.error || status) + '</div>' + filesPanel(source.files) +
       (source.status === 'failed' && !isPreview ? '<p class="note">Le brief est conservé. Vérifie le moteur de l’agent, puis relance l’analyse.</p>' +
         button('Configurer l’agent', 'agent', 'users', 'secondary', source.agent) + button('Reprendre', 'retry-analysis', 'play', 'primary', source.id) : ''));
     return;
@@ -471,7 +471,7 @@ function detail(action, id) {
       (draft.reason ? '<p class="note">' + esc(draft.reason) + '</p>' : '') +
       (draft.error ? '<p class="form-error">' + esc(draft.error) + '</p>' : '') + '</div>';
   }).join('');
-  show(source.title, jobAgent(source.agent)?.name || 'Résultat de mission', (source.confidential ? '<p class="note">Constat de sécurité confidentiel · boîte de réception locale</p>' : '') + '<div class="result">' + esc(source.text) + '</div>' + memoryPanel(items('runs').find(run => run.id === source.run)?.memoryUsed) +
+  show(source.title, jobAgent(source.agent)?.name || 'Résultat de mission', (source.confidential ? '<p class="note">Constat de sécurité confidentiel · boîte de réception locale</p>' : '') + '<div class="result">' + esc(source.text) + '</div>' + memoryPanel(items('runs').find(run => run.id === source.run)?.memoryUsed) + filesPanel(items('runs').find(run => run.id === source.run)?.files) +
     (draftRows ? '<section class="issue-triage" data-proposal="' + esc(id) + '"><h3>Propositions d’issues</h3>' + draftRows + '</section>' : '') +
     (created.length ? '<section class="issue-triage" data-proposal="' + esc(id) + '"><h3>Issues créées par l’agent</h3>' +
       '<p class="note">Les choix sont enregistrés dans Local AI Team. Les issues restent ouvertes sur GitHub.</p>' +

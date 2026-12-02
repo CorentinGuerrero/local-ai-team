@@ -38,6 +38,7 @@ flowchart LR
 | `memory.mjs` | Sélection du contexte de mission à partir de la mémoire du projet. |
 | `missions.mjs` | Exécution des missions, de la préparation à la publication. |
 | `development.mjs` | Développement (sélection de fichiers, boucle agentique, mode Codex), revue et discussions. |
+| `evidence.mjs` | Sélection et lecture bornée des fichiers pour les analyses et les discussions. |
 | `review-context.mjs` | Lecture seule du dépôt par le relecteur, au commit relu. |
 | `git.mjs` | Révisions de départ, copies Git isolées, chemins autorisés et révisions proposées. |
 | `containers.mjs` | Choix de Docker ou Podman et exécution des tests, en conteneur ou sur la machine. |
@@ -61,7 +62,7 @@ flowchart LR
 ### Flux de données
 
 1. Création d’un projet : le dépôt est sélectionné localement ou cloné depuis GitHub, puis enregistré dans la base SQLite `.data/local-ai-team.sqlite`.
-2. Pour une analyse ou une mission, le serveur assemble le contexte : notes partagées, leçons validées, journal récent et extraits Git (README, `package.json`, derniers commits, liste des fichiers).
+2. Pour une analyse ou une mission, le serveur assemble le contexte : notes partagées, leçons validées, journal récent et extraits Git (documents, fichiers choisis par l’agent, derniers commits, liste des fichiers).
 3. `runner.mjs` envoie ce prompt au CLI choisi sur son entrée standard, ou à Ollama en local. Les réponses des CLI sont limitées à 200 Ko, et les analyses sont tronquées à 30 000 caractères.
 4. Une mission de code applique les fichiers proposés dans des copies Git isolées, lance les tests dans un conteneur sans réseau sur la révision concernée, puis fait relire le diff et les résultats.
 5. La publication passe par GitHub CLI (`gh`) : PR en brouillon, ou PR prête puis squash merge, selon le niveau d’autonomie choisi.
@@ -252,7 +253,7 @@ Avec Claude Code, Codex et Ollama, les analyses, plans et revues répondent dans
 
 Une analyse PM peut partir à la demande, à heure fixe ou **Dès que l’agent est disponible**. Ce dernier déclenchement exécute la planification une seule fois. Le bouton **Lancer maintenant** réutilise ses consignes, son agent et son modèle sans consommer le créneau récurrent suivant. Si la planification récurrente est en pause, ce lancement manuel la laisse en pause et conserve son éventuelle occurrence en attente. Ses résultats arrivent dans la boîte de réception et peuvent devenir une issue GitHub après validation. L’analyse peut inclure les titres et labels des issues ouvertes du dépôt.
 
-L’analyse et la planification reçoivent un aperçu du commit `HEAD`. Chaque document sélectionné, comme le README, est limité à 3 500 caractères dans cet aperçu. En phase de développement, l’agent peut demander le contenu complet des fichiers texte sélectionnés, dans la limite de 18 000 octets par fichier.
+Les analyses manuelles, planifiées et les plans d’objectif lisent les fichiers suivis par Git au commit analysé. Elles reçoivent les derniers commits, une liste de fichiers, les README, `package.json`, `CONTRIBUTING.md`, les Markdown de `docs/` et `architecture/` et les fichiers de `.github/workflows/`. Avant l’analyse, l’agent choisit jusqu’à 16 fichiers selon la mission : cet appel supplémentaire au moteur compte dans le quota. Les contenus partagent un budget de 120 000 caractères, réparti entre les dépôts (12 au maximum). Un fichier qui dépasse sa part est transmis en extrait. La page de l’analyse liste les fichiers lus, tronqués et écartés. Les secrets et les chemins refusés ne sont jamais lus. Si la sélection échoue, l’analyse continue avec le contexte de base ; un quota atteint la met en attente. Après le premier passage, une analyse planifiée reçoit le delta et les seuls fichiers choisis. L’audit Sécurité confidentiel garde ses extraits bornés. En phase de développement, l’agent peut demander le contenu complet des fichiers texte sélectionnés, dans la limite de 18 000 octets par fichier.
 
 L’interface suit le flux `/api/events` et se met à jour à chaque changement d’état, sans interrogation périodique. Les sections ouvertes, le focus, le texte en cours de saisie et la position de défilement sont conservés.
 

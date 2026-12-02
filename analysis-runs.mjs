@@ -113,10 +113,11 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
       const evidenceDate = now();
       const evidence = !project.sample && (useDelta || security) ? await Promise.all(planningRepos.map(async repo =>
         scheduledSnapshot(repo, cursor[repo.id]?.sha, await scheduledGithubContext(repo, cursor[repo.id]?.date, security), security))) : undefined;
+      let files;
       const rawText = project.sample
         ? await new Promise(resolveText => setTimeout(() => resolveText('Exemple · Dans une mission réelle, ' + agent.name + ' synthétise ici ses observations, les fichiers examinés et les prochaines actions proposées.\n\nAjoute un projet et des dépôts Git locaux pour lancer une analyse réelle.'), 650))
         : await runAnalysis({ project, agent: selected, repos: planningRepos, title, instructions: brief, prior, memory,
-          objective: run.objective, backlog, evidence, scheduled, security, delta: useDelta, proposalLimit });
+          objective: run.objective, backlog, evidence, scheduled, security, delta: useDelta, proposalLimit, onCoverage: coverage => { files = coverage; } });
       const text = scheduled ? limitAnalysisProposals(rawText, Math.min(proposalLimit, remaining())) : rawText;
       writeFileSync(join(missionDir, id + '.md'), '# ' + title + '\n\n' + text + '\n', { mode: 0o600 });
       let issueError;
@@ -134,6 +135,7 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
         const current = belongs(next.runs, id, run.project);
         current.status = 'done';
         current.memoryUsed = memory.trace;
+        current.files = files;
         const acceptedLimit = scheduled ? Math.min(proposalLimit, remaining()) : proposalLimit;
         const finalText = scheduled ? limitAnalysisProposals(text, acceptedLimit) : text;
         const finalProposals = scheduled ? analysisProposals(finalText) : [];
