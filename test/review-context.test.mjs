@@ -38,10 +38,21 @@ async function fixture(t) {
 count=$(ls '${dir}/prompts' | wc -l | tr -d ' ')
 cat > '${dir}/prompts/'$count
 printf '%s\\n' "$@" > '${dir}/args/'$count
+# Like Claude Code, a kept conversation leaves its transcript under the projects of the configuration.
+case " $* " in *" --session-id "*|*" --resume "*)
+  transcripts="$CLAUDE_CONFIG_DIR/projects/$(pwd | sed 's/[^a-zA-Z0-9]/-/g')"
+  mkdir -p "$transcripts" && touch "$transcripts/session.jsonl" ;;
+esac
+if [ -f '${dir}/fail-'$count ]; then echo 'Session introuvable' >&2; exit 1; fi
 if [ -f '${dir}/response-'$count ]; then cat '${dir}/response-'$count; else cat '${dir}/response-default'; fi
 `, { mode: 0o700 });
   process.env.PATH = join(dir, 'bin') + delimiter + originalPath;
+  const originalConfig = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = join(dir, 'claude-config');
+  t.after(() => { if (originalConfig === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = originalConfig; });
   return { dir, patches,
+    fail: index => writeFile(join(dir, 'fail-' + index), ''),
+    transcripts: () => readdir(join(dir, 'claude-config', 'projects')).catch(() => []),
     respond: (name, value) => writeFile(join(dir, 'response-' + name), JSON.stringify(value)),
     calls: async () => (await readdir(join(dir, 'prompts'))).length,
     args: index => readFile(join(dir, 'args', String(index)), 'utf8'),
@@ -88,6 +99,37 @@ test('a reviewer reads and searches the rest of the repository, without secrets 
   assert.match(extra.erreur, /Limite de 8 demandes/);
   assert.doesNotMatch(text, /SECRET_ENV|COPIE_DE_TRAVAIL/);
   assert.deepEqual(result.consulted, ['package.json', 'src/cart.js']);
+});
+
+test('the readings continue the same Claude conversation, so the context already sent comes from the cache', async t => {
+  const { patches, respond, prompt, calls, args, fail, transcripts } = await fixture(t);
+  await respond('0', explore([request('read', { path: 'src/cart.js' })]));
+  await respond('1', explore([request('search', { query: 'APPELANT' })]));
+  await respond('default', ready);
+  await review({ title: 'Devise' }, { cli: 'claude', model: 'opus' }, patches);
+  assert.equal(await calls(), 3);
+  const [first, second, third] = await Promise.all([0, 1, 2].map(args));
+  const id = first.match(/--session-id\n([0-9a-f-]{36})\n/)?.[1];
+  assert.ok(id, first);
+  for (const later of [second, third]) assert.match(later, new RegExp('--resume\n' + id + '\n'));
+  for (const value of [first, second, third]) assert.doesNotMatch(value, /--no-session-persistence/);
+  const followUp = await prompt(2);
+  assert.doesNotMatch(followUp.text, /currency|dépôts/, 'le diff et le dépôt ne sont pas renvoyés');
+  assert.match(followUp.data.lectures[0].résultat.occurrences[0].path, /src\/cart\.js/, 'seules les nouvelles lectures sont envoyées');
+  assert.equal(followUp.data.lectures.length, 1);
+  assert.deepEqual(await transcripts(), [], 'la conversation est supprimée après la revue');
+
+  // A conversation that cannot be continued falls back to the whole context, readings included.
+  await fail(4);
+  await respond('3', explore([request('read', { path: 'src/cart.js' })]));
+  await review({ title: 'Devise' }, { cli: 'claude' }, patches);
+  assert.equal(await calls(), 6);
+  const fallback = await prompt(5);
+  assert.match(fallback.data.modifications[0].diff, /currency/);
+  assert.match(fallback.data.lectures[0].résultat.texte, /APPELANT/);
+  assert.doesNotMatch(await args(5), /--resume|--session-id/);
+  assert.match(await args(5), /--no-session-persistence/);
+  assert.deepEqual(await transcripts(), []);
 });
 
 test('exploration is bounded and can never become a verdict', async t => {
@@ -142,17 +184,19 @@ test('a large diff gets a single reading step, and Ollama refuses one it cannot 
 });
 
 test('after a correction, the review targets what changed since the reviewed commit', async t => {
-  const { dir, patches: [first], respond, prompt, calls } = await fixture(t);
+  const { dir, patches: [first], respond, prompt, calls, args } = await fixture(t);
   await respond('default', ready);
   const base = { ...await repoBase({ id: 'web', name: 'Web', path: first.path, revision: { sha: first.sha } }), originalBase: first.base, commitParent: first.sha };
   const [second] = await prepareRevision({ title: 'Correction' }, { bases: [base], changes: [{ repo: 'web', path: 'src/new.js', content: 'export const CORRECTION = 1;\n' }] }, join(dir, 'revisions'));
   const reviewed = [{ id: 'web', sha: first.sha, base: first.base }];
   const task = { title: 'Devise', reviewed, feedback: { verdict: 'changes', review: 'REMARQUE_PRECEDENTE' } };
   const run = async (value, patch = second) => {
-    await review({ ...task, ...value }, { cli: 'claude' }, [patch]);
+    await review({ ...task, ...value }, { cli: 'claude', model: 'opus' }, [patch]);
     return (await prompt(await calls() - 1)).data;
   };
+  const model = async () => (await args(await calls() - 1)).match(/--model\n(\w+)\n/)?.[1];
   const data = await run({});
+  assert.equal(await model(), 'sonnet', 'une revue de contrôle passe sur Sonnet');
   assert.match(data.modifications[0].diff, /CORRECTION/);
   assert.doesNotMatch(data.modifications[0].diff, /currency/);
   assert.deepEqual(data.modifications[0].modifiés.toSorted(), ['src/new.js', 'src/price.js']);
@@ -161,6 +205,7 @@ test('after a correction, the review targets what changed since the reviewed com
   for (const value of [{ automatic: { mode: 'merge' } }, { feedback: {} }, { reviewed: undefined }, { reviewed: [{ ...reviewed[0], base: 'b'.repeat(40) }] },
     { reviewed: [{ ...reviewed[0], sha: 'c'.repeat(40) }] }, { reviewed: [{ ...reviewed[0], sha: second.sha }] }]) {
     const full = await run(value);
+    assert.equal(await model(), 'opus');
     assert.match(full.modifications[0].diff, /currency/, JSON.stringify(value));
     assert.equal(full.revuePrécédente, undefined);
   }

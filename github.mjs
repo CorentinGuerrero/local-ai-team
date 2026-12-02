@@ -345,6 +345,38 @@ export async function mergeCheckedPull(url, patch, requiredChecks, mayWrite) {
   return { state: 'merged', sha: result.sha };
 }
 
+// End of the failed steps' log of a GitHub Actions job, with secrets masked.
+async function checkLog(origin, check, size = 1800) {
+  const prefix = 'https://github.com/' + origin + '/actions/runs/';
+  const path = check.details_url?.startsWith(prefix) ? check.details_url.slice(prefix.length) : '';
+  const match = /^\d+\/job\/(\d+)$/.exec(path);
+  if (!match) return '';
+  const output = await gh(['run', 'view', '--repo', origin, '--job', match[1], '--log-failed'],
+    { maxBytes: 250_000, timeout: 15_000 }).catch(() => '');
+  return output.slice(-size)
+    .replace(/\b(?:gh[pousr]_[\w]+|github_pat_[\w]+|sk-[\w-]{12,})\b/g, '[masqué]')
+    .replace(/(authorization|password|secret|token|api[_-]?key)\s*[:=]\s*[^\r\n]+/gi, '$1=[masqué]');
+}
+
+// State of the configured GitHub checks on a pushed commit: passed, failed (with the end of their logs) or
+// pending while one of them has not reported or completed yet.
+/** @returns {Promise<{ state: 'passed' | 'failed' | 'pending', names?: string[], output?: string }>} */
+export async function commitChecks(origin, sha, names) {
+  if (!namePattern.test(origin) || !revisionPattern.test(sha)) throw new Error('Commit GitHub invalide.');
+  const suites = await githubJson('repos/' + origin + '/commits/' + sha + '/check-runs?per_page=100', { paginate: true });
+  const runs = suites.flatMap(item => item.check_runs || []).filter(run => names.includes(run.name));
+  const verdicts = names.map(name => {
+    const matching = runs.filter(run => run.name === name);
+    return matching.length && matching.every(run => run.status === 'completed') ? (matching.every(run => run.conclusion === 'success') ? 'passed' : 'failed') : 'pending';
+  });
+  if (verdicts.includes('failed')) {
+    const failed = runs.filter(run => run.status === 'completed' && run.conclusion !== 'success').slice(0, 3);
+    const logs = await Promise.all(failed.map(async run => '## ' + run.name + '\n' + (await checkLog(origin, run, 5000) || String(run.output?.summary || '').slice(0, 1000))));
+    return { state: 'failed', names: failed.map(run => run.name), output: logs.join('\n\n') };
+  }
+  return { state: verdicts.includes('pending') ? 'pending' : 'passed' };
+}
+
 export async function correctionFeedback(task, patch, failedChecks) {
   const url = task.publication.links[patch.id];
   const prefix = 'https://github.com/' + patch.origin + '/pull/';
@@ -364,22 +396,11 @@ export async function correctionFeedback(task, patch, failedChecks) {
   const remote = 'https://github.com/' + patch.origin + '.git';
   return {
     async collect() {
-      const jobLog = async check => {
-        const prefix = 'https://github.com/' + patch.origin + '/actions/runs/';
-        const path = check.details_url?.startsWith(prefix) ? check.details_url.slice(prefix.length) : '';
-        const match = /^\d+\/job\/(\d+)$/.exec(path);
-        if (!match) return '';
-        const output = await gh(['run', 'view', '--repo', patch.origin, '--job', match[1], '--log-failed'],
-          { maxBytes: 250_000, timeout: 15_000 }).catch(() => '');
-        return output.slice(-1800)
-          .replace(/\b(?:gh[pousr]_[\w]+|github_pat_[\w]+|sk-[\w-]{12,})\b/g, '[masqué]')
-          .replace(/(authorization|password|secret|token|api[_-]?key)\s*[:=]\s*[^\r\n]+/gi, '$1=[masqué]');
-      };
       const [reviews, comments, checks] = await Promise.all([
         githubJson(endpoint + '/reviews?per_page=50').catch(() => []),
         githubJson(endpoint + '/comments?per_page=50').catch(() => []),
         Promise.all((failedChecks || []).slice(0, 4).map(async check => ({
-          name: check.name, summary: String(check.output?.summary || '').slice(0, 500), log: await jobLog(check),
+          name: check.name, summary: String(check.output?.summary || '').slice(0, 500), log: await checkLog(patch.origin, check),
           annotations: (await githubJson('repos/' + patch.origin + '/check-runs/' + check.id + '/annotations?per_page=5').catch(() => []))
             .map(note => ({ path: note.path, message: String(note.message || '').slice(0, 350) })),
         }))),

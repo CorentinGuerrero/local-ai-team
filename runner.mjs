@@ -1,9 +1,10 @@
 import { quotaFailure, startUsage } from './usage.mjs';
 import { awakeTimeout } from './process.mjs';
 import { execFile, spawn } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
@@ -188,19 +189,36 @@ export function analysisLessons(text) {
 const structuredEngines = new Set(['claude', 'codex', 'ollama']);
 export const supportsSchema = agent => structuredEngines.has(agent?.cli);
 
+// A Claude Code conversation kept between prompts: a follow-up sends only what is new and the model reads
+// the rest from the prompt cache, where separate prompts would each pay for the whole context again.
+// close() removes its directory and the transcript Claude Code saved for it.
+export async function claudeConversation() {
+  const cwd = await mkdtemp(join(tmpdir(), 'local-ai-team-run-'));
+  return { id: randomUUID(), cwd, started: false, cost: 0, async close() {
+    await rm(cwd, { recursive: true, force: true });
+    const projects = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
+    const suffix = basename(cwd).replace(/[^a-zA-Z0-9]/g, '-');
+    for (const entry of await readdir(projects).catch(() => [])) {
+      if (entry.endsWith(suffix)) await rm(join(projects, entry), { recursive: true, force: true });
+    }
+  } };
+}
+
 /**
  * Sends a prompt to the agent's engine and records its usage.
  * @param {Pick<import('./types.mjs').Agent, 'cli'> & Partial<import('./types.mjs').Agent>} agent
  * @param {string} prompt
- * @param {{ schema?: object, claudeWorkspace?: string }} [options] Optional final answer schema or native Claude development directory.
+ * @param {{ schema?: object, claudeWorkspace?: string, conversation?: { id: string, cwd: string, started: boolean, cost?: number } }} [options] Optional final answer schema,
+ *   native Claude development directory or Claude conversation to continue.
  * @returns {Promise<string>}
  */
-export async function runPrompt(agent, prompt, { schema, claudeWorkspace } = {}) {
+export async function runPrompt(agent, prompt, { schema, claudeWorkspace, conversation } = {}) {
   const settle = startUsage(agent, prompt);
   let result = '';
   let usage;
   try {
-    result = await invokePrompt(agent, prompt, measured => { usage = measured; }, supportsSchema(agent) ? schema : undefined, claudeWorkspace);
+    result = await invokePrompt(agent, prompt, measured => { usage = measured; }, supportsSchema(agent) ? schema : undefined, claudeWorkspace,
+      agent.cli === 'claude' && !claudeWorkspace ? conversation : undefined);
     return result;
   } finally {
     settle(result, usage);
@@ -244,7 +262,7 @@ export function cliEnvelope(cli, stdout) {
   return null;
 }
 
-async function invokePrompt(agent, prompt, measure, schema, claudeWorkspace) {
+async function invokePrompt(agent, prompt, measure, schema, claudeWorkspace, conversation) {
   if (agent.cli === 'ollama') {
     if (!agent.model) throw new Error('Choisis un modèle installé dans Ollama.');
     const response = await fetch('http://127.0.0.1:11434/api/generate', {
@@ -261,10 +279,11 @@ async function invokePrompt(agent, prompt, measure, schema, claudeWorkspace) {
   const adapter = adapters[agent.cli];
   if (!adapter) throw new Error('CLI inconnu.');
   const workspace = agent.cli === 'claude' ? claudeWorkspace : undefined;
-  const cwd = workspace || await mkdtemp(join(tmpdir(), 'local-ai-team-run-'));
+  const cwd = workspace || conversation?.cwd || await mkdtemp(join(tmpdir(), 'local-ai-team-run-'));
   try {
     const [file, flags] = adapter;
-    const args = [...flags, ...(agent.model ? ['--model', agent.model] : [])];
+    const args = [...(conversation ? flags.filter(flag => flag !== '--no-session-persistence') : flags), ...(agent.model ? ['--model', agent.model] : [])];
+    if (conversation) args.push(conversation.started ? '--resume' : '--session-id', conversation.id);
     if (agent.cli === 'claude') {
       const tools = workspace ? 'Read,Edit,Write,Glob,Grep' : '';
       args.push('--tools', tools);
@@ -315,13 +334,20 @@ async function invokePrompt(agent, prompt, measure, schema, claudeWorkspace) {
         else if (spawnError || failure || failed) reject(new Error(spawnError || failure || (envelope?.error || stderr.trim().split('\n').at(-1) || answer.slice(0, 300) || 'Le CLI a terminé sans réponse.').slice(0, 300)));
         else if (answer.length > 200_000) reject(new Error('La réponse du CLI dépasse la taille maximale.'));
         else {
+          // In a continued conversation Claude Code reports the cost of the whole session so far.
+          if (conversation && envelope?.usage?.usd !== undefined) {
+            const total = envelope.usage.usd;
+            envelope.usage.usd = Math.max(0, total - (conversation.cost || 0));
+            conversation.cost = total;
+          }
           if (envelope?.usage) measure(envelope.usage);
+          if (conversation) conversation.started = true;
           resolve(answer);
         }
       });
       child.stdin.end(prompt);
     });
   } finally {
-    if (!workspace) await rm(cwd, { recursive: true, force: true });
+    if (!workspace && !conversation) await rm(cwd, { recursive: true, force: true });
   }
 }
