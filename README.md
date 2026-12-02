@@ -113,6 +113,26 @@ equipe.example.com {
 
 Les sessions durent sept jours et prennent fin au redémarrage du service. Après cinq échecs en quinze minutes depuis une même adresse, les tentatives reçoivent `429`. La sélection de dossier macOS est désactivée : saisis les chemins tels qu’ils existent sur le serveur.
 
+### Déployer avec Coolify
+
+Le `Dockerfile` installe Node 22, Git, GitHub CLI, Claude Code et Codex, et démarre en mode serveur sur `0.0.0.0:4317` sous l’utilisateur `node`. Pour n’installer que certaines CLI, change l’argument de build `AGENT_CLIS`, par exemple `@anthropic-ai/claude-code`.
+
+1. Crée une application depuis ce dépôt avec le build pack **Dockerfile**, le port `4317` et ton domaine en `https://`. Le proxy de Coolify fournit HTTPS.
+2. Ajoute les volumes persistants : `/data` (base, mémoire, copies Git), `/repos` (tes dépôts de travail) et `/home/node` (connexions des CLI). Sans eux, tout est perdu au redéploiement. Avec un montage de dossier de l’hôte plutôt qu’un volume, donne-le à l’UID 1000.
+3. Définis les variables, en secret pour les valeurs sensibles :
+
+| Variable | Valeur |
+| --- | --- |
+| `LOCAL_AI_TEAM_PASSWORD` | Mot de passe de l’interface, 12 caractères au moins. |
+| `LOCAL_AI_TEAM_PUBLIC_URL` | L’adresse du domaine, pour les liens des notifications. |
+| `GH_TOKEN` | Fine-grained token GitHub limité à tes dépôts, avec les droits Contents, Pull requests et Issues en écriture. `gh` et Git l’utilisent sans connexion interactive, y compris pour cloner un dépôt privé. |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Jeton d’un an créé sur ton poste avec `claude setup-token` (abonnement Pro, Max ou supérieur). Une `ANTHROPIC_API_KEY` fonctionne aussi, facturée à l’usage. |
+| `OPENAI_API_KEY` | Uniquement pour Codex avec une clé API. Avec un abonnement ChatGPT, connecte-toi une fois depuis le terminal Coolify avec `codex login --device-auth` : la connexion reste dans le volume `/home/node`. |
+
+4. Déploie, puis lance `npm run doctor` dans le terminal du conteneur. Clone tes dépôts dans `/repos`, depuis le terminal ou avec **Créer un projet → Cloner une URL GitHub** et le dossier `/repos`.
+
+L’image ne contient ni Docker ni Podman : choisis **Sur cette machine** dans **Dépôts → Tests et CI**. Les commandes de test s’exécutent alors dans le conteneur, qui doit contenir les outils de tes projets (Node y est déjà). Monter le socket Docker de l’hôte donnerait au service, et donc aux agents, un accès root à tout le serveur Coolify. Les agents voient les variables du conteneur, `GH_TOKEN` compris : limite ses droits au strict nécessaire.
+
 ## Ton premier objectif
 
 1. Lance `npm run exercise` et sélectionne le chemin affiché dans **Créer un projet**. Ce dépôt temporaire contient deux tests dont un échoue sur le planning vide.
