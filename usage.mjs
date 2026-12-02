@@ -183,7 +183,9 @@ export function engineStatus(state, projectId, clock = Date.now()) {
     const calls = (state.usage || []).filter(entry => entry.engine === engine && localDay(entry.date) === today);
     const limits = (state.quotaHistory || []).filter(item => item.engine === engine && Date.parse(item.date) >= week);
     const paused = quotaBlock(state, engine, clock);
-    return { engine, today: calls.length, projectToday: calls.filter(entry => entry.project === projectId).length,
+    // A daily aggregate stands for several calls.
+    const total = entries => entries.reduce((sum, entry) => sum + (entry.calls ?? 1), 0);
+    return { engine, today: total(calls), projectToday: total(calls.filter(entry => entry.project === projectId)),
       paused: paused ? { until: paused.until, detail: paused.detail } : null, limitsThisWeek: limits.length, lastLimit: limits[0]?.date || null };
   });
 }

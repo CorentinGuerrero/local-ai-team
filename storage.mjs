@@ -64,7 +64,12 @@ export function openStateStore(directory) {
     ON CONFLICT(project, day, mission, agent, engine, model) DO UPDATE SET calls = calls + 1, input = input + excluded.input,
       output = output + excluded.output, cached = cached + excluded.cached,
       usd = CASE WHEN usd IS NULL AND excluded.usd IS NULL THEN NULL ELSE COALESCE(usd, 0) + COALESCE(excluded.usd, 0) END`);
-  const readUsage = db.prepare('SELECT * FROM usage_daily ORDER BY rowid');
+  // Statistics ignore the day of past calls: summing the days keeps the rows read by the interface few.
+  const readUsage = db.prepare(`SELECT project, mission, agent, engine, model, MIN(date) AS date, SUM(calls) AS calls,
+    SUM(input) AS input, SUM(output) AS output, SUM(cached) AS cached, SUM(usd) AS usd
+    FROM usage_daily GROUP BY project, mission, agent, engine, model ORDER BY MIN(rowid)`);
+  // Read again only after the history changes, not on every refresh of the interface.
+  let history = null;
   const addArchived = db.prepare('INSERT OR REPLACE INTO journal_archive VALUES (?, ?, ?, ?, ?)');
   const indexArchived = hasFts && db.prepare('INSERT INTO journal_archive_search VALUES (?, ?, ?)');
   // Lesson notices are never sent to agents.
@@ -174,6 +179,7 @@ export function openStateStore(directory) {
       return { metadata: writtenMetadata, refs: writtenRefs, rows: nextRows };
     });
     cached = written;
+    if (archive.usage?.length || archive.removed?.length) history = null;
   }
 
   function load() {
@@ -217,7 +223,7 @@ export function openStateStore(directory) {
   return {
     load, save, replaceMemory, searchArchive,
     // Past days, shaped like usage entries with a number of calls.
-    usageHistory: () => readUsage.all(),
+    usageHistory: () => history ||= readUsage.all(),
     searchMemory: hasFts ? (project, repos, kind, query) => matchMemory.all(query, project, kind, JSON.stringify(repos)) : null,
     readEmbedding: (project, kind, hash, model) => readEmbedding.get(project, kind, hash, model)?.vector,
     saveEmbeddings: (project, model, entries) => transaction(() => {

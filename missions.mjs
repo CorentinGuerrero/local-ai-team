@@ -692,7 +692,7 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
     }
     commit(next => {
       const current = belongs(next.tasks, task.id, task.project);
-      Object.assign(current, { status: 'queued', step: null, resumeFrom: null, pendingReview: null, resumeReview: true, tests,retryTests: false, retryDevelopment: false, review: null, error: null, waiting: null,
+      Object.assign(current, { status: 'queued', step: null, resumeFrom: null, pendingReview: null, resumeReview: true, tests, retryTests: false, retryDevelopment: false, review: null, error: null, waiting: null,
         manualPull: true, suggestionsRound: false, reviewRequests: (current.reviewRequests || 0) + 1, order: nextQueueOrder(next),
         interventions: (current.interventions || 0) + 1, events: [...(current.events || []), { label: 'Revue redemandée', date: now() }] });
       if (current.automatic) Object.assign(current.automatic, { stage: 'started', detail: 'Revue du tech lead redemandée.' });
