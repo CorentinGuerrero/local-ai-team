@@ -49,6 +49,7 @@ flowchart LR
 | `objectives.mjs` | Objectifs, envoi des issues, suivi des PR fusionnées et commandes de vérification. |
 | `types.d.mts` | Types de l’état partagés par les modules via JSDoc. |
 | `notify.mjs` | Notifications macOS et webhook quand une décision attend la personne. |
+| `auth.mjs` | Mode serveur : configuration, mot de passe, sessions et limite de tentatives. |
 | `mcp-server.mjs` | Serveur MCP (stdio) qui expose la mémoire du projet aux sessions Claude Code ou Codex. |
 | `runner.mjs` | Appels aux CLI d’agents et à Ollama, prompts d’analyse, extraction des propositions et des leçons. |
 | `storage.mjs` | Persistance SQLite dans `.data/local-ai-team.sqlite` et migration depuis l’ancien `atelier.json`. |
@@ -83,6 +84,34 @@ Ouvre [Local AI Team](http://127.0.0.1:4317) et choisis **Créer un projet**. S�
 - **Tests en conteneur**. Le moteur Docker ou Podman doit fonctionner et l’image choisie doit être disponible localement. `npm run doctor` vérifie la disponibilité des outils, l’authentification de GitHub CLI et l’accès au moteur.
 
 Le service démarre sans projet d’exemple. `npm run preview` génère `Local-AI-Team-apercu.html`, un aperçu simulé hors ligne utilisable sans compte. Chaque exécution de la CI le publie aussi en artefact. Pour exécuter des missions réelles, utilise le service local et crée un projet.
+
+## Déployer sur un serveur
+
+Sans configuration, le service reste en mode local : écoute sur `127.0.0.1`, sans mot de passe. Pour l’utiliser depuis un navigateur distant, active le mode serveur. Lis d’abord le [modèle de menace](SECURITY.md#mode-serveur).
+
+```sh
+# Saisie masquée, pour garder le mot de passe hors de l'historique du shell (bash ou zsh).
+printf 'Mot de passe : '; read -rs LOCAL_AI_TEAM_PASSWORD; echo; export LOCAL_AI_TEAM_PASSWORD
+LOCAL_AI_TEAM_MODE=server LOCAL_AI_TEAM_HOST=127.0.0.1 LOCAL_AI_TEAM_PUBLIC_URL=https://equipe.example.com npm start
+```
+
+| Variable | Rôle |
+| --- | --- |
+| `LOCAL_AI_TEAM_MODE` | `server` active l’authentification. `local` par défaut. |
+| `LOCAL_AI_TEAM_PASSWORD` | Obligatoire en mode serveur, 12 caractères au moins. |
+| `LOCAL_AI_TEAM_HOST` | Adresse d’écoute en mode serveur, `0.0.0.0` par défaut. Garde `127.0.0.1` si le reverse proxy tourne sur la même machine. Une adresse non locale est refusée hors mode serveur. |
+| `LOCAL_AI_TEAM_TOKEN` | Facultatif. Jeton des clients sans navigateur (MCP), 32 caractères au moins, par exemple `openssl rand -hex 32`. |
+| `LOCAL_AI_TEAM_PUBLIC_URL` | Adresse publique utilisée dans les liens des webhooks. Sans elle, ces messages ne contiennent pas de lien. |
+
+Place le service derrière un reverse proxy HTTPS qui conserve l’en-tête `Host`, envoie `X-Forwarded-Proto: https` et ne met pas en tampon `/api/events`. Il doit servir Local AI Team à la racine d’un domaine. Exemple avec Caddy :
+
+```
+equipe.example.com {
+  reverse_proxy 127.0.0.1:4317
+}
+```
+
+Les sessions durent sept jours et prennent fin au redémarrage du service. Après cinq échecs en quinze minutes depuis une même adresse, les tentatives reçoivent `429`. La sélection de dossier macOS est désactivée : saisis les chemins tels qu’ils existent sur le serveur.
 
 ## Ton premier objectif
 
@@ -236,6 +265,8 @@ codex mcp add local-ai-team -- node /chemin/vers/local-ai-team/mcp-server.mjs
 | `propose_lesson` | Ajoute une leçon **à valider** dans **Mémoire**. Elle n’entre en mémoire qu’après ta décision. |
 
 Le serveur MCP n’écrit rien d’autre. Pour un service sur un autre port, définis `LOCAL_AI_TEAM_PORT` dans la configuration MCP.
+
+Pour un service en [mode serveur](#déployer-sur-un-serveur), définis dans la configuration MCP `LOCAL_AI_TEAM_URL` (par exemple `https://equipe.example.com`) et `LOCAL_AI_TEAM_TOKEN`, avec la même valeur que sur le serveur. HTTPS est exigé pour envoyer le jeton à une adresse distante. Les chemins des dépôts sont ceux du serveur : précise le paramètre `project` si le dossier courant n’y correspond pas.
 
 ## Issues créées par les agents
 

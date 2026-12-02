@@ -9,14 +9,30 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
-const base = () => 'http://127.0.0.1:' + Number(process.env.LOCAL_AI_TEAM_PORT || process.env.PORT || 4317);
+// LOCAL_AI_TEAM_URL targets a service in server mode; by default the local one.
+function base() {
+  if (!process.env.LOCAL_AI_TEAM_URL) return 'http://127.0.0.1:' + Number(process.env.LOCAL_AI_TEAM_PORT || process.env.PORT || 4317);
+  const url = new URL(process.env.LOCAL_AI_TEAM_URL);
+  if (process.env.LOCAL_AI_TEAM_TOKEN && url.protocol !== 'https:' && !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
+    throw new Error('LOCAL_AI_TEAM_URL doit être en HTTPS pour envoyer le jeton à un serveur distant.');
+  }
+  return url.origin;
+}
 
 /** @returns {Promise<any>} */
 async function api(path, payload) {
-  const response = await fetch(base() + path, payload ? {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base() }, body: JSON.stringify(payload),
-  } : undefined).catch(() => { throw new Error('Local AI Team ne répond pas sur ' + base() + '. Démarre le service avec npm start.'); });
-  const body = /** @type {any} */ (await response.json());
+  const origin = base();
+  const token = process.env.LOCAL_AI_TEAM_TOKEN;
+  const authorization = token ? { Authorization: 'Bearer ' + token } : undefined;
+  const response = await fetch(origin + path, payload ? {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin, ...authorization }, body: JSON.stringify(payload),
+  } : authorization && { headers: authorization })
+    .catch(() => { throw new Error('Local AI Team ne répond pas sur ' + origin + '. Démarre le service avec npm start.'); });
+  if (response.status === 401) {
+    throw new Error('Authentification refusée par ' + origin + '. Définis LOCAL_AI_TEAM_TOKEN avec le jeton configuré sur le serveur.');
+  }
+  // A reverse proxy can answer with an HTML page.
+  const body = /** @type {any} */ (await response.json().catch(() => { throw new Error('Réponse illisible de ' + origin + ' (' + response.status + ').'); }));
   if (!response.ok) throw new Error(body.error || 'Requête refusée (' + response.status + ').');
   return body;
 }

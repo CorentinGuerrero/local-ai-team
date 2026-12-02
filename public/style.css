@@ -45,6 +45,9 @@ nav a b { margin-left: auto; background: #efe9ff; color: var(--purple-deep); min
 .sidebar-footer { margin-top: auto; padding: 15px 9px 0; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 9px; color: #413d54; }
 .sidebar-footer strong, .sidebar-footer small { display: block; font-size: 11px; }
 .sidebar-footer small { color: var(--muted); padding-top: 2px; }
+.sidebar-footer .logout { margin-left: auto; font-size: 11px; padding: 5px 8px; }
+.login { display: grid; gap: 12px; width: min(380px, 100%); margin: 12vh auto 0; padding: 24px; }
+.login input { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 9px; }
 .online-dot { width: 8px; height: 8px; border-radius: 50%; background: #46bc88; box-shadow: 0 0 0 3px #46bc8820; flex: 0 0 auto; }
 #topbar { min-height: 65px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 clamp(20px, 3.4vw, 50px); border-bottom: 1px solid var(--line); background: #fff; }
 .breadcrumbs, .top-actions { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 13px; }

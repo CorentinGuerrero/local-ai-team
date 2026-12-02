@@ -25,6 +25,19 @@ import { openStateStore } from './storage.mjs';
 import { createMemory } from './memory.mjs';
 import { deliveryBlocked, deliveryMetrics, isMerged, taskSummary } from './delivery.mjs';
 import { pruneRevisions } from './git.mjs';
+import { createAuth } from './auth.mjs';
+
+const isMain = Boolean(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+// Read first: an unsafe configuration stops the service before it opens anything, and the
+// password leaves process.env before any child process starts.
+let auth;
+try {
+  auth = createAuth(process.env);
+} catch (error) {
+  if (!isMain) throw error;
+  console.error('Local AI Team · ' + error.message);
+  process.exit(1);
+}
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 // ATELIER_* names remain accepted from the project's former name.
@@ -43,15 +56,23 @@ mkdirSync(missionDir, { recursive: true, mode: 0o700 });
 let state;
 // Open /api/events streams. Each state change sends one coalesced event so the interface
 // refreshes on change instead of polling.
-const watchers = new Set();
+// Each stream keeps the access that opened it, and closes once that access ends.
+const watchers = new Map();
 let stateVersion = 0;
+function closeStream(res) {
+  watchers.delete(res);
+  res.end();
+}
 let changeTimer;
 function announceChange() {
   stateVersion++;
   if (changeTimer || !watchers.size) return;
   changeTimer = setTimeout(() => {
     changeTimer = undefined;
-    for (const res of watchers) res.write('event: change\ndata: ' + stateVersion + '\n\n');
+    for (const [res, access] of watchers) {
+      if (access.valid()) res.write('event: change\ndata: ' + stateVersion + '\n\n');
+      else closeStream(res);
+    }
   }, 150);
   changeTimer.unref?.();
 }
@@ -293,7 +314,8 @@ const staticFiles = {
 };
 const port = Number(process.env.PORT || 4317);
 const getState = () => state;
-const notify = createNotifier({ baseUrl: 'http://127.0.0.1:' + port });
+// A loopback link is useless to someone away from the server: without a public URL, send none.
+const notify = createNotifier({ baseUrl: auth.serverMode ? auth.publicUrl : 'http://127.0.0.1:' + port });
 const { projectNotes, memoryContext, mergeTrace, addJournal, addLessons, journalEntry, reviewLessons } = createProjectMemory({ notify, getState, commit, belongs, memory, now, localStamp, memoryPath, journalPath, searchArchive: store.searchArchive });
 const { startTask, compareTask, executeTask, sendTask, prepareGithubCorrection, addressReview, requestReview } = createMissions({
   getState, commit, belongs, now, clean, required, modelName, scopedRepos, activeTask, issueVersion, nextQueueOrder, drainQueue,
@@ -327,7 +349,7 @@ const { automationPolls, automationAllowed, configureAutomation, pollAutomation 
   },
 });
 const actions = {
-  ...projectsActions({ clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory: memory.clear, automationPolls, activeTask }),
+  ...projectsActions({ serverMode: auth.serverMode, clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory: memory.clear, automationPolls, activeTask }),
   ...agentsActions({ clean, required, commit, belongs, getState, drainQueue, now, activeTask, agentModels, modelName, tick, launch }),
   ...analysesActions({ clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, scopedRepos, launch, discussionTurns, discussionBusy, addJournal, sendIssue, recoverableProposals, issueDraft, launchingDrafts, launchDraft }),
   ...missionsActions({ addressReview, requestReview, clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, releaseRevisions, now, automationPolls, activeTask, scopedRepos, launch, discussionTurns, discussionBusy, discussionMessages, dispatchObjective, addJournal, criterionChecks, checkObjective, recordObjectiveResult, refreshOutcomes, startTask, compareTask, taskFromIssue, sendTask }),
@@ -347,18 +369,65 @@ const server = createServer(async (req, res) => {
     res.end(type === 'application/json' ? JSON.stringify(body) : body);
     return status;
   };
+  // Same origin and JSON only, so that another site cannot post on behalf of the browser.
+  const sameOrigin = () => req.headers['content-type'] === 'application/json' &&
+    (auth.serverMode ? ['http://', 'https://'] : ['http://']).some(scheme => req.headers.origin === scheme + req.headers.host);
+  const readBody = async limit => {
+    let body = '';
+    for await (const chunk of req) {
+      body += chunk;
+      if (body.length > limit) return null;
+    }
+    return body;
+  };
+  const refuse = ({ retryAfter }, message) => {
+    if (!retryAfter) return reply(401, { error: message });
+    res.setHeader('Retry-After', String(retryAfter));
+    return reply(429, { error: 'Trop de tentatives. Réessaie dans ' + Math.ceil(retryAfter / 60) + ' min.' });
+  };
   try {
-    if (!['127.0.0.1:' + port, 'localhost:' + port].includes(req.headers.host)) return reply(403, { error: 'Hôte invalide.' });
+    // The server mode is reached under any name; its routes are protected by authentication.
+    if (!auth.serverMode && !['127.0.0.1:' + port, 'localhost:' + port].includes(req.headers.host)) return reply(403, { error: 'Hôte invalide.' });
     const endpoint = new URL(req.url, 'http://localhost').pathname;
     if (req.method === 'GET' && Object.hasOwn(staticFiles, endpoint)) {
       const [file, type] = staticFiles[endpoint];
       return reply(200, readFileSync(join(root, 'public', file)), type);
     }
+    if (req.method === 'GET' && endpoint === '/api/session') {
+      // Only the cookie is read here: this public route must not check bearer tokens.
+      const authenticated = !auth.serverMode || auth.check({ headers: { cookie: req.headers.cookie } }).ok;
+      return reply(200, { mode: auth.serverMode ? 'server' : 'local', authenticated });
+    }
+    if (auth.serverMode && req.method === 'POST' && ['/api/login', '/api/logout'].includes(endpoint)) {
+      if (!sameOrigin()) return reply(403, { error: 'Origine invalide.' });
+      if (endpoint === '/api/logout') {
+        const { key, cookie } = auth.logout(req);
+        if (key) for (const [stream, access] of watchers) if (access.key === key) closeStream(stream);
+        res.setHeader('Set-Cookie', cookie);
+        return reply(200, { ok: true });
+      }
+      const body = await readBody(4096);
+      if (body === null) return reply(413, { error: 'Contenu trop long.' });
+      const result = await auth.login(req, JSON.parse(body)?.password);
+      if (!result.ok) return refuse(result, 'Mot de passe incorrect.');
+      res.setHeader('Set-Cookie', result.cookie);
+      return reply(200, { ok: true });
+    }
+    // Every other API route requires access in server mode.
+    let access;
+    if (endpoint.startsWith('/api/')) {
+      access = auth.check(req);
+      if (!access.ok) return refuse(access, 'Authentification requise.');
+    }
     if (req.method === 'GET' && endpoint === '/api/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', Connection: 'keep-alive' });
       res.write('retry: 2000\nevent: change\ndata: ' + stateVersion + '\n\n');
-      watchers.add(res);
-      const keepAlive = setInterval(() => res.write(': ping\n\n'), 25_000);
+      watchers.set(res, access);
+      const keepAlive = setInterval(() => {
+        if (!watchers.has(res)) return clearInterval(keepAlive);
+        if (access.valid()) res.write(': ping\n\n');
+        else closeStream(res);
+      }, 25_000);
       keepAlive.unref?.();
       req.on('close', () => {
         clearInterval(keepAlive);
@@ -377,7 +446,7 @@ const server = createServer(async (req, res) => {
         calls.filter(entry => entry.project === project.id), state.tasks.filter(task => task.project === project.id)) }));
       return reply(200, { ...snapshot, projects, inbox, journal, tasks: state.tasks.map(taskSummary), metrics,
         lessonOutcomes: Object.fromEntries(lessonOutcomes(state.tasks)), lessonDuplicates: lessonDuplicates(state.lessons),
-        codexModels: models, onboardingVersion: 1 });
+        codexModels: models, onboardingVersion: 1, ...(auth.serverMode ? { serverMode: true } : {}) });
     }
     if (req.method === 'GET' && endpoint === '/api/task') {
       const params = new URL(req.url, 'http://localhost').searchParams;
@@ -427,12 +496,9 @@ const server = createServer(async (req, res) => {
       return reply(200, patch.diff, 'text/plain');
     }
     if (req.method !== 'POST' || endpoint !== '/api/action') return reply(404, { error: 'Page introuvable.' });
-    if (req.headers.origin !== 'http://' + req.headers.host || req.headers['content-type'] !== 'application/json') return reply(403, { error: 'Origine invalide.' });
-    let body = '';
-    for await (const chunk of req) {
-      body += chunk;
-      if (body.length > 65_536) return reply(413, { error: 'Contenu trop long.' });
-    }
+    if (!sameOrigin()) return reply(403, { error: 'Origine invalide.' });
+    const body = await readBody(65_536);
+    if (body === null) return reply(413, { error: 'Contenu trop long.' });
     const input = JSON.parse(body);
     const project = state.projects.find(item => item.id === input.project);
     const id = clean(input.id) || randomUUID();
@@ -446,10 +512,12 @@ const server = createServer(async (req, res) => {
     return reply(400, { error: error.message });
   }
 });
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  server.listen(port, '127.0.0.1', () => {
+if (isMain) {
+  server.listen(port, auth.host, () => {
     initialize();
-    console.log('Local AI Team · http://127.0.0.1:' + port);
+    console.log(auth.serverMode
+      ? 'Local AI Team · mode serveur sur ' + auth.host + ':' + port + ' (HTTPS à assurer par un reverse proxy)'
+      : 'Local AI Team · http://127.0.0.1:' + port);
     tick();
     setInterval(tick, 15_000).unref();
     const poll = () => {
