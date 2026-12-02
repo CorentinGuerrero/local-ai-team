@@ -158,7 +158,7 @@ function openForm(action, id) {
         (!data.id && !isPreview ? select('source', 'Dépôt initial', [['local', 'Dossier Git existant'], ['github', 'Cloner depuis GitHub'], ['none', 'Ajouter un dépôt plus tard']], 'local') +
           '<div data-github-source hidden>' + field('githubUrl', 'URL GitHub', '', { required: false, placeholder: 'https://github.com/organisation/depot' }) + '</div>' +
           '<div data-source-path>' + field('sourcePath', 'Chemin du dossier Git', '', { placeholder: '/Users/…/mon-depot' }) +
-          '<button class="btn secondary" type="button" data-action="browse-folder">Choisir un dossier sur macOS</button>' +
+          (view.state.serverMode ? '' : '<button class="btn secondary" type="button" data-action="browse-folder">Choisir un dossier sur macOS</button>') +
           '<p class="note" data-source-hint>Choisis un dépôt déjà cloné ou saisis son chemin absolu.</p></div>' : '') +
         removeButton('Supprimer le projet', 'project-remove', data.id), { action: 'project', id: data.id });
       break;

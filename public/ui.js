@@ -121,6 +121,8 @@ async function api(payload) {
 
 async function responseBody(response) {
   const body = await response.json();
+  // Server mode: a missing or expired session brings back the login screen (see app.js).
+  if (response.status === 401) document.dispatchEvent(new Event('session-required'));
   if (!response.ok) throw new Error(body.error || 'Action impossible.');
   return body;
 }

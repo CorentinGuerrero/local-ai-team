@@ -13,7 +13,8 @@ function sidebar() {
     (view.project ? '<div class="nav-label">ESPACE DE TRAVAIL</div><nav aria-label="Espace de travail">' + pages.map(([key, glyph, name]) =>
       '<a href="#' + key + '" ' + (view.page === key ? 'aria-current="page" ' : '') + '>' + icon(glyph) + '<span>' + name + '</span>' + (key === 'inbox' && count ? '<b>' + count + '</b>' : '') + (key === 'memory' && lessons ? '<b>' + lessons + '</b>' : '') + '</a>').join('') + '</nav>' : '') +
     '<div class="sidebar-footer"><span class="online-dot"></span><div><strong>' +
-    (isPreview ? 'Aperçu hors ligne' : 'Service local actif') + '</strong><small>Europe/Paris</small></div></div>');
+    (isPreview ? 'Aperçu hors ligne' : view.state.serverMode ? 'Serveur protégé' : 'Service local actif') + '</strong><small>Europe/Paris</small></div>' +
+    (view.state.serverMode ? '<button class="btn secondary logout" type="button" data-action="logout">Déconnexion</button>' : '') + '</div>');
   byId('sidebar').classList.toggle('open', view.menuOpen);
 }
 

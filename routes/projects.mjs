@@ -6,9 +6,10 @@ import { gitRoot } from '../runner.mjs';
 import { githubOrigin } from '../git.mjs';
 import { command } from '../process.mjs';
 
-export function projectsActions({ clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory, automationPolls, activeTask }) {
+export function projectsActions({ serverMode, clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory, automationPolls, activeTask }) {
   return {
     async chooseFolder({ reply }) {
+      if (serverMode) throw new Error('La sélection de dossier est désactivée en mode serveur. Saisis le chemin sur le serveur.');
       if (process.platform !== 'darwin') throw new Error('La sélection de dossier est disponible sur macOS. Saisis le chemin manuellement.');
       try {
         const path = await command('osascript', ['-e', 'POSIX path of (choose folder with prompt "Choisis un dossier")'], { timeout: 600_000 });

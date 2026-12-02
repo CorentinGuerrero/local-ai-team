@@ -59,6 +59,47 @@ async function refresh() {
   syncProject();
   render();
 }
+let locked = false;
+function showLogin() {
+  if (locked) return;
+  locked = true;
+  resourceRequest?.abort();
+  resourceRequest = null;
+  // Nothing read during the previous session stays on screen.
+  view.state = null;
+  view.project = null;
+  if (dialog.open) dialog.close();
+  dialog.innerHTML = '';
+  byId('sidebar').innerHTML = '';
+  byId('topbar').innerHTML = '';
+  byId('app').innerHTML = '<form id="login-form" class="panel login" method="post">' + heading('Local AI Team', 'Saisis le mot de passe du serveur.') +
+    '<label for="login-password">Mot de passe</label><input id="login-password" name="password" type="password" autocomplete="current-password" required>' +
+    '<p class="form-error" role="alert" hidden></p><button class="btn primary" type="submit">Se connecter</button></form>';
+  document.title = 'Connexion · Local AI Team';
+  byId('login-password').focus();
+}
+document.addEventListener('session-required', showLogin);
+async function sessionRequest(path, payload) {
+  const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  if (!response.ok) throw new Error((await response.json()).error || 'Action impossible.');
+  location.reload();
+}
+document.addEventListener('submit', async event => {
+  if (event.target.id !== 'login-form') return;
+  event.preventDefault();
+  const form = event.target;
+  const submit = form.querySelector('button[type="submit"]');
+  const errorBox = form.querySelector('.form-error');
+  submit.disabled = true;
+  errorBox.hidden = true;
+  try {
+    await sessionRequest('/api/login', { password: form.elements.password.value });
+  } catch (error) {
+    errorBox.textContent = error.message;
+    errorBox.hidden = false;
+    submit.disabled = false;
+  }
+});
 document.addEventListener('click', async event => {
   const target = event.target.closest('[data-action]');
   if (!target) return;
@@ -95,6 +136,7 @@ document.addEventListener('click', async event => {
       }
     }
     else if (action === 'close') dialog.close();
+    else if (action === 'logout') await sessionRequest('/api/logout', {});
     else if (action === 'browse-folder') {
       target.disabled = true;
       try {
@@ -395,7 +437,8 @@ function navigate() {
 }
 window.addEventListener('hashchange', navigate);
 navigate();
-refresh().catch(error => { byId('app').innerHTML = '<p class="loading">' + esc(error.message) + '</p>'; });
+// The event stream opens only once the state could be read, hence with a valid session.
+refresh().then(follow).catch(error => { if (!locked) byId('app').innerHTML = '<p class="loading">' + esc(error.message) + '</p>'; });
 // The service announces each state change on /api/events. A change that arrives while a dialog
 // is open or the tab is hidden is applied as soon as the view can be redrawn.
 let stale = false;
@@ -421,11 +464,15 @@ async function applyRemoteState() {
   }
 }
 const markStale = () => { stale = true; void applyRemoteState(); };
-if (!isPreview && typeof EventSource === 'function') {
-  const events = new EventSource('/api/events');
-  events.addEventListener('change', markStale);
-  events.addEventListener('open', markStale);
-  setInterval(applyRemoteState, 1000);
-} else setInterval(markStale, 2500);
+function follow() {
+  if (!isPreview && typeof EventSource === 'function') {
+    const events = new EventSource('/api/events');
+    events.addEventListener('change', markStale);
+    events.addEventListener('open', markStale);
+    // A refused reconnection gives no status: reading the state reveals an ended session.
+    events.addEventListener('error', () => { if (view.state?.serverMode) markStale(); });
+    setInterval(applyRemoteState, 1000);
+  } else setInterval(markStale, 2500);
+}
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void applyRemoteState(); });
 dialog.addEventListener('close', () => { void applyRemoteState(); });
