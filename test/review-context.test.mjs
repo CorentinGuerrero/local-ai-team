@@ -284,6 +284,11 @@ test('Codex gets a temporary folder in its copy, and leftovers of its tools neve
   assert.deepEqual((await run()).changes.map(change => change.path), ['added.js']);
   await script('printf "\\000" > logo.bin\n');
   await assert.rejects(run(), /hors périmètre : logo\.bin/);
+  // A valid text file may contain the replacement character; invalid UTF-8 is refused and named.
+  await script("printf 'export const inconnu = \\357\\277\\275;\\n' > remplacement.js\n");
+  assert.deepEqual((await run()).changes.map(change => [change.path, change.content]), [['remplacement.js', 'export const inconnu = \uFFFD;\n']]);
+  await script("printf 'caf\\351\\n' > latin1.txt\n");
+  await assert.rejects(run(), /fichier non textuel : latin1\.txt\. Seuls les fichiers texte en UTF-8/);
 });
 
 test('a Mac stays awake while at least one agent works', async t => {
