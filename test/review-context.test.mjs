@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { develop, review } from '../development.mjs';
+import { awakeTimeout, keepAwake } from '../process.mjs';
 import { withUsage } from '../usage.mjs';
 import { prepareRevision, repoBase } from '../git.mjs';
 import { checkoutPull } from '../review-context.mjs';
@@ -200,4 +201,87 @@ test('native Codex reports its real usage, and only its own errors can pause the
   state.engineQuota = {};
   await script('echo "Plain failure" >&2\nexit 2\n');
   await assert.rejects(run(), /Plain failure/);
+});
+
+test('native development keeps what was written before a timeout or a quota, and measures the cache', async t => {
+  const { dir } = await fixture(t);
+  const script = body => writeFile(join(dir, 'bin', 'codex'), '#!/bin/sh\nprintf "%s\\n" "$@" > ' + join(dir, 'codex-args') + '\ncat > ' + join(dir, 'codex-prompt') + '\n' + body, { mode: 0o700 });
+  const state = { projects: [{ id: 'p' }] };
+  const run = (timeoutMinutes = 1, test = undefined) => withUsage({ getState: () => state, commit: update => update(state), project: 'p', now: () => new Date().toISOString() },
+    () => develop({ title: 'Natif' }, [{ id: 'web', name: 'Web', path: join(dir, 'repo'), test }], { cli: 'codex', workspaceDevelopment: true, timeoutMinutes })).catch(error => error);
+  await script('echo fait > added.js\nsleep 30\n');
+  const timeout = await run(0.02);
+  assert.match(timeout.message, /Délai dépassé/);
+  assert.deepEqual(timeout.unfinished.changes.map(({ path, content }) => [path, content]), [['added.js', 'fait\n']]);
+  assert.match(await readFile(join(dir, 'codex-args'), 'utf8'), /features\.browser_use=false/);
+  await script('echo fait > added.js\necho "You hit your usage limit" >&2\nexit 1\n');
+  const quota = await run();
+  assert.equal(quota.quota.engine, 'codex');
+  assert.equal(quota.unfinished.changes.length, 1);
+  state.engineQuota = {};
+  // Nothing written, or something that cannot become a proposal: the original error stays.
+  await script('echo Panne >&2\nexit 1\n');
+  assert.equal((await run()).unfinished, undefined);
+  await script('printf "\\000" > binary.bin\necho Panne >&2\nexit 1\n');
+  const binary = await run();
+  assert.deepEqual([binary.message, binary.unfinished], ['Panne', undefined]);
+  await script("echo fait > added.js\nprintf '%s\\n' '" + JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 100, cached_input_tokens: 80, output_tokens: 5 } }) + "'\n");
+  await run(1, { mode: 'container', image: 'node', command: 'npm test' });
+  assert.deepEqual([state.usage.at(-1).input, state.usage.at(-1).cached], [100, 80]);
+  assert.match(await readFile(join(dir, 'codex-prompt'), 'utf8'), /seulement les tests liés à tes modifications/);
+});
+
+test('Codex gets a temporary folder in its copy, and leftovers of its tools never block the proposal', async t => {
+  const { dir } = await fixture(t);
+  const script = body => writeFile(join(dir, 'bin', 'codex'), '#!/bin/sh\ncat > /dev/null\nfor arg do case "$arg" in shell_environment_policy.set.TMPDIR=*) tmp=$(printf %s "${arg#*=}" | tr -d \\");; esac; done\n' + body, { mode: 0o700 });
+  const run = () => develop({ title: 'Natif' }, [{ id: 'web', name: 'Web', path: join(dir, 'repo') }], { cli: 'codex', workspaceDevelopment: true });
+  await script('test -d "$tmp" || exit 3\nprintf "\\000" > "$tmp/cache.bin"\ngit add -A\nprintf "\\000" > xcrun_db\ngit add -A\necho fait > added.js\n');
+  assert.deepEqual((await run()).changes.map(change => change.path), ['added.js']);
+  await script('printf "\\000" > logo.bin\n');
+  await assert.rejects(run(), /hors périmètre : logo\.bin/);
+});
+
+test('a Mac stays awake while at least one agent works', async t => {
+  const { dir } = await fixture(t);
+  const log = join(dir, 'awake');
+  await writeFile(join(dir, 'bin', 'caffeinate'), '#!/bin/sh\ntrap "echo stop >> ' + log + '; exit" TERM\necho "start $*" >> ' + log + '\nwhile :; do sleep 0.05; done\n', { mode: 0o700 });
+  const lines = async () => (await readFile(log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean);
+  const until = async count => { for (let i = 0; i < 100 && (await lines()).length < count; i++) await new Promise(done => setTimeout(done, 30)); };
+  let finish;
+  const long = keepAwake(() => new Promise(done => { finish = done; }), 'darwin');
+  await until(1);
+  await assert.rejects(keepAwake(async () => { throw new Error('échec'); }, 'darwin'), /échec/);
+  await new Promise(done => setTimeout(done, 200));
+  assert.deepEqual(await lines(), ['start -i -w ' + process.pid]);
+  finish('fini');
+  assert.equal(await long, 'fini');
+  await until(2);
+  assert.equal((await lines()).at(-1), 'stop');
+  const pause = () => new Promise(done => setTimeout(done, 200));
+  await keepAwake(pause, 'linux');
+  process.env.LOCAL_AI_TEAM_KEEP_AWAKE = 'off';
+  await keepAwake(pause, 'darwin');
+  delete process.env.LOCAL_AI_TEAM_KEEP_AWAKE;
+  assert.equal((await lines()).length, 2);
+});
+
+test('sleep time never consumes the timeout of an agent', async () => {
+  let now = 0;
+  let expired = 0;
+  const wait = () => new Promise(done => setTimeout(done, 25));
+  const cancel = awakeTimeout(() => { expired++; }, 100, () => now, 10);
+  now += 3_600_000;
+  await wait();
+  assert.equal(expired, 0, 'une heure de veille ne consomme pas le délai');
+  for (let i = 0; i < 6; i++) {
+    now += 30;
+    await wait();
+  }
+  assert.equal(expired, 1, 'le temps éveillé le consomme, une seule fois');
+  cancel();
+  const canceled = awakeTimeout(() => { expired++; }, 20, Date.now, 10);
+  canceled();
+  await wait();
+  await wait();
+  assert.equal(expired, 1);
 });

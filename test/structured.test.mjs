@@ -9,7 +9,7 @@ import { startUsage, withUsage } from '../usage.mjs';
 test('the Claude envelope gives the structured answer, every input token and the reported cost', () => {
   const envelope = cliEnvelope('claude', JSON.stringify({ type: 'result', is_error: false, result: '{"ok":true}', structured_output: { ok: true },
     total_cost_usd: 0.0012, usage: { input_tokens: 2, cache_creation_input_tokens: 3000, cache_read_input_tokens: 600, output_tokens: 40 } }));
-  assert.deepEqual(envelope, { text: '{"ok":true}', usage: { input: 3602, output: 40, usd: 0.0012 }, error: '' });
+  assert.deepEqual(envelope, { text: '{"ok":true}', usage: { input: 3602, output: 40, cached: 600, usd: 0.0012 }, error: '' });
   assert.equal(cliEnvelope('claude', 'Réponse en texte libre'), null);
   assert.equal(cliEnvelope('claude', '{"verdict":"ready"}'), null);
   assert.match(cliEnvelope('claude', JSON.stringify({ type: 'result', is_error: true, result: 'Claude AI usage limit reached' })).error, /usage limit/);
@@ -20,7 +20,7 @@ test('the Codex events give the last agent message and the summed turn usage', (
     { type: 'item.completed', item: { type: 'agent_message', text: '{"ok":true}' } },
     { type: 'turn.completed', usage: { input_tokens: 1500, cached_input_tokens: 1000, output_tokens: 15 } }];
   assert.deepEqual(cliEnvelope('codex', events.map(event => JSON.stringify(event)).join('\n')),
-    { text: '{"ok":true}', usage: { input: 1500, output: 15 }, error: '' });
+    { text: '{"ok":true}', usage: { input: 1500, output: 15, cached: 1000 }, error: '' });
   assert.equal(cliEnvelope('codex', 'Voici :\n{"files":[]}'), null);
   assert.equal(cliEnvelope('codex', [{ type: 'thread.started' }, { type: 'turn.failed', error: { message: 'Quota exceeded' } }]
     .map(event => JSON.stringify(event)).join('\n')).error, 'Quota exceeded');

@@ -37,6 +37,8 @@ export function startUsage(agent, prompt) {
     saved.output = Math.ceil(Buffer.byteLength(text || '') / 4);
     if (Number.isSafeInteger(usage?.input) && usage.input >= 0 && Number.isSafeInteger(usage?.output) && usage.output >= 0) {
       Object.assign(saved, { estimated: false, input: usage.input, output: usage.output });
+      // Part of the input read from the provider's cache, which weighs much less than new tokens.
+      if (Number.isSafeInteger(usage.cached)) saved.cached = Math.min(usage.cached, usage.input);
     }
     if (Number.isFinite(usage?.usd) && usage.usd >= 0) Object.assign(saved, { usd: usage.usd, reportedCost: true });
   });

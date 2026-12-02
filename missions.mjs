@@ -6,7 +6,7 @@ import { isMerged, modifiesCI } from './delivery.mjs';
 import { verifyPatch } from './containers.mjs';
 import { develop, review, usesNativeDevelopment } from './development.mjs';
 import { checkoutPull } from './review-context.mjs';
-import { checkoutBranch, diffBytes, maxDiffBytes, prepareRevision, revisionPattern } from './git.mjs';
+import { checkoutBranch, diffBytes, maxDiffBytes, prepareRevision, repoBase, revisionPattern } from './git.mjs';
 import { checkoutIssue, commentOnPull, fetchPullRequest, markPullReady, matchesWorkflowIssue, postPullReview, publishDraft, pullHeadAfter, publishReview, pullBranch, requirePrivateGithubRepo, readIssue, updatePullBranch } from './github.mjs';
 
 // Correction passes the developer may make on a pull request opened first, before a person steps in.
@@ -223,6 +223,7 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
         const bases = [];
         if (!checkpoint) {
           if (previousPatches.length) brief.instructions += '\n\nCorrige la proposition existante selon les retours de revue et de test. Conserve les changements déjà réalisés qui ne demandent pas de correction.';
+          if (previousPatches.some(patch => patch.unfinished)) brief.instructions += '\n\nCette proposition est un développement interrompu. Continue-le sans refaire ce qui est déjà écrit. S’il est complet, vérifie-le et réponds sans rien modifier.';
           const size = diffBytes(previousPatches);
           if (size > maxDiffBytes / 2) brief.instructions += '\n\nLe diff cumulé avec la base fait ' + size + ' octets et ne doit pas dépasser ' + maxDiffBytes + '.' +
             (size > maxDiffBytes ? ' Réduis-le sans retirer ce que demande la mission : code dupliqué, fichiers générés, modifications hors périmètre.' : '');
@@ -254,17 +255,32 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
         const changedFiles = patches => patches.flatMap(patch => (patch.files || []).map(path => ({ repo: patch.id, path })));
         const previousFiles = changedFiles(previousPatches);
         const developmentMemory = (files = previousFiles, indexByPath = false) => relatedMemory(files, indexByPath);
+        // A revision that cannot be tested yet is kept, so a retry continues it instead of starting over.
+        const keep = (patches, summary, flags = {}) => {
+          if (seed || canceled()) return releaseRevisions(patches);
+          taskUpdate(task.id, { patches: patches.map(patch => ({ ...patch, ...flags })), summary, tests: [], candidate: null, retryDevelopment: true });
+          releaseRevisions(previousPatches);
+        };
         const plan = checkpoint ? { summary: task.summary, lessons: task.developmentLessons || [] }
           : await develop(usesNativeDevelopment(dev, bases.length) ? brief : { ...brief, memory: await developmentMemory() },
-            bases, dev, feedback, developmentMemory);
+            bases, dev, feedback, developmentMemory).catch(async error => {
+            // An interrupted development the agent finds complete goes on to its tests and review.
+            if (error.noChange && previousPatches.some(patch => patch.unfinished)) {
+              return { bases: await Promise.all(bases.map(repoBase)), changes: [], summary: error.explanation || task.title, lessons: [] };
+            }
+            if (error.unfinished && !seed && !canceled()) {
+              const patches = await prepareRevision(task, error.unfinished, revisionsDir).catch(failure => failure.oversized || []);
+              if (patches.length) {
+                keep(patches, error.unfinished.summary, { unfinished: true });
+                if (!error.quota) error.message = error.message.replace(/\.?$/, '.') + ' Le travail est conservé : relance la mission pour le continuer.';
+              }
+            }
+            throw error;
+          });
         if (canceled()) return;
         const patches = checkpoint ? task.patches : await prepareRevision(task, plan, revisionsDir).catch(error => {
           if (!error.oversized) throw error;
-          if (seed || canceled()) releaseRevisions(error.oversized);
-          else {
-            taskUpdate(task.id, { patches: error.oversized, summary: plan.summary, tests: [], candidate: null });
-            releaseRevisions(previousPatches);
-          }
+          keep(error.oversized, plan.summary);
           throw error;
         });
         if (canceled()) {
@@ -305,8 +321,8 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
         const retryTests = result.verdict === 'ready' && failedTests.length > 0 && failedTests.every(test => test.infrastructure);
         const rounds = task.fixRounds || 0;
         // On a PR opened first, an approval that still carries suggestions or line remarks gets one
-        // suggestions pass before a person reviews it, within the same budget of correction passes.
-        const polishing = pullFirst && status === 'ready' && task.autoFix && !task.suggestionsRound && rounds < maxPullRounds &&
+        // suggestions pass before a person reviews it if the workflow asks for it, within the same budget of correction passes.
+        const polishing = Boolean(getState().projects.find(item => item.id === project.id)?.autonomy?.polish) && pullFirst && status === 'ready' && task.autoFix && !task.suggestionsRound && rounds < maxPullRounds &&
           (result.suggestions?.length > 0 || result.comments?.length > 0);
         // A correction whose tests fail is not pushed, but it still belongs to the PR and its budget of passes.
         const onPull = pullFirst || Boolean(task.publication?.early);
@@ -369,7 +385,7 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
       }
       // On an open PR the developer may set the remarks aside: its answer goes on the PR and the mission
       // returns to its last review and tests instead of failing.
-      if (error.noChange && task.publication?.early && task.patches?.length && !task.patches.some(patch => patch.oversized) && task.feedback) {
+      if (error.noChange && task.publication?.early && task.patches?.length && !task.patches.some(patch => patch.oversized || patch.unfinished) && task.feedback) {
         const url = task.publication.links[task.patches[0].id];
         await commentOnPull(url, '**Réponse du développeur · aucune modification**\n\n' + (error.explanation || error.message),
           '<!-- local-ai-team-answer:' + task.id + ':' + task.attempt + ' -->').catch(() => {});

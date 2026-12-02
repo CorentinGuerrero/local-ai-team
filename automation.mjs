@@ -53,7 +53,7 @@ export function createAutomation(/** @type {import('./types.mjs').ServiceContext
     commit(next => {
       const current = next.projects.find(item => item.id === project.id);
       current.budget = budget;
-      current.autonomy = { ...config, paused: previous?.paused || false,
+      current.autonomy = { ...config, paused: previous?.paused || false, ...(input.polish === 'on' ? { polish: true } : {}),
         id: unchanged && Boolean(previous.repairGithub) === Boolean(config.repairGithub) ? previous.id : randomUUID() };
     });
   }
