@@ -155,6 +155,8 @@ export interface UsageEntry {
   usd: number | null;
   reportedCost?: boolean;
   pending: boolean;
+  /** Number of calls a daily aggregate stands for. */
+  calls?: number;
 }
 
 export interface State {

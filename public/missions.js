@@ -170,7 +170,7 @@ function taskDetail(task) {
       (task.developer ? button('Configurer le développeur', 'agent', 'users', 'secondary', task.developer) : '') +
       (task.repos?.length ? button('Configurer les tests', 'repo-test', 'check', 'secondary', task.repos[0]) : '') : '') +
     (task.status === 'queued' ? '<p>' + esc(quotaNote(task) || 'La mission démarrera quand les agents affectés seront disponibles.') + '</p>' +
-      (task.waiting && !isPreview ? button('Reprendre maintenant', 'resume-engine', 'play', 'secondary', task.waiting.engine) : '') : '') +
+      (task.waiting && !task.waiting.daily && !isPreview ? button('Reprendre maintenant', 'resume-engine', 'play', 'secondary', task.waiting.engine) : '') : '') +
     (task.automatic?.detail ? '<p class="note">' + esc(task.automatic.detail) + '</p>' : '') +
     (task.summary ? '<p>' + esc(task.summary) + '</p>' : '') +
     (tests.length ? '<div><h3>' + (task.tests?.length ? 'Tests' : 'Tests du passage précédent') + '</h3>' + tests.map(test => '<details class="diff"><summary>' + esc(test.repo) + ' · ' +

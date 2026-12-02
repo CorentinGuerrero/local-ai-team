@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { localGit, validPath } from './git.mjs';
 import { activeLesson, remarkTerms, requestedCorrections, sameRemark, words } from './lesson-analysis.mjs';
+import { searchQuery } from './memory.mjs';
 export { activeLesson, lessonDuplicates, lessonOutcomes } from './lesson-analysis.mjs';
 
 // Agents share one budget for all lessons; the full record stays in the interface.
@@ -124,7 +125,7 @@ export function parseSharedMemory(text) {
 // A lesson needs revalidation once its files changed this many times, or all disappeared.
 export const staleCommits = 3;
 
-export function createProjectMemory(/** @type {import('./types.mjs').ServiceContext} */ { getState, commit, belongs, memory, now, localStamp, memoryPath, journalPath, notify = () => {} }) {
+export function createProjectMemory(/** @type {import('./types.mjs').ServiceContext} */ { getState, commit, belongs, memory, now, localStamp, memoryPath, journalPath, notify = () => {}, searchArchive = () => [] }) {
   function projectNotes(project) {
     const file = memoryPath(project);
     return existsSync(file) ? readFileSync(file, 'utf8') : '';
@@ -165,7 +166,9 @@ export function createProjectMemory(/** @type {import('./types.mjs').ServiceCont
     // Agents see which lessons predate many changes to their files, so they weigh them accordingly.
     const lessons = getState().lessons.filter(item => item.project === project && activeLesson(item))
       .map(item => ({ ...item, text: (item.review?.stale ? '[À revalider : fichiers modifiés depuis] ' : '') + lessonContent(item) }));
-    const entries = getState().journal.filter(item => item.project === project && item.kind !== 'lesson');
+    // Archived entries join the candidates when they match the brief.
+    const entries = [...getState().journal.filter(item => item.project === project && item.kind !== 'lesson'),
+      ...searchArchive(project, searchQuery(brief, repos, files).query)];
     const context = await memory.context(project, {
       notes: projectNotes(project), brief, repos, files, lessons,
       journal: entries.map(item => ({

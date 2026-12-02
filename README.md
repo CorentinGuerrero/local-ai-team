@@ -256,11 +256,18 @@ L’analyse et la planification reçoivent un aperçu du commit `HEAD`. Chaque d
 
 L’interface suit le flux `/api/events` et se met à jour à chaque changement d’état, sans interrogation périodique. Les sections ouvertes, le focus, le texte en cours de saisie et la position de défilement sont conservés.
 
-Une analyse, une mission de code ou une revue passe en file d’attente dès qu’un de ses agents est occupé. Une mission de code réserve ses deux agents jusqu’à la fin de son passage. Plusieurs missions peuvent avancer en parallèle quand elles utilisent des agents différents. Les missions en attente restent enregistrées au redémarrage du service. Une mission interrompue par un arrêt du service reprend au redémarrage si sa PR est déjà ouverte, comme une mission d’objectif. Sinon elle passe en échec et se relance depuis sa page. Tu peux mettre une planification en pause sans perdre sa place dans la file.
+Une analyse, une mission de code ou une revue passe en file d’attente dès qu’un de ses agents est occupé. Une mission de code réserve ses deux agents jusqu’à la fin de son passage. Plusieurs missions peuvent avancer en parallèle quand elles utilisent des agents différents. Les missions en attente restent enregistrées au redémarrage du service. Une mission interrompue par un arrêt du service reprend au redémarrage à son étape enregistrée. Seule une mission dont la PR est déjà fusionnée passe en échec. Tu peux mettre une planification en pause sans perdre sa place dans la file.
 
 Les CLI transmettent aux fournisseurs configurés le contexte de mission et les extraits de code nécessaires. Les projets, missions et éléments de mémoire sont enregistrés individuellement dans SQLite. Les nouvelles installations utilisent `.data/local-ai-team.sqlite`. Une base existante `atelier.sqlite` migre dans son fichier au démarrage. Les projets réels peuvent aussi être importés depuis `atelier.json`, qui est conservé. Les labels déjà configurés restent valides. Les notes Markdown et copies Git restent sous `.data/`. Utilise `LOCAL_AI_TEAM_DATA_DIR` pour changer l’emplacement. Les anciens noms `ATELIER_DATA_DIR` et `ATELIER_CONTAINER_ENGINE` restent acceptés.
 
 Une correction repart de la dernière proposition et soumet le diff cumulé aux tests et à la revue. Les copies Git sont supprimées après publication ou lorsqu’une nouvelle proposition les remplace. Les copies orphelines sont nettoyées au redémarrage. Au-delà de 200 analyses terminées par projet, les plus anciennes disparaissent de l’activité. Les diffs des missions publiées les plus anciennes sont tronqués.
+
+### Fonctionnement dans la durée
+
+- **Plafond quotidien** : quand la part de quota d’un projet est atteinte, ses missions, analyses et corrections attendent le lendemain (heure de la machine), ou un plafond plus élevé. Les autres projets continuent et aucun moteur n’est mis en pause. Une correction de PR ne consomme pas son unique essai.
+- **Rétention** : les appels des jours passés sont additionnés par jour, mission, agent et modèle. Le détail du jour est conservé. Au-delà de 200 entrées de journal par projet, les plus anciennes sont archivées dans SQLite et restent trouvables par la mémoire des missions. Les bases existantes sont converties au premier démarrage.
+- **Écritures** : seules les entités modifiées sont copiées et sérialisées, dans la même transaction que l’archivage.
+- **Reprise** : chaque mission enregistre son étape (préparer, développer, tester, relire, publier). Après un redémarrage, elle reprend à cette étape. Un développement interrompu par l’arrêt recommence. Les PR, revues et commentaires déjà envoyés sont reconnus et ne sont pas renvoyés.
 
 ## Contribuer
 
