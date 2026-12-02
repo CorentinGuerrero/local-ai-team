@@ -82,6 +82,7 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
       automatic: previous?.automatic ? { ...previous.automatic, stage: 'started', detail: 'Mission relancée.' } : automatic,
       events: [...(previous?.events || []), { label: 'Mise en file', date: now() }],
       status: 'queued', date: now(), attempt: (previous?.attempt || 0) + 1,
+      step: null, resumeFrom: null, pendingReview: null,
       requestedAt: previous?.requestedAt || (objective ? getState().runs.find(run => run.id === objective.id).objective.cycleStartedAt ||
         getState().runs.find(run => run.id === objective.id).date : previous?.date || now()),
       interventions: (previous?.interventions || 0) + Number(!!objective?.manual),
@@ -125,262 +126,33 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
     return task.id;
   }
 
+  // A mission goes through five steps: prepare, develop, test, review and publish. `task.step` records
+  // the current one; after a restart, `task.resumeFrom` makes the mission resume there.
   async function executeTask(task) {
-    const temporaryBases = [];
+    /** @type {any} filled in by each step for the following ones */
+    const run = { task, temporaryBases: [], seed: task.comparison?.seed, from: task.resumeFrom || null,
+      // Furthest step reached in this attempt, so a pause resumes there instead of from scratch.
+      reached: null };
     const currentTask = () => belongs(getState().tasks, task.id, task.project);
     const canceled = () => {
       const current = currentTask();
       return !current || current.status === 'canceled';
     };
-    const seed = task.comparison?.seed;
-    // Furthest step reached in this attempt, so a quota pause resumes there instead of from scratch.
-    let reached = null;
+    Object.assign(run, { currentTask, canceled });
     try {
-      const project = getState().projects.find(item => item.id === task.project);
-      const reviewer = belongs(getState().agents, task.reviewer, task.project);
-      const developer = task.kind === 'code' ? belongs(getState().agents, task.developer, task.project) : null;
-      if (!project || !reviewer || (task.kind === 'code' && !developer)) throw new Error('Le projet ou les agents de la mission sont introuvables.');
-      if (task.confidential && (developer?.cli !== 'ollama' || reviewer.cli !== 'ollama')) {
-        throw new Error('Les agents d’une correction confidentielle doivent utiliser Ollama.');
-      }
-      const allowed = scopedRepos(project, reviewer).filter(repo => !developer || scopedRepos(project, developer).some(other => other.id === repo.id));
-      const repos = allowed.filter(repo => task.repos.includes(repo.id));
-      if (repos.length !== task.repos.length) throw new Error('Un dépôt en attente est devenu inaccessible aux agents.');
-      const lead = { ...reviewer, model: task.reviewerModelUsed };
-      const dev = developer && { ...developer, model: task.developerModelUsed };
-      const { kind, number, feedback } = task;
-      const brief = { ...task };
-      const relatedMemory = async (files, indexByPath = false) => {
-        const context = await memoryContext(project.id, [brief.title, brief.instructions].join(' '), repos, files, indexByPath);
-        recordMemory(task.id, context);
-        return context;
-      };
-      taskUpdate(task.id, { status: kind === 'pull' ? 'reviewing' : task.retryTests || task.resumeReview ? 'testing' : 'building', waiting: null, resumeReview: false, developmentProgress: null, startedAt: now() });
-      if (project.sample) {
-        await new Promise(done => setTimeout(done, 550));
-        const diff = 'diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n # Running Coach\n+Afficher la prochaine séance depuis le tableau de bord.\n';
-        taskUpdate(task.id, {
-          status: 'ready', summary: 'Exemple de changement proposé.', review: { verdict: 'ready', comment: 'Exemple de revue. Vérifier le comportement lorsque le planning est vide.' },
-          ...(kind === 'pull' ? { pull: { name: repos[0].name, sha: 'exemple', diff, number } } : { patches: repos.map(repo => ({ id: repo.id, name: repo.name, sha: 'exemple', diff, branch: 'main' })) }),
-        });
-        return;
-      }
-      if (kind === 'pull') {
-        const repo = repos[0];
-        const pull = await fetchPullRequest(repo, number);
-        const recordedTest = getState().tasks.filter(item => item.project === project.id && item.kind === 'code')
-          .sort((a, b) => b.date.localeCompare(a.date))
-          .map(item => {
-            const patch = item.patches?.find(entry => entry.id === repo.id && entry.sha === pull.sha && entry.origin === pull.origin);
-            return patch && item.tests?.find(test => test.sha === patch.sha && test.repo === patch.name);
-          }).find(Boolean);
-        const evidence = recordedTest ? [recordedTest] : [];
-        taskUpdate(task.id, { pull, tests: evidence, title: '#' + number + ' · ' + pull.title });
-        // Without its sources (network, rights), the pull request is still reviewed on its diff.
-        const path = await checkoutPull(pull, intakeDir).catch(() => null);
-        if (path) temporaryBases.push(path);
-        const result = await review({ ...brief, pull, tests: evidence, memory: await relatedMemory(pull.files) }, lead, [{ ...pull, path }]);
-        saveHandoff(task, '', result);
-        taskUpdate(task.id, { review: result, status: 'ready' });
-        journalEntry(project.id, { kind: 'review', agent: reviewer.id, title: 'PR #' + number + ' relue par ' + reviewer.name, detail: pull.title, links: [pull.url].filter(Boolean) },
-          result.lessons, { agent: reviewer.id, origin: task.title, repo: repo.id, missions: [task.id] });
-      } else {
-        let previousPatches = task.patches || [];
-        let resumeReview = Boolean(task.resumeReview && previousPatches.length &&
-          previousPatches.every(patch => task.tests?.some(test => test.sha === patch.sha && test.repo === patch.name)));
-        // Someone may have pushed on the open PR since (e.g. « Update branch » on GitHub): the correction
-        // then starts from that head, otherwise it could not be pushed without discarding their commits.
-        let pullHead = null;
-        if (task.publication?.early && previousPatches.length === 1) {
-          pullHead = await pullHeadAfter(previousPatches[0].path, task.publication.links[previousPatches[0].id], task.publication.sha);
-          if (canceled()) return;
-          if (pullHead) {
-            resumeReview = false;
-            taskUpdate(task.id, { publication: { ...currentTask().publication, sha: pullHead.sha } });
-          }
-        }
-        let checkpoint = !pullHead && !task.retryDevelopment && (task.objectiveId || task.retryTests || resumeReview) && previousPatches.length;
-        if (task.issue && !task.fixedBrief) {
-          const issue = await readIssue(task.issue.origin, task.issue.number);
-          if (canceled()) return;
-          if (issue.state !== 'open') throw new Error('L’issue GitHub est fermée.');
-          if (task.automatic && !matchesWorkflowIssue(issue, task.automatic.label)) throw new Error('L’issue ne remplit plus les conditions de prise en charge.');
-          brief.instructions = [issue.body, brief.instructions].filter(Boolean).join('\n\n');
-          const version = issueVersion(issue);
-          if (task.comparison && version !== task.issue.version) throw new Error('Le brief GitHub a changé depuis la proposition de départ.');
-          if (previousPatches.length && version !== task.issue.version) {
-            checkpoint = false;
-            resumeReview = false;
-            delete brief.developmentProgress;
-            taskUpdate(task.id, { status: 'building', patches: [], retryTests: false, retryDevelopment: false, review: null });
-            releaseRevisions(previousPatches);
-            previousPatches = [];
-          }
-          taskUpdate(task.id, { issue: { ...task.issue, version } });
-        }
-        if (canceled()) return;
-        if (task.issue) taskUpdate(task.id, { effectiveInstructions: brief.instructions });
-        const bases = [];
-        if (!checkpoint) {
-          if (previousPatches.length) brief.instructions += '\n\nCorrige la proposition existante selon les retours de revue et de test. Conserve les changements déjà réalisés qui ne demandent pas de correction.';
-          if (previousPatches.some(patch => patch.unfinished)) brief.instructions += '\n\nCette proposition est un développement interrompu. Continue-le sans refaire ce qui est déjà écrit. S’il est complet, vérifie-le et réponds sans rien modifier.';
-          const size = diffBytes(previousPatches);
-          if (size > maxDiffBytes / 2) brief.instructions += '\n\nLe diff cumulé avec la base fait ' + size + ' octets et ne doit pas dépasser ' + maxDiffBytes + '.' +
-            (size > maxDiffBytes ? ' Réduis-le sans retirer ce que demande la mission : code dupliqué, fichiers générés, modifications hors périmètre.' : '');
-          // After an approval with suggestions, the developer applies them like an author answering a review.
-          if (previousPatches.length && task.feedback?.verdict === 'ready') brief.instructions += '\n\nLe tech lead a validé la proposition avec des suggestions non bloquantes et des remarques par ligne. Applique celles qui sont pertinentes. Pour chacune que tu écartes, explique pourquoi dans ton résumé.';
-          for (const repo of repos) {
-            const previous = previousPatches.find(patch => patch.id === repo.id);
-            if (previous) {
-              // On a pull request opened first, the correction extends the published commit so it can be pushed on top,
-              // even when the previous pass failed its tests and was never pushed.
-              if (pullHead) {
-                bases.push({ ...repo, path: previous.path, originalBase: pullHead.base, commitParent: pullHead.sha,
-                  revision: { sha: pullHead.sha, origin: previous.origin, branch: previous.branch } });
-                continue;
-              }
-              bases.push({ ...repo, path: previous.path, originalBase: previous.base, ...(task.publication?.early ? { commitParent: task.publication.sha } : {}),
-                revision: { sha: previous.sha, origin: previous.origin, branch: previous.branch } });
-              continue;
-            }
-            if (seed) {
-              bases.push({ ...repo, path: seed.path, revision: { sha: seed.sha, origin: seed.origin, branch: seed.branch } });
-              continue;
-            }
-            const base = task.issue ? await checkoutIssue(repo, task.issue, intakeDir) : await checkoutBranch(repo, intakeDir);
-            if (base.path !== repo.path) temporaryBases.push(base.path);
-            bases.push(base);
-          }
-        }
-        const changedFiles = patches => patches.flatMap(patch => (patch.files || []).map(path => ({ repo: patch.id, path })));
-        const previousFiles = changedFiles(previousPatches);
-        const developmentMemory = (files = previousFiles, indexByPath = false) => relatedMemory(files, indexByPath);
-        // A revision that cannot be tested yet is kept, so a retry continues it instead of starting over.
-        const keep = (patches, summary, flags = {}) => {
-          if (seed || canceled()) return releaseRevisions(patches);
-          taskUpdate(task.id, { patches: patches.map(patch => ({ ...patch, ...flags })), summary, tests: [], candidate: null, retryDevelopment: true });
-          releaseRevisions(previousPatches);
-        };
-        const plan = checkpoint ? { summary: task.summary, lessons: task.developmentLessons || [] }
-          : await develop(usesNativeDevelopment(dev, bases.length) ? brief : { ...brief, memory: await developmentMemory() },
-            bases, dev, feedback, developmentMemory).catch(async error => {
-            // An interrupted development the agent finds complete goes on to its tests and review.
-            if (error.noChange && previousPatches.some(patch => patch.unfinished)) {
-              return { bases: await Promise.all(bases.map(repoBase)), changes: [], summary: error.explanation || task.title, lessons: [] };
-            }
-            if (error.unfinished && !seed && !canceled()) {
-              const patches = await prepareRevision(task, error.unfinished, revisionsDir).catch(failure => failure.oversized || []);
-              if (patches.length) {
-                keep(patches, error.unfinished.summary, { unfinished: true });
-                if (!error.quota) error.message = error.message.replace(/\.?$/, '.') + ' Le travail est conservé : relance la mission pour le continuer.';
-              }
-            }
-            throw error;
-          });
-        if (canceled()) return;
-        const patches = checkpoint ? task.patches : await prepareRevision(task, plan, revisionsDir).catch(error => {
-          if (!error.oversized) throw error;
-          keep(error.oversized, plan.summary);
-          throw error;
-        });
-        if (canceled()) {
-          if (!checkpoint) releaseRevisions(patches);
-          return;
-        }
-        const containerOnly = checkpoint
-          ? task.containerOnlyTests === true
-          : dev.cli === 'claude' && usesNativeDevelopment(dev, repos.length);
-        taskUpdate(task.id, { status: 'testing', error: null, patches, summary: plan.summary, developmentLessons: plan.lessons,
-          retryDevelopment: false, containerOnlyTests: containerOnly });
-        if (seed) {
-          taskUpdate(task.id, { comparison: { ...currentTask().comparison, seed: undefined } });
-          releaseRevisions([seed]);
-        }
-        if (!checkpoint) releaseRevisions(previousPatches);
-        const tests = resumeReview ? [...task.tests] : [];
-        for (const patch of resumeReview ? [] : patches) {
-          const configuredRepo = repos.find(repo => repo.id === patch.id);
-          tests.push({ repo: patch.name, sha: patch.sha, ...await verifyPatch(patch, configuredRepo?.test, testDir, { containerOnly }) });
-          if (canceled()) return;
-          taskUpdate(task.id, { tests: [...tests] });
-        }
-        reached = 'tested';
-        // In the draft workflow the developer opens the pull request as soon as the tests pass, and the
-        // tech lead reviews it there, like in a team. CI changes still go through manual validation.
-        const pullFirst = !task.comparison && (task.automatic?.mode === 'draft' || task.publication?.early) && task.kind === 'code' && patches.length === 1 && !task.confidential &&
-          !patches[0].files.some(modifiesCI) && !tests.some(test => test.state === 'failed');
-        const opened = pullFirst ? await openPullFirst(project, task.id, patches[0], plan.summary, tests) : null;
-        const pullUrl = opened?.url || null;
-        const previousApproval = checkpoint && task.retryTests && task.review?.verdict === 'ready' ? task.review : null;
-        if (!previousApproval) taskUpdate(task.id, { status: 'reviewing' });
-        const result = previousApproval || await review({ ...brief, tests, memory: await relatedMemory(changedFiles(patches)) }, lead, patches);
-        if (canceled()) return;
-        saveHandoff(task, plan.summary, result);
-        const failedTests = tests.filter(test => test.state === 'failed');
-        const status = failedTests.length ? 'changes' : result.verdict;
-        const retryTests = result.verdict === 'ready' && failedTests.length > 0 && failedTests.every(test => test.infrastructure);
-        const rounds = task.fixRounds || 0;
-        // On a PR opened first, an approval that still carries suggestions or line remarks gets one
-        // suggestions pass before a person reviews it if the workflow asks for it, within the same budget of correction passes.
-        const polishing = Boolean(getState().projects.find(item => item.id === project.id)?.autonomy?.polish) && pullFirst && status === 'ready' && task.autoFix && !task.suggestionsRound && rounds < maxPullRounds &&
-          (result.suggestions?.length > 0 || result.comments?.length > 0);
-        // A correction whose tests fail is not pushed, but it still belongs to the PR and its budget of passes.
-        const onPull = pullFirst || Boolean(task.publication?.early);
-        const correcting = polishing || (status === 'changes' && !retryTests && task.autoFix && (onPull ? rounds < maxPullRounds : !task.autoFixUsed));
-        const pullOutcome = pullUrl ? await reviewOnPull(task, pullUrl, patches[0], result, status === 'ready' && !polishing, reviewer) : null;
-        taskUpdate(task.id, { review: result, status, retryTests, candidate: randomUUID(),
-          ...(previousApproval ? {} : { reviewed: patches.map(({ id, sha, base }) => ({ id, sha, base })) }) });
-        if (opened?.blocked) {
-          commit(next => {
-            const current = belongs(next.tasks, task.id, task.project);
-            if (current?.automatic?.policy === task.automatic.policy) Object.assign(current.automatic, { stage: 'blocked',
-              detail: 'L’issue a été modifiée ou ne remplit plus les conditions de prise en charge : la PR n’a pas été ouverte.' });
-          });
-        }
-        if (pullUrl) {
-          const detail = pullOutcome?.error ? 'Revue non publiée sur la PR : ' + pullOutcome.error
-            : polishing ? 'Le tech lead a validé la PR avec des suggestions. Le développeur les traite avant ta revue.'
-            : status === 'ready' ? 'Le tech lead a validé la PR : elle est prête pour ta revue.'
-            : correcting ? 'Le tech lead demande des corrections sur la PR. Le développeur les prépare.'
-            : 'Le tech lead demande encore des corrections après ' + rounds + ' passage(s) : la PR attend ton intervention.';
-          commit(next => {
-            const current = belongs(next.tasks, task.id, task.project);
-            if (current?.automatic?.policy !== task.automatic.policy) return;
-            Object.assign(current.automatic, { stage: correcting ? 'started' : 'draft', detail });
-            if (!correcting && !task.confidential) addJournal(next, project.id, { kind: 'review', agent: reviewer.id, repo: patches[0].id, attention: true,
-              path: 'mission/' + project.id + '/' + task.id, title: (status === 'ready' ? 'PR prête pour ta revue · ' : 'PR en attente de ton intervention · ') + task.title,
-              links: [pullUrl] });
-          });
-        }
-        commit(next => {
-          if (!task.confidential) addJournal(next, project.id, { kind: 'mission', agent: developer.id, title: '« ' + task.title + ' » ' +
-            (status === 'ready' ? 'prête à valider' : retryTests ? 'en attente des tests' : 'renvoyée en correction') +
-            (previousApproval ? '' : ' (' + developer.name + ' → ' + reviewer.name + ')'), detail: plan.summary.slice(0, 400), repo: repos.length === 1 ? repos[0].id : undefined,
-            attention: status === 'ready' && !task.automatic, path: 'mission/' + project.id + '/' + task.id });
-          const source = { origin: task.title, repo: repos.length === 1 ? repos[0].id : undefined, files: patches.flatMap(patch => patch.files || []), missions: [task.id] };
-          if (!task.confidential && (!checkpoint || resumeReview)) addLessons(next, project.id, plan.lessons, { ...source, agent: developer.id });
-          if (!task.confidential && !previousApproval) addLessons(next, project.id, result.lessons, { ...source, agent: reviewer.id });
-        });
-        const goal = getState().runs.find(run => run.id === task.objectiveId)?.objective;
-        if (status === 'ready' && goal?.mode === 'draft' && !currentTask().comparison) {
-          const current = getState().tasks.find(item => item.id === task.id);
-          try {
-            if (patches.some(patch => patch.files.some(modifiesCI))) throw new Error('Valide manuellement la modification de la CI.');
-            await sendTask(project, current, { approved: 'on', revision: current.candidate, text: plan.summary + '\n\n' + result.comment });
-          } catch (error) {
-            taskUpdate(task.id, { error: error.message });
-          }
-        }
-        if (correcting) {
-          const current = getState().tasks.find(item => item.id === task.id);
-          startTask(project, {}, { ...current, autoFixUsed: true, fixRounds: rounds + 1, suggestionsRound: current.suggestionsRound || polishing });
-        }
+      setUp(run);
+      if (run.project.sample) return await runSample(run);
+      if (task.kind === 'pull') return await reviewExistingPull(run);
+      for (const step of [prepareStep, developStep, testStep, reviewStep, publishStep]) {
+        // A step returns false when the mission was canceled meanwhile.
+        if (await step(run) === false) return;
       }
     } catch (error) {
       if (canceled()) return;
-      if (error.quota) {
-        taskUpdate(task.id, { status: 'queued', error: null, waiting: error.quota, resumeReview: reached === 'tested',
-          developmentProgress: reached ? null : error.progress || null });
+      const waiting = error.quota || error.daily;
+      if (waiting) {
+        taskUpdate(task.id, { status: 'queued', error: null, waiting, resumeReview: run.reached === 'tested',
+          developmentProgress: run.reached ? null : error.progress || null, step: null, pendingReview: null });
         return;
       }
       // On an open PR the developer may set the remarks aside: its answer goes on the PR and the mission
@@ -390,7 +162,7 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
         await commentOnPull(url, '**Réponse du développeur · aucune modification**\n\n' + (error.explanation || error.message),
           '<!-- local-ai-team-answer:' + task.id + ':' + task.attempt + ' -->').catch(() => {});
         const { verdict, review: comment, remarksByLine, suggestions, tests } = task.feedback;
-        taskUpdate(task.id, { status: verdict === 'changes' ? 'changes' : 'ready', error: null, tests: tests || [], candidate: randomUUID(),
+        taskUpdate(task.id, { status: verdict === 'changes' ? 'changes' : 'ready', error: null, tests: tests || [], candidate: randomUUID(), step: null, pendingReview: null,
           review: verdict ? { verdict, comment, comments: remarksByLine || [], suggestions: suggestions || [] } : null });
         commit(next => {
           const current = belongs(next.tasks, task.id, task.project);
@@ -399,15 +171,314 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
         return;
       }
       // Work stopped by the step limit is kept, so a retry continues it instead of starting over.
-      taskUpdate(task.id, { status: 'failed', error: error.message.slice(0, 900), developmentProgress: !reached && error.progress ? error.progress : null });
+      taskUpdate(task.id, { status: 'failed', error: error.message.slice(0, 900), developmentProgress: !run.reached && error.progress ? error.progress : null,
+        step: null, pendingReview: null });
       if (!task.confidential) journalEntry(task.project, { kind: 'failure', attention: true, path: 'mission/' + task.project + '/' + task.id, title: '« ' + (getState().tasks.find(item => item.id === task.id)?.title || task.title) + ' » a échoué', detail: error.message.slice(0, 300) });
     } finally {
       if (canceled()) {
         const current = currentTask();
         if (current?.comparison?.seed) taskUpdate(task.id, { comparison: { ...current.comparison, seed: undefined } });
-        releaseRevisions([...(current?.patches || []), seed].filter(Boolean));
+        releaseRevisions([...(current?.patches || []), run.seed].filter(Boolean));
       }
-      await Promise.all(temporaryBases.map(path => rm(path, { recursive: true, force: true }).catch(() => {})));
+      await Promise.all(run.temporaryBases.map(path => rm(path, { recursive: true, force: true }).catch(() => {})));
+    }
+  }
+
+  // Checks the team and its access, then marks the mission as started.
+  function setUp(run) {
+    const { task, from } = run;
+    const project = getState().projects.find(item => item.id === task.project);
+    const reviewer = belongs(getState().agents, task.reviewer, task.project);
+    const developer = task.kind === 'code' ? belongs(getState().agents, task.developer, task.project) : null;
+    if (!project || !reviewer || (task.kind === 'code' && !developer)) throw new Error('Le projet ou les agents de la mission sont introuvables.');
+    if (task.confidential && (developer?.cli !== 'ollama' || reviewer.cli !== 'ollama')) {
+      throw new Error('Les agents d’une correction confidentielle doivent utiliser Ollama.');
+    }
+    const allowed = scopedRepos(project, reviewer).filter(repo => !developer || scopedRepos(project, developer).some(other => other.id === repo.id));
+    const repos = allowed.filter(repo => task.repos.includes(repo.id));
+    if (repos.length !== task.repos.length) throw new Error('Un dépôt en attente est devenu inaccessible aux agents.');
+    const brief = { ...task };
+    const relatedMemory = async (files, indexByPath = false) => {
+      const context = await memoryContext(project.id, [brief.title, brief.instructions].join(' '), repos, files, indexByPath);
+      recordMemory(task.id, context);
+      return context;
+    };
+    Object.assign(run, { project, reviewer, developer, repos, brief, relatedMemory,
+      lead: { ...reviewer, model: task.reviewerModelUsed }, dev: developer && { ...developer, model: task.developerModelUsed } });
+    const tested = ['test', 'review', 'publish'].includes(from);
+    taskUpdate(task.id, { status: task.kind === 'pull' ? 'reviewing' : tested || task.retryTests || task.resumeReview ? 'testing' : 'building',
+      step: from || (task.resumeReview ? 'review' : task.retryTests ? 'test' : 'prepare'), resumeFrom: null,
+      waiting: null, resumeReview: false, developmentProgress: null, startedAt: now() });
+  }
+
+  async function runSample({ task, repos }) {
+    await new Promise(done => setTimeout(done, 550));
+    const diff = 'diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n # Running Coach\n+Afficher la prochaine séance depuis le tableau de bord.\n';
+    taskUpdate(task.id, {
+      status: 'ready', step: null, summary: 'Exemple de changement proposé.', review: { verdict: 'ready', comment: 'Exemple de revue. Vérifier le comportement lorsque le planning est vide.' },
+      ...(task.kind === 'pull' ? { pull: { name: repos[0].name, sha: 'exemple', diff, number: task.number } } : { patches: repos.map(repo => ({ id: repo.id, name: repo.name, sha: 'exemple', diff, branch: 'main' })) }),
+    });
+  }
+
+  // Review of a pull request someone else opened: nothing is developed or published here.
+  async function reviewExistingPull({ task, from, project, reviewer, repos, brief, lead, relatedMemory, temporaryBases }) {
+    const { number } = task;
+    const repo = repos[0];
+    const pull = await fetchPullRequest(repo, number);
+    const recordedTest = getState().tasks.filter(item => item.project === project.id && item.kind === 'code')
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .map(item => {
+        const patch = item.patches?.find(entry => entry.id === repo.id && entry.sha === pull.sha && entry.origin === pull.origin);
+        return patch && item.tests?.find(test => test.sha === patch.sha && test.repo === patch.name);
+      }).find(Boolean);
+    const evidence = recordedTest ? [recordedTest] : [];
+    const saved = from === 'publish' && task.pull?.sha === pull.sha ? task.pendingReview : null;
+    taskUpdate(task.id, { pull, tests: evidence, title: '#' + number + ' · ' + pull.title, step: saved ? 'publish' : 'review' });
+    let result = saved;
+    if (!result) {
+      // Without its sources (network, rights), the pull request is still reviewed on its diff.
+      const path = await checkoutPull(pull, intakeDir).catch(() => null);
+      if (path) temporaryBases.push(path);
+      result = await review({ ...brief, pull, tests: evidence, memory: await relatedMemory(pull.files) }, lead, [{ ...pull, path }]);
+      taskUpdate(task.id, { step: 'publish', pendingReview: result });
+    }
+    saveHandoff(task, '', result);
+    taskUpdate(task.id, { review: result, status: 'ready', step: null, pendingReview: null });
+    journalEntry(project.id, { kind: 'review', agent: reviewer.id, title: 'PR #' + number + ' relue par ' + reviewer.name, detail: pull.title, links: [pull.url].filter(Boolean) },
+      result.lessons, { agent: reviewer.id, origin: task.title, repo: repo.id, missions: [task.id] });
+  }
+
+  const changedFiles = patches => patches.flatMap(patch => (patch.files || []).map(path => ({ repo: patch.id, path })));
+
+  // Decides what can be reused from earlier passes, reads the issue and checks out the bases.
+  async function prepareStep(run) {
+    const { task, from, seed, repos, brief, canceled, currentTask, temporaryBases } = run;
+    let previousPatches = task.patches || [];
+    // Tests and review of an interrupted mission apply to the revision it had already saved.
+    let restored = ['test', 'review', 'publish'].includes(from) && previousPatches.length > 0;
+    let resumeReview = Boolean((task.resumeReview || ['review', 'publish'].includes(from)) && previousPatches.length &&
+      previousPatches.every(patch => task.tests?.some(test => test.sha === patch.sha && test.repo === patch.name)));
+    // Someone may have pushed on the open PR since (e.g. « Update branch » on GitHub): the correction
+    // then starts from that head, otherwise it could not be pushed without discarding their commits.
+    let pullHead = null;
+    if (task.publication?.early && previousPatches.length === 1) {
+      pullHead = await pullHeadAfter(previousPatches[0].path, task.publication.links[previousPatches[0].id], task.publication.sha);
+      if (canceled()) return false;
+      if (pullHead && restored && pullHead.sha === previousPatches[0].sha) {
+        // The service stopped between pushing this revision and recording it.
+        taskUpdate(task.id, { publication: { ...currentTask().publication, sha: pullHead.sha, answering: pullHead.sha } });
+        pullHead = null;
+      } else if (pullHead) {
+        restored = false;
+        resumeReview = false;
+        taskUpdate(task.id, { publication: { ...currentTask().publication, sha: pullHead.sha } });
+      }
+    }
+    let checkpoint = Boolean(!pullHead && (restored || (!task.retryDevelopment && (task.objectiveId || task.retryTests || resumeReview))) && previousPatches.length);
+    if (task.issue && !task.fixedBrief) {
+      const issue = await readIssue(task.issue.origin, task.issue.number);
+      if (canceled()) return false;
+      if (issue.state !== 'open') throw new Error('L’issue GitHub est fermée.');
+      if (task.automatic && !matchesWorkflowIssue(issue, task.automatic.label)) throw new Error('L’issue ne remplit plus les conditions de prise en charge.');
+      brief.instructions = [issue.body, brief.instructions].filter(Boolean).join('\n\n');
+      const version = issueVersion(issue);
+      if (task.comparison && version !== task.issue.version) throw new Error('Le brief GitHub a changé depuis la proposition de départ.');
+      if (previousPatches.length && version !== task.issue.version) {
+        checkpoint = false;
+        restored = false;
+        resumeReview = false;
+        delete brief.developmentProgress;
+        taskUpdate(task.id, { status: 'building', step: 'prepare', patches: [], retryTests: false, retryDevelopment: false, review: null });
+        releaseRevisions(previousPatches);
+        previousPatches = [];
+      }
+      taskUpdate(task.id, { issue: { ...task.issue, version } });
+    }
+    if (canceled()) return false;
+    if (task.issue) taskUpdate(task.id, { effectiveInstructions: brief.instructions });
+    const bases = [];
+    if (!checkpoint) {
+      if (previousPatches.length) brief.instructions += '\n\nCorrige la proposition existante selon les retours de revue et de test. Conserve les changements déjà réalisés qui ne demandent pas de correction.';
+      if (previousPatches.some(patch => patch.unfinished)) brief.instructions += '\n\nCette proposition est un développement interrompu. Continue-le sans refaire ce qui est déjà écrit. S’il est complet, vérifie-le et réponds sans rien modifier.';
+      const size = diffBytes(previousPatches);
+      if (size > maxDiffBytes / 2) brief.instructions += '\n\nLe diff cumulé avec la base fait ' + size + ' octets et ne doit pas dépasser ' + maxDiffBytes + '.' +
+        (size > maxDiffBytes ? ' Réduis-le sans retirer ce que demande la mission : code dupliqué, fichiers générés, modifications hors périmètre.' : '');
+      // After an approval with suggestions, the developer applies them like an author answering a review.
+      if (previousPatches.length && task.feedback?.verdict === 'ready') brief.instructions += '\n\nLe tech lead a validé la proposition avec des suggestions non bloquantes et des remarques par ligne. Applique celles qui sont pertinentes. Pour chacune que tu écartes, explique pourquoi dans ton résumé.';
+      for (const repo of repos) {
+        const previous = previousPatches.find(patch => patch.id === repo.id);
+        if (previous) {
+          // On a pull request opened first, the correction extends the published commit so it can be pushed on top,
+          // even when the previous pass failed its tests and was never pushed.
+          if (pullHead) {
+            bases.push({ ...repo, path: previous.path, originalBase: pullHead.base, commitParent: pullHead.sha,
+              revision: { sha: pullHead.sha, origin: previous.origin, branch: previous.branch } });
+            continue;
+          }
+          bases.push({ ...repo, path: previous.path, originalBase: previous.base, ...(task.publication?.early ? { commitParent: task.publication.sha } : {}),
+            revision: { sha: previous.sha, origin: previous.origin, branch: previous.branch } });
+          continue;
+        }
+        if (seed) {
+          bases.push({ ...repo, path: seed.path, revision: { sha: seed.sha, origin: seed.origin, branch: seed.branch } });
+          continue;
+        }
+        const base = task.issue ? await checkoutIssue(repo, task.issue, intakeDir) : await checkoutBranch(repo, intakeDir);
+        if (base.path !== repo.path) temporaryBases.push(base.path);
+        bases.push(base);
+      }
+    }
+    Object.assign(run, { previousPatches, resumeReview, restored, checkpoint, bases });
+  }
+
+  // Produces the revision to test, or reuses the saved one.
+  async function developStep(run) {
+    const { task, seed, brief, dev, repos, bases, checkpoint, previousPatches, relatedMemory, canceled, currentTask } = run;
+    const previousFiles = changedFiles(previousPatches);
+    const developmentMemory = (files = previousFiles, indexByPath = false) => relatedMemory(files, indexByPath);
+    // A revision that cannot be tested yet is kept, so a retry continues it instead of starting over.
+    const keep = (patches, summary, flags = {}) => {
+      if (seed || canceled()) return releaseRevisions(patches);
+      taskUpdate(task.id, { patches: patches.map(patch => ({ ...patch, ...flags })), summary, tests: [], candidate: null, retryDevelopment: true });
+      releaseRevisions(previousPatches);
+    };
+    if (!checkpoint) taskUpdate(task.id, { step: 'develop' });
+    const plan = checkpoint ? { summary: task.summary, lessons: task.developmentLessons || [] }
+      : await develop(usesNativeDevelopment(dev, bases.length) ? brief : { ...brief, memory: await developmentMemory() },
+        bases, dev, task.feedback, developmentMemory).catch(async error => {
+        // An interrupted development the agent finds complete goes on to its tests and review.
+        if (error.noChange && previousPatches.some(patch => patch.unfinished)) {
+          return { bases: await Promise.all(bases.map(repoBase)), changes: [], summary: error.explanation || task.title, lessons: [] };
+        }
+        if (error.unfinished && !seed && !canceled()) {
+          const patches = await prepareRevision(task, error.unfinished, revisionsDir).catch(failure => failure.oversized || []);
+          if (patches.length) {
+            keep(patches, error.unfinished.summary, { unfinished: true });
+            if (!error.quota && !error.daily) error.message = error.message.replace(/\.?$/, '.') + ' Le travail est conservé : relance la mission pour le continuer.';
+          }
+        }
+        throw error;
+      });
+    if (canceled()) return false;
+    const patches = checkpoint ? task.patches : await prepareRevision(task, plan, revisionsDir).catch(error => {
+      if (!error.oversized) throw error;
+      keep(error.oversized, plan.summary);
+      throw error;
+    });
+    if (canceled()) {
+      if (!checkpoint) releaseRevisions(patches);
+      return false;
+    }
+    const containerOnly = checkpoint
+      ? task.containerOnlyTests === true
+      : dev.cli === 'claude' && usesNativeDevelopment(dev, repos.length);
+    const resumedAt = run.from === 'publish' ? 'publish' : 'review';
+    taskUpdate(task.id, { status: 'testing', step: run.resumeReview ? resumedAt : 'test', error: null, patches, summary: plan.summary,
+      developmentLessons: plan.lessons, retryDevelopment: false, containerOnlyTests: containerOnly });
+    if (seed) {
+      taskUpdate(task.id, { comparison: { ...currentTask().comparison, seed: undefined } });
+      releaseRevisions([seed]);
+    }
+    if (!checkpoint) releaseRevisions(previousPatches);
+    Object.assign(run, { plan, patches, containerOnly });
+  }
+
+  async function testStep(run) {
+    const { task, repos, patches, containerOnly, resumeReview, canceled } = run;
+    const tests = resumeReview ? [...task.tests] : [];
+    for (const patch of resumeReview ? [] : patches) {
+      const configuredRepo = repos.find(repo => repo.id === patch.id);
+      tests.push({ repo: patch.name, sha: patch.sha, ...await verifyPatch(patch, configuredRepo?.test, testDir, { containerOnly }) });
+      if (canceled()) return false;
+      taskUpdate(task.id, { tests: [...tests] });
+    }
+    run.reached = 'tested';
+    if (!resumeReview) taskUpdate(task.id, { step: 'review' });
+    run.tests = tests;
+  }
+
+  async function reviewStep(run) {
+    const { task, project, brief, lead, plan, patches, tests, checkpoint, resumeReview, relatedMemory, canceled } = run;
+    // In the draft workflow the developer opens the pull request as soon as the tests pass, and the
+    // tech lead reviews it there, like in a team. CI changes still go through manual validation.
+    const pullFirst = !task.comparison && (task.automatic?.mode === 'draft' || task.publication?.early) && task.kind === 'code' && patches.length === 1 && !task.confidential &&
+      !patches[0].files.some(modifiesCI) && !tests.some(test => test.state === 'failed');
+    const opened = pullFirst ? await openPullFirst(project, task.id, patches[0], plan.summary, tests) : null;
+    const previousApproval = checkpoint && task.retryTests && task.review?.verdict === 'ready' ? task.review : null;
+    // A review received before a restart is published without asking the tech lead again.
+    const saved = run.from === 'publish' && resumeReview ? task.pendingReview : null;
+    if (!previousApproval) taskUpdate(task.id, { status: 'reviewing' });
+    const result = previousApproval || saved || await review({ ...brief, tests, memory: await relatedMemory(changedFiles(patches)) }, lead, patches);
+    if (canceled()) return false;
+    taskUpdate(task.id, { step: 'publish', pendingReview: result });
+    Object.assign(run, { pullFirst, opened, previousApproval, result });
+  }
+
+  // Publishes the review on the pull request if any, records the outcome and chains what follows.
+  async function publishStep(run) {
+    const { task, project, reviewer, developer, repos, plan, patches, tests, checkpoint, resumeReview, restored,
+      pullFirst, opened, previousApproval, result, currentTask } = run;
+    const pullUrl = opened?.url || null;
+    saveHandoff(task, plan.summary, result);
+    const failedTests = tests.filter(test => test.state === 'failed');
+    const status = failedTests.length ? 'changes' : result.verdict;
+    const retryTests = result.verdict === 'ready' && failedTests.length > 0 && failedTests.every(test => test.infrastructure);
+    const rounds = task.fixRounds || 0;
+    // On a PR opened first, an approval that still carries suggestions or line remarks gets one
+    // suggestions pass before a person reviews it if the workflow asks for it, within the same budget of correction passes.
+    const polishing = Boolean(getState().projects.find(item => item.id === project.id)?.autonomy?.polish) && pullFirst && status === 'ready' && task.autoFix && !task.suggestionsRound && rounds < maxPullRounds &&
+      (result.suggestions?.length > 0 || result.comments?.length > 0);
+    // A correction whose tests fail is not pushed, but it still belongs to the PR and its budget of passes.
+    const onPull = pullFirst || Boolean(task.publication?.early);
+    const correcting = polishing || (status === 'changes' && !retryTests && task.autoFix && (onPull ? rounds < maxPullRounds : !task.autoFixUsed));
+    const pullOutcome = pullUrl ? await reviewOnPull(task, pullUrl, patches[0], result, status === 'ready' && !polishing, reviewer) : null;
+    taskUpdate(task.id, { review: result, status, retryTests, candidate: randomUUID(), step: null, pendingReview: null,
+      ...(previousApproval ? {} : { reviewed: patches.map(({ id, sha, base }) => ({ id, sha, base })) }) });
+    if (opened?.blocked) {
+      commit(next => {
+        const current = belongs(next.tasks, task.id, task.project);
+        if (current?.automatic?.policy === task.automatic.policy) Object.assign(current.automatic, { stage: 'blocked',
+          detail: 'L’issue a été modifiée ou ne remplit plus les conditions de prise en charge : la PR n’a pas été ouverte.' });
+      });
+    }
+    if (pullUrl) {
+      const detail = pullOutcome?.error ? 'Revue non publiée sur la PR : ' + pullOutcome.error
+        : polishing ? 'Le tech lead a validé la PR avec des suggestions. Le développeur les traite avant ta revue.'
+        : status === 'ready' ? 'Le tech lead a validé la PR : elle est prête pour ta revue.'
+        : correcting ? 'Le tech lead demande des corrections sur la PR. Le développeur les prépare.'
+        : 'Le tech lead demande encore des corrections après ' + rounds + ' passage(s) : la PR attend ton intervention.';
+      commit(next => {
+        const current = belongs(next.tasks, task.id, task.project);
+        if (current?.automatic?.policy !== task.automatic.policy) return;
+        Object.assign(current.automatic, { stage: correcting ? 'started' : 'draft', detail });
+        if (!correcting && !task.confidential) addJournal(next, project.id, { kind: 'review', agent: reviewer.id, repo: patches[0].id, attention: true,
+          path: 'mission/' + project.id + '/' + task.id, title: (status === 'ready' ? 'PR prête pour ta revue · ' : 'PR en attente de ton intervention · ') + task.title,
+          links: [pullUrl] });
+      });
+    }
+    commit(next => {
+      if (!task.confidential) addJournal(next, project.id, { kind: 'mission', agent: developer.id, title: '« ' + task.title + ' » ' +
+        (status === 'ready' ? 'prête à valider' : retryTests ? 'en attente des tests' : 'renvoyée en correction') +
+        (previousApproval ? '' : ' (' + developer.name + ' → ' + reviewer.name + ')'), detail: plan.summary.slice(0, 400), repo: repos.length === 1 ? repos[0].id : undefined,
+        attention: status === 'ready' && !task.automatic, path: 'mission/' + project.id + '/' + task.id });
+      const source = { origin: task.title, repo: repos.length === 1 ? repos[0].id : undefined, files: patches.flatMap(patch => patch.files || []), missions: [task.id] };
+      // Lessons already recorded are not added twice.
+      if (!task.confidential && (!checkpoint || resumeReview || restored)) addLessons(next, project.id, plan.lessons, { ...source, agent: developer.id });
+      if (!task.confidential && !previousApproval) addLessons(next, project.id, result.lessons, { ...source, agent: reviewer.id });
+    });
+    const goal = getState().runs.find(item => item.id === task.objectiveId)?.objective;
+    if (status === 'ready' && goal?.mode === 'draft' && !currentTask().comparison) {
+      const current = getState().tasks.find(item => item.id === task.id);
+      try {
+        if (patches.some(patch => patch.files.some(modifiesCI))) throw new Error('Valide manuellement la modification de la CI.');
+        await sendTask(project, current, { approved: 'on', revision: current.candidate, text: plan.summary + '\n\n' + result.comment });
+      } catch (error) {
+        taskUpdate(task.id, { error: error.message });
+      }
+    }
+    if (correcting) {
+      const current = getState().tasks.find(item => item.id === task.id);
+      startTask(project, {}, { ...current, autoFixUsed: true, fixRounds: rounds + 1, suggestionsRound: current.suggestionsRound || polishing });
     }
   }
 
@@ -434,10 +505,15 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
     if (publication?.early) {
       if (publication.sha !== patch.sha) {
         await updatePullBranch(patch, publication.branch, publication.sha, mayWrite);
-        taskUpdate(taskId, { publication: { ...publication, sha: patch.sha } });
-        // The developer answers the review in the PR conversation, with what changed and what was set aside.
+        taskUpdate(taskId, { publication: { ...publication, sha: patch.sha, answering: patch.sha } });
+      }
+      // The developer answers the review in the PR conversation, with what changed and what was set aside.
+      // The marker keeps a resumed mission from posting the answer twice.
+      if (publication.sha !== patch.sha || publication.answering === patch.sha) {
         await commentOnPull(publication.links[patch.id], '**Réponse du développeur · ' + patch.sha.slice(0, 7) + '**\n\n' + summary,
           '<!-- local-ai-team-answer:' + taskId + ':' + patch.sha + ' -->').catch(() => {});
+        const { answering, ...answered } = getState().tasks.find(item => item.id === taskId).publication;
+        taskUpdate(taskId, { publication: answered });
       }
       return { url: publication.links[patch.id] };
     }
@@ -616,7 +692,7 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
     }
     commit(next => {
       const current = belongs(next.tasks, task.id, task.project);
-      Object.assign(current, { status: 'queued', resumeReview: true, tests, retryTests: false, retryDevelopment: false, review: null, error: null, waiting: null,
+      Object.assign(current, { status: 'queued', step: null, resumeFrom: null, pendingReview: null, resumeReview: true, tests, retryTests: false, retryDevelopment: false, review: null, error: null, waiting: null,
         manualPull: true, suggestionsRound: false, reviewRequests: (current.reviewRequests || 0) + 1, order: nextQueueOrder(next),
         interventions: (current.interventions || 0) + 1, events: [...(current.events || []), { label: 'Revue redemandée', date: now() }] });
       if (current.automatic) Object.assign(current.automatic, { stage: 'started', detail: 'Revue du tech lead redemandée.' });
@@ -657,7 +733,8 @@ export function comparisonResults(task, state) {
       developerModel: variant.developerModelUsed, reviewerModel: variant.reviewerModelUsed,
       status: variant.status, publication: variant.publication?.state, selected: variant.publication?.state === 'done', verdict: variant.review?.verdict,
       tests: (variant.tests || []).map(({ state, infrastructure }) => ({ state, infrastructure })), diff,
-      calls: (state.usage || []).filter(entry => entry.project === variant.project && entry.mission === variant.id).length,
+      calls: (state.usage || []).filter(entry => entry.project === variant.project && entry.mission === variant.id)
+        .reduce((total, entry) => total + (entry.calls ?? 1), 0),
       durationMs: duration(variant.events, variant.status) };
   });
 }

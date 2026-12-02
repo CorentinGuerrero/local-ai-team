@@ -1,4 +1,6 @@
-import { engineStatus, quotaBlock, usageSummary, withUsage } from './usage.mjs';
+import { dailyBlock, engineStatus, quotaBlock, usageSummary, withUsage } from './usage.mjs';
+import { produce } from './draft.mjs';
+import { splitHistory } from './history.mjs';
 import { projectsActions } from './routes/projects.mjs';
 import { agentsActions } from './routes/agents.mjs';
 import { analysesActions } from './routes/analyses.mjs';
@@ -53,16 +55,19 @@ function announceChange() {
   }, 150);
   changeTimer.unref?.();
 }
-function save(next) {
-  store.save(next);
+// The state is immutable between commits: an update copies only what it changes, and only that is
+// serialized. Never modify an object returned by getState() outside commit().
+function commit(update) {
+  const updated = produce(state, next => {
+    update(next);
+    compactHistory(next);
+  });
+  const { state: next, archive } = splitHistory(updated);
+  const kept = new Set((next.projects || []).map(project => project.id));
+  const removed = (state.projects || []).map(project => project.id).filter(id => !kept.has(id));
+  store.save(next, { immutable: true, archive: { ...archive, removed } });
   state = next;
   announceChange();
-}
-function commit(update) {
-  const next = structuredClone(state);
-  update(next);
-  compactHistory(next);
-  save(next);
 }
 // Keep interactive history bounded. Published missions retain their summaries and recent output.
 const keptRuns = 200;
@@ -116,8 +121,11 @@ function initialize() {
     for (const task of next.tasks) {
       if (task.status === 'canceled' && task.comparison) delete task.comparison.seed;
       if (['building', 'testing', 'reviewing'].includes(task.status)) {
-        // An objective, or a mission whose PR is already open, resumes after a restart; others fail.
-        const resumes = task.objectiveId || (task.publication?.early && !isMerged(task));
+        // A mission resumes from its recorded step. Without one (older database), only an objective or
+        // a mission whose PR is open resumes; a mission whose PR is merged never does.
+        const merged = task.publication?.early && isMerged(task);
+        const resumes = !merged && (task.step || task.objectiveId || task.publication?.early);
+        if (resumes && task.step) task.resumeFrom = task.step;
         task.status = resumes ? 'queued' : 'failed';
         task.error = resumes ? null : 'Mission interrompue par l’arrêt du service.';
         if (resumes && task.automatic) task.automatic.detail = 'Mission reprise après le redémarrage du service.';
@@ -141,6 +149,8 @@ function initialize() {
       if (proposal.issue?.state === 'sending') proposal.issue.state = 'failed';
       for (const draft of proposal.issueDrafts || []) if (draft.state === 'sending') draft.state = 'failed';
     }
+    // No call survives a restart, so past ones can be aggregated.
+    for (const entry of next.usage || []) if (entry.pending) entry.pending = false;
     for (const project of next.projects) proposeRecurringLessons(next, project.id, now());
   });
   // Only directories created before this start can be orphans; newer ones belong to running missions.
@@ -199,6 +209,8 @@ function drainQueue() {
     if (job.run && job.item.scheduleId && !job.item.manualScheduleRun && !job.item.waiting && !belongs(state.schedules, job.item.scheduleId, job.item.project)?.active) continue;
     // An engine at its subscription quota keeps its jobs queued; tick() retries after the reset.
     if (job.ids.some(id => quotaBlock(state, belongs(state.agents, id, job.item.project)?.cli))) continue;
+    // A project at its daily limit waits for the next day, or for a higher limit.
+    if (job.item.waiting?.daily && dailyBlock(state, job.item.project)) continue;
     const available = job.ids.every(id => !blocked.has(id));
     for (const id of job.ids) blocked.add(id);
     if (!available) continue;
@@ -282,7 +294,7 @@ const staticFiles = {
 const port = Number(process.env.PORT || 4317);
 const getState = () => state;
 const notify = createNotifier({ baseUrl: 'http://127.0.0.1:' + port });
-const { projectNotes, memoryContext, mergeTrace, addJournal, addLessons, journalEntry, reviewLessons } = createProjectMemory({ notify, getState, commit, belongs, memory, now, localStamp, memoryPath, journalPath });
+const { projectNotes, memoryContext, mergeTrace, addJournal, addLessons, journalEntry, reviewLessons } = createProjectMemory({ notify, getState, commit, belongs, memory, now, localStamp, memoryPath, journalPath, searchArchive: store.searchArchive });
 const { startTask, compareTask, executeTask, sendTask, prepareGithubCorrection, addressReview, requestReview } = createMissions({
   getState, commit, belongs, now, clean, required, modelName, scopedRepos, activeTask, issueVersion, nextQueueOrder, drainQueue,
   taskUpdate, memoryContext, mergeTrace, addJournal, addLessons, journalEntry, releaseRevisions, missionDir, revisionsDir, intakeDir, testDir,
@@ -294,14 +306,15 @@ const { automationPolls, automationAllowed, configureAutomation, pollAutomation 
   async runCorrection(task, repo, access, feedback, claim) {
     const agents = [task.developer, task.reviewer];
     if (agents.some(id => reservations.has(id) || quotaBlock(state, belongs(state.agents, id, task.project)?.cli))) return;
+    if (agents.some(id => belongs(state.agents, id, task.project)?.cli !== 'ollama') && dailyBlock(state, task.project)) return;
     for (const agent of agents) reservations.add(agent);
     try {
       claim();
       return await keepAwake(() => withUsage({ getState, commit, project: task.project, id: task.id, now },
         () => prepareGithubCorrection(task, repo, access, feedback)));
     } catch (error) {
-      if (!error.quota) throw error;
-      // A quota pause must not consume the single correction attempt.
+      if (!error.quota && !error.daily) throw error;
+      // A quota pause or the daily limit must not consume the single correction attempt.
       commit(next => {
         const current = belongs(next.tasks, task.id, task.project);
         delete current.githubRepair;
@@ -359,8 +372,9 @@ const server = createServer(async (req, res) => {
       const metrics = Object.fromEntries(state.projects.map(({ id }) => [id, deliveryMetrics(state.tasks.filter(task => task.project === id))]));
       const journal = state.projects.flatMap(({ id }) => state.journal.filter(entry => entry.project === id).slice(0, 60));
       const { usage = [], ...snapshot } = state;
-      const projects = state.projects.map(project => ({ ...project, engineStatus: engineStatus(state, project.id), modelUsage: usageSummary(
-        usage.filter(entry => entry.project === project.id), state.tasks.filter(task => task.project === project.id)) }));
+      const calls = [...store.usageHistory(), ...usage];
+      const projects = state.projects.map(project => ({ ...project, engineStatus: engineStatus({ ...state, usage: calls }, project.id), modelUsage: usageSummary(
+        calls.filter(entry => entry.project === project.id), state.tasks.filter(task => task.project === project.id)) }));
       return reply(200, { ...snapshot, projects, inbox, journal, tasks: state.tasks.map(taskSummary), metrics,
         lessonOutcomes: Object.fromEntries(lessonOutcomes(state.tasks)), lessonDuplicates: lessonDuplicates(state.lessons),
         codexModels: models, onboardingVersion: 1 });
@@ -368,7 +382,7 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && endpoint === '/api/task') {
       const params = new URL(req.url, 'http://localhost').searchParams;
       const task = belongs(state.tasks, params.get('id'), params.get('project'));
-      return task ? reply(200, { ...task, canCompare: canCompareTask(task), comparisonResults: comparisonResults(task, state) })
+      return task ? reply(200, { ...task, canCompare: canCompareTask(task), comparisonResults: comparisonResults(task, { ...state, usage: [...store.usageHistory(), ...(state.usage || [])] }) })
         : reply(404, { error: 'Mission introuvable.' });
     }
     if (req.method === 'GET' && endpoint === '/api/memory') {

@@ -10,19 +10,34 @@ export function withUsage(context, action) {
   return scope.run(context, action);
 }
 
+// The project's own daily share is reached: its work waits for the next local day. This is not a
+// provider quota, so the error carries no `quota` field and never pauses an engine.
+export class DailyLimitError extends Error {
+  constructor(calls, clock = new Date()) {
+    const detail = 'Part du quota réservée à ce projet atteinte pour aujourd’hui (' + calls + ' appels). Les missions reprendront demain.';
+    super(detail);
+    const until = new Date(clock.getFullYear(), clock.getMonth(), clock.getDate() + 1).toISOString();
+    this.daily = { daily: true, until, detail };
+  }
+}
+
+// Whether the project has used its daily calls. Ollama calls consume no subscription quota.
+export function dailyBlock(state, projectId, clock = Date.now()) {
+  const dailyCalls = state.projects.find(item => item.id === projectId)?.budget?.dailyCalls;
+  if (!dailyCalls) return false;
+  const today = localDay(clock);
+  return (state.usage || []).filter(entry => entry.project === projectId && entry.engine !== 'ollama' && localDay(entry.date) === today).length >= dailyCalls;
+}
+
 export function startUsage(agent, prompt) {
   const context = scope.getStore();
   if (!context) return () => {};
   const { getState, commit, project, id, now } = context;
   const blocked = quotaBlock(getState(), agent.cli);
   if (blocked) throw new QuotaError(agent.cli, blocked.detail, blocked.until);
-  const current = getState().projects.find(item => item.id === project);
-  const entries = (getState().usage || []).filter(entry => entry.project === project);
-  const today = day();
   // The only limit reserves part of the shared subscription quota for other uses of the CLIs.
-  const { dailyCalls } = current?.budget || {};
-  if (dailyCalls && agent.cli !== 'ollama' && entries.filter(entry => entry.engine !== 'ollama' && localDay(entry.date) === today).length >= dailyCalls) {
-    throw new Error('Part du quota réservée à ce projet atteinte pour aujourd’hui (' + dailyCalls + ' appels). Les missions reprendront demain.');
+  if (agent.cli !== 'ollama' && dailyBlock(getState(), project)) {
+    throw new DailyLimitError(getState().projects.find(item => item.id === project).budget.dailyCalls);
   }
   const input = Math.ceil(Buffer.byteLength(prompt) / 4);
   // The cost Claude Code reports is kept for information only: with a subscription it is the API
@@ -54,7 +69,8 @@ export function usageSummary(entries, tasks) {
   for (const entry of entries) {
     const key = JSON.stringify([entry.agent, entry.engine, entry.model]);
     const group = groups.get(key) || { agent: entry.agent, engine: entry.engine, model: entry.model, calls: 0, missions: new Set() };
-    group.calls++;
+    // A daily aggregate stands for several calls.
+    group.calls += entry.calls ?? 1;
     group.missions.add(entry.mission);
     groups.set(key, group);
   }
@@ -167,7 +183,9 @@ export function engineStatus(state, projectId, clock = Date.now()) {
     const calls = (state.usage || []).filter(entry => entry.engine === engine && localDay(entry.date) === today);
     const limits = (state.quotaHistory || []).filter(item => item.engine === engine && Date.parse(item.date) >= week);
     const paused = quotaBlock(state, engine, clock);
-    return { engine, today: calls.length, projectToday: calls.filter(entry => entry.project === projectId).length,
+    // A daily aggregate stands for several calls.
+    const total = entries => entries.reduce((sum, entry) => sum + (entry.calls ?? 1), 0);
+    return { engine, today: total(calls), projectToday: total(calls.filter(entry => entry.project === projectId)),
       paused: paused ? { until: paused.until, detail: paused.detail } : null, limitsThisWeek: limits.length, lastLimit: limits[0]?.date || null };
   });
 }
