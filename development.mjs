@@ -1,4 +1,6 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { promisify } from 'node:util';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,6 +9,8 @@ import { quotaFailure, startUsage } from './usage.mjs';
 import { command } from './process.mjs';
 import { localGit, maxFileBytes, maxFiles, prepareRevision, repoBase, validPath } from './git.mjs';
 import { verifyPatch } from './containers.mjs';
+
+const execFileAsync = promisify(execFile);
 import { reviewContext } from './review-context.mjs';
 import { discussionFiles, modelJson } from './evidence.mjs';
 
@@ -228,6 +232,16 @@ async function developWithTools(task, repos, developer, previousReview, memoryFo
   }
 }
 
+async function validUtf8(path, hash) {
+  const { stdout } = await execFileAsync('git', ['-C', path, 'cat-file', 'blob', hash], { encoding: 'buffer', maxBuffer: 64_000_000 });
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(stdout);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // Changes an agent left in its Git copy, checked like any proposal.
 async function workspaceChanges(path, base) {
   // Left by Apple's command line tools when the agent points TMPDIR at the sources. Never a source of the project.
@@ -243,7 +257,10 @@ async function workspaceChanges(path, base) {
     const entry = /^(100644|100755) ([a-f0-9]+) 0\t/.exec(index);
     if (index && !entry) throw new Error('Le changement contient un type de fichier non pris en charge.');
     const content = entry ? await localGit(path, ['cat-file', 'blob', entry[2]]) : null;
-    if (content?.includes('\0') || content?.includes('\uFFFD')) throw new Error('Le changement contient un fichier non textuel.');
+    // Decoded text shows invalid UTF-8 as U+FFFD, a character a valid text file may also contain.
+    if (content?.includes('\0') || (content?.includes('\uFFFD') && !await validUtf8(path, entry[2]))) {
+      throw new Error('Le changement contient un fichier non textuel : ' + file.slice(0, 200) + '. Seuls les fichiers texte en UTF-8 sont acceptés.');
+    }
     changes.push({ repo: base.id, path: file, content, mode: entry?.[1] });
   }
   return changes;
