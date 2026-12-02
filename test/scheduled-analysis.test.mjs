@@ -23,6 +23,10 @@ test('scheduled PM caps the backlog, uses the previous commit and keeps security
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (_, options) => {
     const { prompt, format } = JSON.parse(options.body);
+    if (prompt.startsWith('Sélectionne les fichiers')) {
+      const [listing] = JSON.parse(prompt.split('\n\n').at(-1)).repositories;
+      return Response.json({ response: JSON.stringify({ files: [{ repo: listing.repo, path: 'service.js' }] }) });
+    }
     calls.push(JSON.parse(prompt.split('\n\n').at(-1)));
     // Analyses ask Ollama for the structured shape; the security audit stays in Markdown.
     if (!format) return Response.json({ response: '## Constats\nAucune alerte confirmée.' });
@@ -75,6 +79,8 @@ test('scheduled PM caps the backlog, uses the previous commit and keeps security
   assert.equal(calls[1].repositories[0].previous, base);
   assert.deepEqual(calls[1].repositories[0].changed, ['service.js']);
   assert.match(calls[1].repositories[0].commits, /Mise à jour du service/);
+  // A delta pass can still read the files the agent asks for.
+  assert.deepEqual(calls[1].repositories[0].selectedFiles, [{ path: 'service.js', content: 'export const revision = 2;\n' }]);
   assert.equal(calls[1].previousDecisions[0].reason, 'Doublon avec le chantier existant');
 
   await act({ action: 'agent', name: 'Audit', role: 'Sécurité', cli: 'ollama', model: 'fixture', createIssues: 'on' });

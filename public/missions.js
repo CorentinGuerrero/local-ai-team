@@ -70,6 +70,7 @@ function objectivePage(run) {
         esc(goal.criterion) + '</p>' : '')) +
     (run.memoryUsed ? memoryPanel(run.memoryUsed, 'Mémoire transmise au responsable') : goal.lessons?.length ? '<details class="panel applied-memory"><summary>Mémoire transmise au responsable</summary><ul>' +
       goal.lessons.map(text => '<li>' + esc(text) + '</li>').join('') + '</ul></details>' : '') +
+    filesPanel(run.files) +
     (goal.plan ? section('Plan du responsable', goal.mode === 'draft' ? 'Livraison autorisée en PR brouillon' : 'Publication manuelle',
       '<div class="result">' + esc(goal.plan) + '</div>' +
       (goal.question ? '<p class="note">' + esc(goal.question) + '</p>' : '') + (goal.answer ? '<p>Décision · ' + esc(goal.answer) + '</p>' : '') +
