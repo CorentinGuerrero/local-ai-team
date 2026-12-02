@@ -113,25 +113,59 @@ equipe.example.com {
 
 Les sessions durent sept jours et prennent fin au redémarrage du service. Après cinq échecs en quinze minutes depuis une même adresse, les tentatives reçoivent `429`. La sélection de dossier macOS est désactivée : saisis les chemins tels qu’ils existent sur le serveur.
 
-### Déployer avec Coolify
+### Déployer avec Docker (Coolify ou autre)
 
-Le `Dockerfile` installe Node 22, Git, GitHub CLI, Claude Code et Codex, et démarre en mode serveur sur `0.0.0.0:4317` sous l’utilisateur `node`. Pour n’installer que certaines CLI, change l’argument de build `AGENT_CLIS`, par exemple `@anthropic-ai/claude-code`.
+Le `Dockerfile` installe Node 22, Git, GitHub CLI, Claude Code et Codex. Le conteneur démarre en mode serveur sur `0.0.0.0:4317`, sous l’utilisateur `node`, et refuse de démarrer sans mot de passe. Pour n’installer que certaines CLI, change l’argument de build `AGENT_CLIS`, par exemple `--build-arg AGENT_CLIS=@anthropic-ai/claude-code`. Les étapes sont les mêmes sur Coolify, Dokploy, CapRover ou un simple hôte Docker : seuls les noms des écrans changent.
 
-1. Crée une application depuis ce dépôt avec le build pack **Dockerfile**, le port `4317` et ton domaine en `https://`. Le proxy de Coolify fournit HTTPS.
-2. Ajoute les volumes persistants : `/data` (base, mémoire, copies Git), `/repos` (tes dépôts de travail) et `/home/node` (connexions des CLI). Sans eux, tout est perdu au redéploiement. Avec un montage de dossier de l’hôte plutôt qu’un volume, donne-le à l’UID 1000.
-3. Définis les variables, en secret pour les valeurs sensibles :
+**1. Préparer les jetons.** Les CLI ne peuvent pas ouvrir de navigateur dans un conteneur : elles s’authentifient par jeton.
 
-| Variable | Valeur |
+| Variable | Où l’obtenir |
 | --- | --- |
 | `LOCAL_AI_TEAM_PASSWORD` | Mot de passe de l’interface, 12 caractères au moins. |
-| `LOCAL_AI_TEAM_PUBLIC_URL` | L’adresse du domaine, pour les liens des notifications. |
-| `GH_TOKEN` | Fine-grained token GitHub limité à tes dépôts, avec les droits Contents, Pull requests et Issues en écriture. `gh` et Git l’utilisent sans connexion interactive, y compris pour cloner un dépôt privé. |
-| `CLAUDE_CODE_OAUTH_TOKEN` | Jeton d’un an créé sur ton poste avec `claude setup-token` (abonnement Pro, Max ou supérieur). Une `ANTHROPIC_API_KEY` fonctionne aussi, facturée à l’usage. |
-| `OPENAI_API_KEY` | Uniquement pour Codex avec une clé API. Avec un abonnement ChatGPT, connecte-toi une fois depuis le terminal Coolify avec `codex login --device-auth` : la connexion reste dans le volume `/home/node`. |
+| `LOCAL_AI_TEAM_PUBLIC_URL` | L’adresse publique, par exemple `https://equipe.example.com`, pour les liens des notifications. |
+| `GH_TOKEN` | GitHub → Settings → Developer settings → Fine-grained tokens. Limite-le à tes dépôts, avec Contents, Pull requests et Issues en lecture et écriture. `gh` et Git l’utilisent sans connexion interactive, y compris pour cloner un dépôt privé. |
+| `CLAUDE_CODE_OAUTH_TOKEN` | `claude setup-token` sur ton poste : jeton d’un an lié à ton abonnement Pro, Max ou supérieur. À défaut, `ANTHROPIC_API_KEY`, facturée à l’usage. |
+| `OPENAI_API_KEY` | Seulement pour Codex avec une clé API. Avec un abonnement ChatGPT, voir l’étape 4. |
 
-4. Déploie, puis lance `npm run doctor` dans le terminal du conteneur. Clone tes dépôts dans `/repos`, depuis le terminal ou avec **Créer un projet → Cloner une URL GitHub** et le dossier `/repos`.
+Déclare ces valeurs comme secrets de l’hébergeur, disponibles à l’exécution seulement et pas au build. Inutile de définir `LOCAL_AI_TEAM_MODE` ou `LOCAL_AI_TEAM_HOST` : l’image les fixe déjà.
 
-L’image ne contient ni Docker ni Podman : choisis **Sur cette machine** dans **Dépôts → Tests et CI**. Les commandes de test s’exécutent alors dans le conteneur, qui doit contenir les outils de tes projets (Node y est déjà). Monter le socket Docker de l’hôte donnerait au service, et donc aux agents, un accès root à tout le serveur Coolify. Les agents voient les variables du conteneur, `GH_TOKEN` compris : limite ses droits au strict nécessaire.
+**2. Créer les volumes persistants.** Un redéploiement remplace le conteneur : tout ce qui n’est pas dans un volume est perdu.
+
+| Chemin | Contenu |
+| --- | --- |
+| `/data` | Base SQLite, mémoire, missions et copies Git. |
+| `/repos` | Tes dépôts de travail. |
+| `/home/node` | Connexions des CLI, par exemple `~/.codex`. |
+
+Utilise des volumes nommés : Docker leur donne les droits de l’utilisateur `node`. Pour un dossier de l’hôte, donne-le à l’UID 1000. Un volume survit aux redéploiements, pas à la perte du serveur : sauvegarde `/data` régulièrement.
+
+**3. Déployer derrière HTTPS.** Expose le port `4317` derrière le proxy HTTPS de l’hébergeur. Sur Coolify, crée une application depuis ce dépôt avec le build pack **Dockerfile**, le port `4317` et ton domaine en `https://`, puis ajoute les volumes dans **Persistent Storage** (type Volume Mount, sans chemin source). Sur un hôte Docker :
+
+```sh
+docker build -t local-ai-team .
+docker run -d --name local-ai-team --restart unless-stopped --env-file local-ai-team.env \
+  -p 127.0.0.1:4317:4317 -v lat-data:/data -v lat-repos:/repos -v lat-home:/home/node local-ai-team
+```
+
+`local-ai-team.env` contient les variables de l’étape 1 (`chmod 600`). Place ensuite un reverse proxy HTTPS devant `127.0.0.1:4317`, comme dans l’exemple Caddy ci-dessus.
+
+**4. Vérifier dans le conteneur.** Ouvre un terminal dans le conteneur (onglet **Terminal** sur Coolify, `docker exec -it local-ai-team bash` ailleurs) :
+
+```sh
+npm run doctor                 # Git, GitHub et les CLI doivent être « disponible »
+codex login --device-auth      # Codex avec un abonnement ChatGPT : ouvre le lien affiché sur ton poste
+printenv OPENAI_API_KEY | codex login --with-api-key   # ou Codex avec une clé API
+```
+
+La connexion Codex reste dans le volume `/home/node`.
+
+**5. Créer les projets dans `/repos`.** Dans **Créer un projet**, choisis **Cloner une URL GitHub** avec le dossier `/repos` : le dépôt arrive dans `/repos/<nom>`. Tu peux aussi cloner depuis le terminal (`cd /repos && git clone …`) puis choisir **Dossier Git existant** avec `/repos/<nom>`. Évite tout autre dossier, effacé au redéploiement, et `/data`, réservé au service.
+
+**Tests.** L’image ne contient ni Docker ni Podman : dans **Dépôts → Tests et CI**, choisis **Sur cette machine**. Les tests s’exécutent alors dans le conteneur, qui doit contenir les outils de tes projets. Node y est déjà ; pour un autre langage, étends l’image. Monter le socket Docker de l’hôte donnerait au service, et donc aux agents, un accès root à tout le serveur.
+
+**Mettre à jour.** Redéploie depuis la nouvelle version du dépôt : les volumes conservent les données. Les sessions de connexion sont en mémoire, il faut retaper le mot de passe après chaque redémarrage.
+
+Les agents voient les variables du conteneur, `GH_TOKEN` compris : limite ses droits au strict nécessaire. Voir aussi le [modèle de menace](SECURITY.md#mode-serveur).
 
 ## Ton premier objectif
 
