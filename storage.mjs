@@ -140,7 +140,7 @@ export function openStateStore(directory) {
   let cached = null;
   // With `immutable`, the caller never modifies a saved object in place: an entity or value that is
   // the same object as last time is unchanged and is not serialized again.
-  function save(state, { migrate = false, immutable = false, archive = {} } = {}) {
+  function save(state, { migrate = false, immutable = false, archive = /** @type {{ usage?: any[], journal?: any[], removed?: any[] }} */ ({}) } = {}) {
     const written = transaction(() => {
       const metadata = cached ? new Map(cached.metadata) : new Map(readMetadata.all().map(({ key, value }) => [key, value]));
       const previous = cached ? new Map(cached.rows) : new Map(readEntities.all().map(row => [JSON.stringify([row.collection, row.id]), row]));
