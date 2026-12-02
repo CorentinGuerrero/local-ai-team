@@ -315,10 +315,10 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
         const pullUrl = opened?.url || null;
         // Without a passing local test, the configured GitHub checks of the pushed commit stand in for them,
         // and the tech lead reviews with their result.
-        const required = repos.find(repo => repo.id === patches[0]?.id)?.test?.checks || [];
-        if (pullUrl && required.length && !tests.some(test => test.sha === patches[0].sha && test.state === 'passed')) {
+        const requiredChecks = repos.find(repo => repo.id === patches[0]?.id)?.test?.checks || [];
+        if (pullUrl && requiredChecks.length && !tests.some(test => test.sha === patches[0].sha && test.state === 'passed')) {
           taskUpdate(task.id, { status: 'testing' });
-          tests.push({ repo: patches[0].name, sha: patches[0].sha, source: 'github', ...await pullChecks(patches[0], required, canceled) });
+          tests.push({ repo: patches[0].name, sha: patches[0].sha, source: 'github', ...await pullChecks(patches[0], requiredChecks, canceled) });
           if (canceled()) return;
           taskUpdate(task.id, { tests: [...tests] });
         }
