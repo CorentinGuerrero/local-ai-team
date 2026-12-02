@@ -1,0 +1,16 @@
+.git
+.github
+.data
+node_modules
+test
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.env
+.env.*
+*.zip
+.DS_Store
+Local-AI-Team-apercu.html
+rapport-etonnement.docx
+Dockerfile
+.dockerignore
