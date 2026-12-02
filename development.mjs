@@ -170,7 +170,7 @@ async function developWithTools(task, repos, developer, previousReview, memoryFo
     try {
       return await call();
     } catch (error) {
-      if (error.quota) error.progress = progress(turn);
+      if (error.quota || error.daily) error.progress = progress(turn);
       throw error;
     }
   };

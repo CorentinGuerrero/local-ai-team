@@ -52,7 +52,7 @@ const testScripts = {
 const modes = { manual: 'Manuel', draft: 'PR en brouillon', merge: 'Jusqu’au merge' };
 const days = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
 const dateLabel = date => new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Paris' }).format(new Date(date));
-const quotaNote = item => item?.waiting ? 'Quota ' + (engines[item.waiting.engine] || item.waiting.engine) + ' atteint. Reprise automatique vers ' + dateLabel(item.waiting.until) + '.' : '';
+const quotaNote = item => item?.waiting?.daily ? 'Plafond quotidien du projet atteint. Reprise automatique le ' + dateLabel(item.waiting.until) + '.' : item?.waiting ?'Quota ' + (engines[item.waiting.engine] || item.waiting.engine) + ' atteint. Reprise automatique vers ' + dateLabel(item.waiting.until) + '.' : '';
 const byId = id => document.getElementById(id);
 const view = { state: null, project: null, page: 'overview', filter: 'pending', menuOpen: false, activeForm: null };
 let timer;

@@ -168,8 +168,9 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
         dispatchObjective(project, getState().runs.find(item => item.id === id));
       }
     } catch (error) {
-      commit(next => Object.assign(next.runs.find(item => item.id === id), error.quota ?
-        { status: 'queued', error: null, waiting: error.quota } : { status: 'failed', error: error.message }));
+      const waiting = error.quota || error.daily;
+      commit(next => Object.assign(next.runs.find(item => item.id === id), waiting ?
+        { status: 'queued', error: null, waiting } : { status: 'failed', error: error.message }));
     } finally {
       await Promise.all(temporaryBases.map(path => rm(path, { recursive: true, force: true }).catch(() => {})));
     }

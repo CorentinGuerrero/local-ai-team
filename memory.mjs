@@ -29,6 +29,13 @@ function noteChunks(notes) {
 const terms = text => String(text ?? '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || [];
 const stopWords = new Set('avec dans pour cette comme selon entre ces des les une par sur qui ses son leurs notre votre aux the and for from with that this est plus sont faire'.split(' '));
 
+// Full-text query of a mission: the words of its brief, files and repositories.
+export function searchQuery(brief, repos = [], files = []) {
+  const paths = files.map(file => posix.normalize(typeof file === 'string' ? file : file.path));
+  const keywords = [...new Set(terms([...paths, ...repos.map(repo => repo.name), brief].join(' ')).filter(term => !stopWords.has(term)))].slice(0, 48);
+  return { keywords, query: keywords.map(term => '"' + term + '"').join(' OR ') };
+}
+
 function unitVector(vector) {
   if (!Array.isArray(vector) || !vector.every(Number.isFinite)) return null;
   const norm = Math.hypot(...vector);
@@ -129,8 +136,7 @@ export function createMemory(store, { embedModel = process.env.LOCAL_AI_TEAM_EMB
       const { path, repo } = typeof file === 'string' ? { path: file, repo: undefined } : file;
       return { path: posix.normalize(path), repo };
     });
-    const keywords = [...new Set(terms([...targets.map(file => file.path), ...repos.map(repo => repo.name), brief].join(' ')).filter(term => !stopWords.has(term)))].slice(0, 48);
-    const query = keywords.map(term => '"' + term + '"').join(' OR ');
+    const { keywords, query } = searchQuery(brief, repos, files);
     const keywordsSet = new Set(keywords);
     const fallback = documents.filter(item => !item.repo || repoIds.includes(item.repo));
     const picks = { notes: [], leçons: [], journal: [] };
