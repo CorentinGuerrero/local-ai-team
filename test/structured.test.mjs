@@ -3,7 +3,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
-import { analysisLessons, analysisProposals, cliEnvelope, runPrompt, structuredAnalysis } from '../runner.mjs';
+import { analysisLessons, analysisProposals, claudeConversation, cliEnvelope, runPrompt, structuredAnalysis } from '../runner.mjs';
 import { startUsage, withUsage } from '../usage.mjs';
 
 test('the Claude envelope gives the structured answer, every input token and the reported cost', () => {
@@ -62,6 +62,19 @@ echo '{"type":"result","is_error":false,"result":"","structured_output":{"ok":tr
     assert.deepEqual(JSON.parse(args[args.indexOf('--json-schema') + 1]), schema);
     assert.deepEqual(state.usage.map(({ estimated, input, output, usd, reportedCost }) => ({ estimated, input, output, usd, reportedCost })),
       [{ estimated: false, input: 10, output: 4, usd: 0.5, reportedCost: true }]);
+    // A continued conversation reports the session's total cost: each call records only its own share.
+    await writeFile(join(dir, 'claude'), `#!/bin/sh
+cat > /dev/null
+case " $* " in *" --resume "*) cost=0.7 ;; *) cost=0.5 ;; esac
+echo '{"type":"result","is_error":false,"result":"","structured_output":{"ok":true},"total_cost_usd":'$cost',"usage":{"input_tokens":10,"output_tokens":4}}'
+`);
+    const conversation = await claudeConversation();
+    await withUsage(context, async () => {
+      await runPrompt(agent, 'Réponds.', { schema, conversation });
+      await runPrompt(agent, 'Encore.', { schema, conversation });
+    });
+    await conversation.close();
+    assert.deepEqual(state.usage.slice(1).map(entry => Math.round(entry.usd * 100) / 100), [0.5, 0.2]);
   } finally {
     process.env.PATH = originalPath;
     await rm(dir, { recursive: true, force: true });

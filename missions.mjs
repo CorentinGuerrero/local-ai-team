@@ -7,10 +7,12 @@ import { verifyPatch } from './containers.mjs';
 import { develop, review, usesNativeDevelopment } from './development.mjs';
 import { checkoutPull } from './review-context.mjs';
 import { checkoutBranch, diffBytes, maxDiffBytes, prepareRevision, repoBase, revisionPattern } from './git.mjs';
-import { checkoutIssue, commentOnPull, fetchPullRequest, markPullReady, matchesWorkflowIssue, postPullReview, publishDraft, pullHeadAfter, publishReview, pullBranch, requirePrivateGithubRepo, readIssue, updatePullBranch } from './github.mjs';
+import { checkoutIssue, commentOnPull, commitChecks, fetchPullRequest, markPullReady, matchesWorkflowIssue, postPullReview, publishDraft, pullHeadAfter, publishReview, pullBranch, requirePrivateGithubRepo, readIssue, updatePullBranch } from './github.mjs';
 
 // Correction passes the developer may make on a pull request opened first, before a person steps in.
 const maxPullRounds = 2;
+
+const maxCheckWait = 20 * 60_000;
 
 export function createMissions(/** @type {import('./types.mjs').ServiceContext} */ { getState, commit, belongs, now, clean, required, modelName, scopedRepos, activeTask,
   issueVersion, nextQueueOrder, drainQueue, taskUpdate, memoryContext, mergeTrace, addJournal, addLessons, journalEntry, releaseRevisions,
@@ -398,12 +400,21 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
   }
 
   async function reviewStep(run) {
-    const { task, project, brief, lead, plan, patches, tests, checkpoint, resumeReview, relatedMemory, canceled } = run;
+    const { task, project, brief, lead, plan, patches, tests, checkpoint, resumeReview, relatedMemory, canceled, repos } = run;
     // In the draft workflow the developer opens the pull request as soon as the tests pass, and the
     // tech lead reviews it there, like in a team. CI changes still go through manual validation.
     const pullFirst = !task.comparison && (task.automatic?.mode === 'draft' || task.publication?.early) && task.kind === 'code' && patches.length === 1 && !task.confidential &&
       !patches[0].files.some(modifiesCI) && !tests.some(test => test.state === 'failed');
     const opened = pullFirst ? await openPullFirst(project, task.id, patches[0], plan.summary, tests) : null;
+    // Without a passing local test, the configured GitHub checks of the pushed commit stand in for them,
+    // and the tech lead reviews with their result.
+    const requiredChecks = repos.find(repo => repo.id === patches[0]?.id)?.test?.checks || [];
+    if (opened?.url && requiredChecks.length && !tests.some(test => test.sha === patches[0].sha && test.state === 'passed')) {
+      taskUpdate(task.id, { status: 'testing' });
+      tests.push({ repo: patches[0].name, sha: patches[0].sha, source: 'github', ...await pullChecks(patches[0], requiredChecks, canceled) });
+      if (canceled()) return false;
+      taskUpdate(task.id, { tests: [...tests] });
+    }
     const previousApproval = checkpoint && task.retryTests && task.review?.verdict === 'ready' ? task.review : null;
     // A review received before a restart is published without asking the tech lead again.
     const saved = run.from === 'publish' && resumeReview ? task.pendingReview : null;
@@ -422,6 +433,8 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
     saveHandoff(task, plan.summary, result);
     const failedTests = tests.filter(test => test.state === 'failed');
     const status = failedTests.length ? 'changes' : result.verdict;
+    // An approval that no passing test backs, local or on GitHub, is not presented as ready to merge.
+    const unverified = status === 'ready' && patches.some(patch => !tests.some(test => test.sha === patch.sha && test.state === 'passed'));
     const retryTests = result.verdict === 'ready' && failedTests.length > 0 && failedTests.every(test => test.infrastructure);
     const rounds = task.fixRounds || 0;
     // On a PR opened first, an approval that still carries suggestions or line remarks gets one
@@ -431,8 +444,8 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
     // A correction whose tests fail is not pushed, but it still belongs to the PR and its budget of passes.
     const onPull = pullFirst || Boolean(task.publication?.early);
     const correcting = polishing || (status === 'changes' && !retryTests && task.autoFix && (onPull ? rounds < maxPullRounds : !task.autoFixUsed));
-    const pullOutcome = pullUrl ? await reviewOnPull(task, pullUrl, patches[0], result, status === 'ready' && !polishing, reviewer) : null;
-    taskUpdate(task.id, { review: result, status, retryTests, candidate: randomUUID(), step: null, pendingReview: null,
+    const pullOutcome = pullUrl ? await reviewOnPull(task, pullUrl, patches[0], result, status === 'ready' && !polishing, reviewer, unverified) : null;
+    taskUpdate(task.id, { review: result, status, retryTests, unverified, candidate: randomUUID(), step: null, pendingReview: null,
       ...(previousApproval ? {} : { reviewed: patches.map(({ id, sha, base }) => ({ id, sha, base })) }) });
     if (opened?.blocked) {
       commit(next => {
@@ -444,6 +457,7 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
     if (pullUrl) {
       const detail = pullOutcome?.error ? 'Revue non publiée sur la PR : ' + pullOutcome.error
         : polishing ? 'Le tech lead a validé la PR avec des suggestions. Le développeur les traite avant ta revue.'
+        : status === 'ready' && unverified ? 'Le tech lead a validé la PR, mais aucun test ne l’a vérifiée : elle reste en brouillon. Vérifie-la avant de fusionner.'
         : status === 'ready' ? 'Le tech lead a validé la PR : elle est prête pour ta revue.'
         : correcting ? 'Le tech lead demande des corrections sur la PR. Le développeur les prépare.'
         : 'Le tech lead demande encore des corrections après ' + rounds + ' passage(s) : la PR attend ton intervention.';
@@ -452,13 +466,13 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
         if (current?.automatic?.policy !== task.automatic.policy) return;
         Object.assign(current.automatic, { stage: correcting ? 'started' : 'draft', detail });
         if (!correcting && !task.confidential) addJournal(next, project.id, { kind: 'review', agent: reviewer.id, repo: patches[0].id, attention: true,
-          path: 'mission/' + project.id + '/' + task.id, title: (status === 'ready' ? 'PR prête pour ta revue · ' : 'PR en attente de ton intervention · ') + task.title,
+          path: 'mission/' + project.id + '/' + task.id, title: (status === 'ready' ? (unverified ? 'PR validée sans test · ' : 'PR prête pour ta revue · ') : 'PR en attente de ton intervention · ') + task.title,
           links: [pullUrl] });
       });
     }
     commit(next => {
       if (!task.confidential) addJournal(next, project.id, { kind: 'mission', agent: developer.id, title: '« ' + task.title + ' » ' +
-        (status === 'ready' ? 'prête à valider' : retryTests ? 'en attente des tests' : 'renvoyée en correction') +
+        (status === 'ready' ? (unverified ? 'validée sans test' : 'prête à valider') : retryTests ? 'en attente des tests' : 'renvoyée en correction') +
         (previousApproval ? '' : ' (' + developer.name + ' → ' + reviewer.name + ')'), detail: plan.summary.slice(0, 400), repo: repos.length === 1 ? repos[0].id : undefined,
         attention: status === 'ready' && !task.automatic, path: 'mission/' + project.id + '/' + task.id });
       const source = { origin: task.title, repo: repos.length === 1 ? repos[0].id : undefined, files: patches.flatMap(patch => patch.files || []), missions: [task.id] };
@@ -471,6 +485,7 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
       const current = getState().tasks.find(item => item.id === task.id);
       try {
         if (patches.some(patch => patch.files.some(modifiesCI))) throw new Error('Valide manuellement la modification de la CI.');
+        if (unverified) throw new Error('Aucun test n’a vérifié cette proposition : valide-la manuellement.');
         await sendTask(project, current, { approved: 'on', revision: current.candidate, text: plan.summary + '\n\n' + result.comment });
       } catch (error) {
         taskUpdate(task.id, { error: error.message });
@@ -531,15 +546,33 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
     return { url };
   }
 
+  // Polls the configured checks of the pushed commit. Sleep does not count: the delay runs between polls.
+  async function pullChecks(patch, names, canceled) {
+    const poll = Number(process.env.LOCAL_AI_TEAM_CHECK_POLL_MS) || 20_000;
+    for (let waited = 0; ; waited += poll) {
+      let checks;
+      try {
+        checks = await commitChecks(patch.origin, patch.sha, names);
+      } catch (error) {
+        return { state: 'skipped', note: 'Contrôles GitHub illisibles : ' + String(error.message).slice(0, 200) };
+      }
+      if (checks.state === 'passed') return { state: 'passed', note: 'Contrôles GitHub réussis : ' + names.join(', ') + '.' };
+      if (checks.state === 'failed') return { state: 'failed', note: 'Contrôle GitHub en échec : ' + checks.names.join(', ') + '.', output: checks.output };
+      if (waited >= maxCheckWait || canceled()) return { state: 'skipped', note: 'Contrôles GitHub non terminés après ' + maxCheckWait / 60_000 + ' min.' };
+      await new Promise(done => setTimeout(done, poll));
+    }
+  }
+
   // Posts the tech lead's review on the pull request and takes it out of draft when approved.
-  async function reviewOnPull(task, url, patch, result, approved, reviewer) {
+  async function reviewOnPull(task, url, patch, result, approved, reviewer, unverified = false) {
     try {
-      const verdict = approved ? 'Validée, prête pour ta revue' : result.verdict === 'ready' ? 'Validée avec suggestions, le développeur les traite' : 'Corrections demandées';
+      const verdict = approved && unverified ? 'Validée sans test, à vérifier avant de fusionner'
+        : approved ? 'Validée, prête pour ta revue' : result.verdict === 'ready' ? 'Validée avec suggestions, le développeur les traite' : 'Corrections demandées';
       const suggestions = result.suggestions?.length ? '\n\n**Suggestions**\n\n' + result.suggestions.map(item => '- ' + item).join('\n') : '';
       await postPullReview(url, patch.sha, '**Revue du tech lead · ' + (reviewer.name || 'Tech lead') + ' · ' + verdict + '**\n\n' + result.comment + suggestions +
         (result.consulted?.length ? '\n\n<details><summary>Fichiers transmis au tech lead (' + result.consulted.length + ')</summary>\n\n' + result.consulted.map(item => '- `' + item + '`').join('\n') + '\n\n</details>' : ''),
         '<!-- local-ai-team-review:' + task.id + ':' + patch.sha + ':' + (task.reviewRequests || 0) + ' -->', result.comments || [], patch.diff);
-      if (approved) {
+      if (approved && !unverified) {
         await markPullReady(url);
         const current = getState().tasks.find(item => item.id === task.id);
         taskUpdate(task.id, { publication: { ...current.publication, draft: false } });

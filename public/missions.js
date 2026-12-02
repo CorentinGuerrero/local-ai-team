@@ -8,7 +8,7 @@ function taskRows(list, decisions = false) {
       ['blocked', 'error'].includes(task.automatic?.stage) ? ['À examiner', 'peach'] :
       task.automatic?.stage === 'waiting' ? ['CI et règles GitHub', 'lilac'] : task.publication?.state === 'done' ? ['Publié', 'green'] :
       task.publication?.state === 'sending' ? ['Publication', 'lilac'] :
-      task.status === 'changes' && task.retryTests ? ['Tests bloqués', 'peach'] : taskLabels[task.status];
+      task.status === 'changes' && task.retryTests ? ['Tests bloqués', 'peach'] : task.status === 'ready' && task.unverified ? ['Validée sans test', 'peach'] : taskLabels[task.status];
     const row = '<button class="data-row interactive" data-action="task-detail" data-id="' + esc(task.id) + '"><span class="tile lilac">' +
       icon(task.kind === 'pull' ? 'branch' : 'changes') + '</span><span class="row-text"><strong>' + esc(task.title) +
       '</strong><small>' + esc([task.automatic ? 'Autonome' : task.issue ? 'Issue GitHub' : task.kind === 'pull' ? 'Revue GitHub' : 'Développement',
@@ -29,6 +29,7 @@ function taskState(task) {
   if (task.publication?.state === 'done') return ['delivered', task.automatic?.stage === 'merged' ? 'Fusionné' : 'Publié'];
   if (task.publication?.state === 'sending') return ['active', 'Publication'];
   if (task.status === 'changes' && task.retryTests) return ['decision', 'Tests bloqués'];
+  if (task.status === 'ready' && task.unverified) return ['decision', 'Validée sans test'];
   return [['ready','failed','changes'].includes(task.status) ? 'decision' : 'active', taskLabels[task.status][0]];
 }
 function goalState(run) {

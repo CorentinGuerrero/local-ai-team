@@ -28,7 +28,7 @@ test('in the draft workflow the developer opens the PR and the tech lead reviews
   git('remote', 'add', 'origin', 'https://github.com/acme/web.git');
   await writeFile(github, JSON.stringify({ pulls: [], reviews: [], reads: {}, graphql: 0 }));
   Object.assign(process.env, { LOCAL_AI_TEAM_DATA_DIR: join(tmp, 'data'), LOCAL_AI_TEAM_REAL_GIT: realGit, LOCAL_AI_TEAM_LOCAL_WEB: web,
-    LOCAL_AI_TEAM_GITHUB: github, LOCAL_AI_TEAM_PUSH_LOG: join(tmp, 'push.log'), LOCAL_AI_TEAM_BASE: git('rev-parse', 'HEAD'),
+    LOCAL_AI_TEAM_GITHUB: github, LOCAL_AI_TEAM_CHECK_POLL_MS: '20', LOCAL_AI_TEAM_PUSH_LOG: join(tmp, 'push.log'), LOCAL_AI_TEAM_BASE: git('rev-parse', 'HEAD'),
     LOCAL_AI_TEAM_VERDICTS: join(tmp, 'verdicts'), LOCAL_AI_TEAM_PROMPTS: join(tmp, 'prompts.jsonl'), LOCAL_AI_TEAM_BREAK: join(tmp, 'break'), PATH: bin + delimiter + process.env.PATH });
   await writeFile(join(bin, 'package.json'), '{"type":"module"}\n');
   // Developer and reviewer: the first review asks for changes, the following ones approve.
@@ -60,6 +60,11 @@ else if (['big', 'reduce'].includes(step) && prompt.startsWith('Propose')) {
     : extra.slice(1).map(item => ({ ...item, content: null })) }));
 }
 else if (prompt.startsWith('Identifie')) console.log(JSON.stringify({ files: file }));
+// Passes checked by GitHub only: one that its checks reject, its repair, then one that nothing checks.
+else if (['ci', 'ci-repair', 'unchecked'].includes(step) && prompt.startsWith('Propose')) {
+  await fs.writeFile(process.env.LOCAL_AI_TEAM_BREAK, step === 'ci' ? 'ci-repair' : 'done');
+  console.log(JSON.stringify({ summary: 'Vérifié par la CI', changes: [{ ...file[0], content: '# Updated\\n' + step + '\\n' }] }));
+}
 else if (prompt.startsWith('Propose')) console.log(JSON.stringify({ summary: 'Mise à jour du README',
   changes: [{ ...file[0], content: await broken() ? '# Broken\\n' : await repaired() ? '# Updated\\nRéparé.\\n' : prompt.includes('suggestions non bloquantes') ? '# Updated\\nCorrigé.\\nSuggestion appliquée.\\n'
     : prompt.includes('Corrige la proposition existante') ? '# Updated\\nCorrigé.\\n' : '# Updated\\n' }] }));
@@ -109,6 +114,10 @@ for await (const chunk of process.stdin) input += chunk;
 const fs = await import('node:fs/promises');
 const args = process.argv.slice(2);
 const endpoint = args.at(-1);
+if (args[0] === 'run') {
+  console.log('npm run typecheck\\nerror TS2339: Property usage does not exist.');
+  process.exit(0);
+}
 const state = JSON.parse(await fs.readFile(process.env.LOCAL_AI_TEAM_GITHUB, 'utf8'));
 const save = () => fs.writeFile(process.env.LOCAL_AI_TEAM_GITHUB, JSON.stringify(state));
 const pushes = (await fs.readFile(process.env.LOCAL_AI_TEAM_PUSH_LOG, 'utf8').catch(() => '')).trim().split('\\n').filter(Boolean);
@@ -127,6 +136,14 @@ else if (/issues\\/\\d+$/.test(endpoint)) {
   console.log(JSON.stringify(issue(number)));
 } else if (endpoint.endsWith('/branches/main')) console.log(JSON.stringify({ commit: { sha: process.env.LOCAL_AI_TEAM_BASE } }));
 else if (endpoint.includes('/pulls?')) console.log('[]');
+else if (endpoint.includes('/check-runs?')) {
+  // The checks of a pushed commit: still running, then failed, then passed for the next commit.
+  state.checkCalls = (state.checkCalls || 0) + 1;
+  await save();
+  const run = state.checkCalls === 1 ? { status: 'in_progress', conclusion: null } : state.checkCalls === 2 ? { status: 'completed', conclusion: 'failure' }
+    : { status: 'completed', conclusion: 'success' };
+  console.log(JSON.stringify([{ check_runs: [{ name: 'tests', ...run, details_url: 'https://github.com/acme/web/actions/runs/7/job/8' }, { name: 'autre', status: 'queued' }] }]));
+}
 else if (endpoint.endsWith('/pulls') && input) {
   state.pulls.push(JSON.parse(input));
   await save();
@@ -322,6 +339,33 @@ else if (endpoint.endsWith('/pulls') && input) {
   const suggested = task(19)(await state());
   assert.equal(await proposed(), proposedBefore, 'le développeur n’est pas relancé');
   assert.deepEqual([suggested.status, suggested.review.suggestions.length, suggested.publication.sha], ['ready', 1, resumed.publication.sha]);
+
+  // Without tests of its own, a pass waits for the configured GitHub checks of its commit: their failure goes
+  // back to the developer, and the tech lead reviews the repair with their success.
+  await act({ action: 'repoTest', id: repo, mode: 'container', image: '', command: '', checks: 'tests' });
+  await writeFile(process.env.LOCAL_AI_TEAM_BREAK, 'ci');
+  await act({ action: 'taskAddressReview', id: mission.id });
+  await until(async current => settled(current) && (await remoteState()).checkCalls === 3, 'CI réparée');
+  const checked = task(19)(await state());
+  assert.deepEqual(checked.tests.map(test => [test.source, test.state, test.note]), [[undefined, 'skipped', 'Aucune commande de test configurée.'],
+    ['github', 'passed', 'Contrôles GitHub réussis : tests.']]);
+  assert.equal(checked.unverified, false);
+  const sent = (await readFile(process.env.LOCAL_AI_TEAM_PROMPTS, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  assert.match(sent.findLast(prompt => prompt.startsWith('Propose')), /Contrôle GitHub en échec : tests\.[^]*error TS2339/, 'le développeur reçoit le journal de la CI');
+  assert.match(sent.findLast(prompt => prompt.startsWith('Tu relis')), /Contrôles GitHub réussis/, 'le tech lead relit avec le résultat de la CI');
+
+  // Approved without any test, local or on GitHub, the PR is not presented as ready: put back in draft, it stays there.
+  await act({ action: 'repoTest', id: repo, mode: 'container', image: '', command: '', checks: '' });
+  await writeFile(github, JSON.stringify({ ...await remoteState(), graphql: 0 }));
+  await writeFile(process.env.LOCAL_AI_TEAM_BREAK, 'unchecked');
+  await act({ action: 'taskAddressReview', id: mission.id });
+  await until(current => settled(current) && task(19)(current).summary === 'Vérifié par la CI' && task(19)(current).unverified, 'validée sans test');
+  const unchecked = task(19)(await state());
+  assert.match(unchecked.automatic.detail, /aucun test ne l’a vérifiée : elle reste en brouillon/);
+  const uncheckedReview = (await remoteState()).reviews.at(-1);
+  assert.match(uncheckedReview.body, /^\*\*Revue du tech lead · Lead · Validée sans test, à vérifier avant de fusionner\*\*/);
+  assert.equal((await remoteState()).graphql, 0, 'la PR n’est pas sortie du brouillon');
+  assert.ok((await state()).journal.some(entry => entry.title === 'PR validée sans test · ' + unchecked.title));
 
   // An issue whose label is removed during development is not published.
   await act({ action: 'autonomyNow' });
