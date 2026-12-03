@@ -1,5 +1,5 @@
 import { detailRoute, discussionTurns } from './missions.js';
-import { api, button, byId, chip, dateLabel, memoryPanel, quotaNote, days, dialog, engines, esc, icon, isPreview, items, jobAgent, modelSuggestions, modes, removeButton, roleScripts, route, view } from './ui.js';
+import { api, button, byId, chip, dateLabel, filesPanel, memoryPanel, quotaNote, days, dialog, engines, esc, icon, isPreview, items, jobAgent, modelSuggestions, modes, removeButton, roleScripts, route, view } from './ui.js';
 
 const field = (name, label, value = '', { placeholder = '', required = true, type = 'text' } = {}) =>
   '<label>' + label + '<input name="' + name + '" type="' + type + '" value="' + esc(value) + '" placeholder="' + esc(placeholder) + '"' + (required ? ' required' : '') + '></label>';

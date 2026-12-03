@@ -1,4 +1,4 @@
-import { button, chip, dateLabel, quotaNote, empty, esc, heading, icon, isPreview, items, jobAgent, memoryPanel, route, runLabels, section, taskLabels, view } from './ui.js';
+import { button, chip, dateLabel, quotaNote, empty, esc, heading, icon, isPreview, items, jobAgent, filesPanel, memoryPanel, route, runLabels, section, taskLabels, view } from './ui.js';
 
 function taskRows(list, decisions = false) {
   if (!list.length) return empty('changes', 'Aucune mission de code', 'Confie une évolution à deux agents ou ouvre une revue sur une PR existante.');
