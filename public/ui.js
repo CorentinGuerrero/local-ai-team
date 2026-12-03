@@ -140,4 +140,4 @@ function toast(message, error = false) {
   timer = setTimeout(() => { box.hidden = true; }, 4500);
 }
 
-export { api, avatar, button, byId, chip, memoryPanel, paint, dateLabel, quotaNote, days, dialog, empty, engines, esc, heading, icon, isPreview, items, jobAgent, modelSuggestions, modes, pages, removeButton, responseBody, roleScripts, route, runLabels, section, taskLabels, testScripts, toast, view };
+export { api, avatar, button, byId, chip, filesPanel, memoryPanel, paint, dateLabel, quotaNote, days, dialog, empty, engines, esc, heading, icon, isPreview, items, jobAgent, modelSuggestions, modes, pages, removeButton, responseBody, roleScripts, route, runLabels, section, taskLabels, testScripts, toast, view };
