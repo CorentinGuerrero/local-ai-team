@@ -1,6 +1,8 @@
 import { createCapabilities } from './capabilities/index.mjs';
 import { createAssistant } from './assistant.mjs';
 import { assistantActions } from './routes/assistant.mjs';
+import { createCommunication } from './communication.mjs';
+import { communicationActions } from './routes/communication.mjs';
 import { assistantId, hasDev, isAssistant, moduleEnabled } from './project-modules.mjs';
 import { dailyBlock, dailyCallLimit, engineStatus, quotaBlock, usageSummary, withUsage } from './usage.mjs';
 import { produce } from './draft.mjs';
@@ -145,6 +147,7 @@ function initialize() {
     next.tasks ||= [];
     next.journal ||= [];
     next.lessons ||= [];
+    next.posts ||= [];
     for (const run of next.runs.filter(run => run.status === 'running')) {
       run.status = run.objective || run.discussion ? 'queued' : 'failed';
       run.error = 'Exécution interrompue par l’arrêt du service.';
@@ -297,6 +300,7 @@ const activeTask = task => ['queued', 'building', 'testing', 'reviewing'].includ
 const issueVersion = issue => createHash('sha256').update(JSON.stringify([issue.title, issue.body])).digest('hex');
 
 function tick(clock) {
+  for (const project of state.projects) if (moduleEnabled(project, 'communication')) communication.announce(project.id);
   for (const schedule of state.schedules.filter(item => item.active)) {
     const slot = schedule.day === 'available' ? 'available' : scheduleSlot(schedule, clock);
     if (schedule.lastSlot === slot || (slot !== 'available' && slot <= localStamp(schedule.changed))) continue;
@@ -368,10 +372,17 @@ const { automationPolls, automationAllowed, configureAutomation, pollAutomation 
 const assistant = createAssistant({ directory: data, getState, now,
   redirectUri: (auth.serverMode ? auth.publicUrl : 'http://127.0.0.1:' + port) + '/oauth/google/callback',
   journal: entry => commit(next => addJournal(next, assistantId, { kind: 'assistant', ...entry })) });
-const capabilitiesFor = createCapabilities({ getState, commit, now, required, scopedRepos, projectNotes, notify, assistant });
+const capabilitiesFor = createCapabilities({ getState, commit, now, required, scopedRepos, projectNotes, notify, assistant,
+  communication: () => ({ create: communication.create, voiceExamples: communication.voiceExamples }) });
+const communication = createCommunication({ getState, commit, now, notify, addJournal, capabilitiesFor });
+// Decisions taken in the inbox on proposals that have their own effect: graph links, post drafts.
+function onDecision(item, status, next) {
+  if (item.kind === 'graph.link' && status === 'accepted') assistant.applyProposal(item);
+  if (item.kind === 'post.draft') communication.decide(next, item, status);
+}
 const { repo, repoRemove, repoTest, ...projects } = projectsActions({ serverMode: auth.serverMode, clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory: memory.clear, automationPolls, activeTask, tick });
 const { prepareTeam, ...agents } = agentsActions({ clean, required, commit, belongs, getState, drainQueue, now, activeTask, agentModels, modelName, tick, launch });
-const { retryAnalysis, decision, discussionSend, ...devAnalyses } = analysesActions({ clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, scopedRepos, launch, discussionTurns, discussionBusy, addJournal, sendIssue, recoverableProposals, issueDraft, launchingDrafts, launchDraft, applyProposal: item => assistant.applyProposal(item) });
+const { retryAnalysis, decision, discussionSend, ...devAnalyses } = analysesActions({ clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, scopedRepos, launch, discussionTurns, discussionBusy, addJournal, sendIssue, recoverableProposals, issueDraft, launchingDrafts, launchDraft, onDecision });
 const { memoryImport, lessonReview, ...memoryRoutes } = memoryActions({ clean, required, commit, belongs, getState, now, memoryPath, projectNotes, addJournal, reviewLessons });
 const devActions = {
   repo, repoRemove, repoTest, prepareTeam, memoryImport, lessonReview, ...devAnalyses,
@@ -381,6 +392,7 @@ const devActions = {
 const actions = {
   ...projects, ...agents, ...memoryRoutes, retryAnalysis, decision, discussionSend,
   ...assistantActions({ assistant, commit, getState, now, tick }),
+  ...communicationActions({ communication, commit, belongs, getState, clean, required }),
   projectBudget({ input, projectId, project }) {
     const dailyCalls = dailyCallLimit(input.dailyCalls, project.budget?.dailyCalls);
     commit(next => { next.projects.find(item => item.id === projectId).budget = { dailyCalls }; });

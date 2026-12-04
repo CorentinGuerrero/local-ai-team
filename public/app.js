@@ -148,6 +148,25 @@ document.addEventListener('click', async event => {
         target.disabled = false;
       }
     }
+    else if (action === 'post-copy') {
+      const post = items('posts').find(item => item.id === id);
+      await navigator.clipboard.writeText(post.final ?? ((post.hooks?.length ? post.hooks[post.hook ?? 0] + '\n\n' : '') + post.text));
+      toast('Texte copié.');
+    }
+    else if (['post-keep', 'post-dismiss', 'post-retry', 'post-hook'].includes(action)) {
+      target.disabled = true;
+      const operation = { 'post-keep': 'postKeep', 'post-dismiss': 'postDismiss', 'post-retry': 'postRetry', 'post-hook': 'postEdit' }[action];
+      await api({ action: operation, project: view.project.id, id, ...(action === 'post-hook' ? { hook: target.dataset.hook } : {}) });
+      await refresh();
+      if (action !== 'post-hook') toast({ postKeep: 'Brouillon gardé : il rejoint les exemples de voix.', postDismiss: 'Brouillon écarté.', postRetry: 'Rédaction relancée.' }[operation]);
+    }
+    else if (action === 'task-announce') {
+      target.disabled = true;
+      const result = await api({ action: 'taskAnnounce', project: view.project.id, id, announce: target.dataset.announce });
+      await refresh();
+      if (dialog.open) location.hash = detailRoute('mission', id);
+      toast(target.dataset.announce === 'off' ? 'Mission retirée des annonces.' : result.drafts ? 'PR fusionnée : un post et une note de version sont en rédaction.' : 'Mission à annoncer : les brouillons seront préparés quand sa PR sera fusionnée.');
+    }
     else if (action === 'google-connect') {
       target.disabled = true;
       const { url } = await api({ action: 'googleConnect', project: view.project.id });
@@ -466,6 +485,8 @@ document.addEventListener('submit', async event => {
     else if (config.action === 'draftDecision') detail('proposal', config.id);
     else if (config.action === 'taskCompare') toast(missionToast(result.id, 'tasks'));
     else if (config.action === 'objectiveApprove') location.hash = detailRoute('mission', result.id);
+    else if (config.action === 'postIdea') { location.hash = 'communication'; toast('Idée notée : le brouillon est en rédaction.'); }
+    else if (config.action === 'postRelease') toast('Release publiée sur GitHub.');
     else if (config.action === 'prepareAssistant') { location.hash = workspaceRoute('schedules'); toast('Assistant préparé.'); }
     else if (config.action === 'prepareTeam') { location.hash = 'agents'; toast(result.added ? 'Équipe préparée.' : 'Les deux rôles sont déjà configurés.'); }
     else if (config.action === 'memoryImport') toast(result.message);

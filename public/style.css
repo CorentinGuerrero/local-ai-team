@@ -395,3 +395,9 @@ a.data-row { color: inherit; text-decoration: none; }
 .mail-row .page-actions { flex-wrap: wrap; justify-content: flex-end; }
 .mail-project { max-width: 170px; }
 .standalone > p, .standalone > ol { padding: 0 18px; }
+.section-title { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 24px 0 10px; }
+.post-card .prose, .post-card > p, .post-card .post-hooks, .post-card .form-actions { padding: 0 18px; }
+.post-card .form-actions { padding-bottom: 16px; }
+.post-hooks { display: grid; gap: 6px; margin-bottom: 12px; }
+.post-hook { text-align: left; border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; background: transparent; font: inherit; font-size: 13px; cursor: pointer; }
+.post-hook[aria-pressed="true"] { border-color: #8c7ad6; background: #f3effd; font-weight: 600; }

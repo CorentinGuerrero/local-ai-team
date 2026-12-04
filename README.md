@@ -15,7 +15,7 @@ Chaque projet peut activer **Dev**, **Communication**, ou les deux dans ses rég
 | Contexte | Usage |
 | --- | --- |
 | Dev | Dépôts, missions de code, objectifs, workflow GitHub, et discussions avec le contexte d’un dépôt |
-| Communication | Préparation de contenus à partir de l’activité de tous les dépôts du projet. Les brouillons de posts et notes de version auront leur propre page. |
+| Communication | Brouillons de posts LinkedIn, notes de version et billets, à partir des livraisons du projet et de tes idées, dans ta voix. |
 | Mon assistant | Espace personnel unique, accessible au-dessus des projets : tri des mails, brouillons de réponse, résumé du jour et relances, à partir de ton compte Google. |
 
 Les discussions avec un agent sont disponibles partout. Hors Dev, elles s’appuient sur la mémoire et ne proposent pas de PR. Dev et Communication partagent les agents et la mémoire du projet. Les projets et l’assistant utilisent les mêmes mécanismes de planification, de quotas, de notification et de validation. La boîte de réception peut afficher le contexte actif, les propositions Dev, Communication ou Assistant, ou l’ensemble.
@@ -32,6 +32,7 @@ Le service prépare une API interne par projet ou assistant et par agent via `ca
 | `github` | Dev | `readIssue(repoId, number)` lit une issue. `proposeIssue({ repoId, title, text })` prépare un brouillon dans la boîte de réception. |
 | `mail` | Assistant, compte connecté | `search`, `read`, `thread`, `label` (étiquette locale), `draft` et `draftReply` (brouillons Gmail), `followUps()`. Aucune fonction d’envoi. |
 | `calendar` | Assistant, compte connecté | `events`, `availability`. `proposeEvent` dépose un lien de création à valider. |
+| `posts` | Communication | `list`, `examples` (textes validés), `check` (tics d’écriture), `formats`. `proposeDraft({ format, idea })` lance un brouillon à relire. Aucune fonction de publication. |
 | `graph` | Assistant, compte connecté | `contact(email)`, `neighbors(entité, { limit, since })`. `proposeLink` dépose un lien à valider. |
 
 Les lectures de GitHub respectent les restrictions de dépôts de l’agent. Toute demande d’écriture externe transmise à cette API crée une proposition. La validation humaine se fait dans la boîte de réception et déclenche la publication du brouillon GitHub.
@@ -54,6 +55,18 @@ Les autorisations demandées sont `gmail.readonly`, `gmail.compose` (brouillons)
 **Graphe des contacts.** L’assistant tient un graphe léger dans `assistant.sqlite` : personnes, organisations (domaine des adresses professionnelles), conversations, événements et projets. Il est rempli à partir des seules données structurées : en-têtes des mails, participants de l’agenda et tes marquages. Aucun LLM n’en extrait d’entités. Avant de répondre, un script peut appeler `graph.contact(expéditeur)` pour joindre les derniers échanges et le projet lié, sans charger toute la boîte. Un lien proposé par un agent n’existe qu’après validation.
 
 **Confidentialité.** Le contenu des mails n’est jamais stocké par Local AI Team : il est lu chez Google quand un agent en a besoin. Il part ensuite vers le moteur de l’agent : Claude, Codex ou Copilot l’envoient à leur fournisseur, alors qu’un agent Ollama garde tout sur ta machine. Les adresses et domaines déclarés dans **Comptes › Confidentialité**, et les conversations marquées confidentielles, sont exclus du traitement.
+
+### Communication : posts et notes de version
+
+Le module Communication prépare des brouillons. **Il ne publie rien sur LinkedIn** : tu relis, tu ajustes, tu copies et tu publies toi-même.
+
+- **Livraisons.** Dans un projet qui a Dev et Communication, ouvre une mission de code et clique sur **À annoncer**. Une fois sa PR fusionnée, un post et une note de version sont rédigés et déposés dans la boîte de réception.
+- **Idées.** **Noter une idée** dans la page Communication produit un brouillon : post LinkedIn avec trois accroches, newsletter ou billet, ou note de version.
+- **Voix.** Un brouillon gardé, corrigé ou non, rejoint les exemples de voix du projet. Les quatre derniers servent aux brouillons suivants, les textes corrigés en priorité. Les consignes de l’agent rédacteur (rôle « Rédactrice », « Communication »…, sinon le premier agent du projet) complètent le ton.
+- **Tics d’écriture.** Chaque brouillon est vérifié : tirets cadratins et formules creuses (« dans un monde où », « game changer »…) sont signalés avant la relecture.
+- **Publication.** La page Communication classe les brouillons par statut (à relire, gardés, publiés), avec **Copier** et un lien vers LinkedIn. Une note de version gardée peut devenir une **release GitHub**, créée seulement après validation.
+
+Avec le code mode, l’agent rassemble d’abord la matière utile (journal, mémoire, exemples) par un script, puis rédige à partir de ce résumé.
 
 ### Code mode
 

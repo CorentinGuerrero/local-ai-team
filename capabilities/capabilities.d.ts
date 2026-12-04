@@ -10,7 +10,7 @@ export interface InboxItem extends ProposalInput {
   project: string;
   date?: string;
   module: WorkContext;
-  kind: 'analysis' | 'proposal' | 'github.issue' | 'graph.link' | 'calendar.event';
+  kind: 'analysis' | 'proposal' | 'github.issue' | 'graph.link' | 'calendar.event' | 'post.draft';
   status: 'pending' | 'accepted' | 'dismissed';
 }
 
@@ -119,6 +119,19 @@ export interface GraphCapability {
   proposeLink(input: { source: string; relation: 'project' | 'colleague' | 'alias'; target: string; reason?: string }): { id: string | null; existing?: boolean };
 }
 
+export type PostFormat = 'post' | 'release' | 'long';
+/** Drafts of the Communication module. There is no publish function. */
+export interface PostsCapability {
+  formats(): Record<PostFormat, string>;
+  list(input?: { status?: 'drafting' | 'review' | 'kept' | 'published' | 'dismissed' | 'failed' }): { id: string; format: PostFormat; status: string; title: string; date: string; text: string }[];
+  /** Validated texts, same format first: the voice to imitate. */
+  examples(format?: PostFormat): { format: PostFormat; text: string; corrected: boolean }[];
+  /** Writing tics: em dashes and phrases to avoid. */
+  check(text: string): { tic: string; count: number }[];
+  /** Asks for a new draft, which goes to review in the inbox. */
+  proposeDraft(input: { format: PostFormat; idea: string }): { id: string };
+}
+
 export interface AssistantCapabilities {
   mail: MailCapability;
   calendar: CalendarCapability;
@@ -127,4 +140,5 @@ export interface AssistantCapabilities {
 
 export type Capabilities<S extends WorkContext = WorkContext> = SharedCapabilities &
   (S extends 'dev' ? { github: GitHubCapability } : { github?: never }) &
-  (S extends 'assistant' ? Partial<AssistantCapabilities> : {});
+  (S extends 'assistant' ? Partial<AssistantCapabilities> : {}) &
+  (S extends 'communication' ? { posts?: PostsCapability } : {});

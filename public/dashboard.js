@@ -85,8 +85,8 @@ function studioCover(title, description, action) {
     '<div class="studio-art" aria-hidden="true"><div class="studio-orbit"></div><div class="crew">' +
     faceStyles.map(style => '<span class="pod">' + robot(style) + '</span>').join('') + '</div></div></section>';
 }
-const assistantIntro = 'Prépare tes mails et tes relances avec tes agents. La connexion à la messagerie et à l’agenda arrive ensuite.';
-const communicationIntro = 'Les brouillons de posts et notes de version préparés à partir de l’activité du projet apparaîtront ici.';
+const assistantIntro = 'Trie tes mails, prépare tes réponses et tes relances avec tes agents. Tu relis et tu envoies depuis ta messagerie.';
+const communicationIntro = 'Brouillons de posts, notes de version et billets, écrits à partir de l’activité du projet et de tes idées. Tu relis, tu ajustes, tu publies.';
 
 function firstVisit() {
   return studioCover('Monte ton équipe IA.', 'Crée un projet, associe ton dépôt et confie une première mission à tes agents.',
@@ -122,7 +122,7 @@ function teamDeck() {
 }
 
 function overview() {
-  if (view.project.type === 'assistant') return studioCover('Mon assistant', assistantIntro, route('agents', 'Voir mes agents'));
+  if (view.project.type === 'assistant') return studioCover('Mon assistant', assistantIntro, view.project.accounts?.length ? route('mails', 'Voir mes mails') : route('accounts', 'Connecter ma messagerie'));
   if (!hasDev()) return studioCover(view.project.name, view.project.description, route('communication', 'Ouvrir Communication'));
   const goals = items('runs').filter(run => run.objective);
   const grouped = { decision: [], active: [], delivered: [] };
@@ -214,6 +214,45 @@ function deliveryMetrics() {
       '</span><strong>' + esc(value) + '</strong></div>').join('') + '</div>',
     button('Actualiser les fusions', 'refresh-deliveries', '', 'secondary'));
 }
+const postFormats = { post: 'Post LinkedIn', release: 'Note de version', long: 'Newsletter ou billet' };
+const postText = post => post.final ?? ((post.hooks?.length ? post.hooks[post.hook ?? 0] + '\n\n' : '') + (post.text || ''));
+function postCard(post) {
+  const review = post.status === 'review';
+  const kept = post.status === 'kept';
+  const hooks = review && post.hooks?.length && !post.edited ? '<div class="post-hooks" role="group" aria-label="Accroches">' + post.hooks.map((hook, index) =>
+    '<button type="button" class="post-hook" data-action="post-hook" data-id="' + esc(post.id) + '" data-hook="' + index + '" aria-pressed="' + ((post.hook ?? 0) === index) + '">' +
+    esc(hook) + '</button>').join('') + '</div>' : '';
+  const body = hooks ? post.text : postText(post);
+  return '<article class="panel standalone post-card"><div class="panel-heading"><div><h2>' + esc(post.title) + '</h2><p>' + esc(postFormats[post.format]) +
+    (post.source?.kind === 'delivery' ? ' · livraison « ' + esc(post.source.title) + ' »' : post.idea ? ' · idée : ' + esc(post.idea.slice(0, 80)) : '') +
+    (post.edited ? ' · corrigé' : '') + '</p></div>' + (post.status === 'published' ? chip('Publié', 'green') : kept ? chip('Gardé', 'mint') : chip('À relire', 'neutral')) + '</div>' +
+    hooks + prose(body) +
+    (post.warnings?.length ? '<p class="form-error">Tics d’écriture à revoir : ' + esc(post.warnings.map(({ tic, count }) => tic + (count > 1 ? ' ×' + count : '')).join(', ')) + '</p>' : '') +
+    (post.url ? '<p><a class="text-link" href="' + esc(post.url) + '" target="_blank" rel="noreferrer">Voir la publication' + icon('arrow') + '</a></p>' : '') +
+    '<div class="form-actions wrap">' + button('Copier', 'post-copy', '', 'secondary', post.id) +
+    (post.format !== 'release' && post.status !== 'published' ? '<a class="btn secondary" href="https://www.linkedin.com/feed/?shareActive=true" target="_blank" rel="noreferrer">Ouvrir LinkedIn</a>' : '') +
+    (review || kept ? button('Modifier', 'post-edit', 'edit', 'secondary', post.id) : '') +
+    (review ? button('Écarter', 'post-dismiss', '', 'secondary', post.id) + button('Garder', 'post-keep', 'check', 'primary', post.id) : '') +
+    (kept && post.format === 'release' ? button('Publier la release GitHub', 'post-release', 'branch', 'primary', post.id) : '') +
+    (kept && post.format !== 'release' ? button('Marquer publié', 'post-published', 'check', 'primary', post.id) : '') + '</div></article>';
+}
+function communicationPage() {
+  const posts = items('posts');
+  const by = (...statuses) => posts.filter(post => statuses.includes(post.status));
+  const writing = by('drafting', 'failed');
+  const group = (title, list) => list.length ? '<h2 class="section-title">' + esc(title) + ' · ' + list.length + '</h2>' + list.map(postCard).join('') : '';
+  return heading('Communication', communicationIntro, isPreview ? '' : button('Noter une idée', 'post-idea', 'plus', 'primary')) +
+    (writing.length ? '<section class="panel standalone"><div class="rows">' + writing.map(post => '<div class="data-row"><span class="tile lilac">' + icon('chat') +
+      '</span><span class="row-text"><strong>' + esc(post.idea || post.source?.title || postFormats[post.format]) + '</strong><small>' + esc(postFormats[post.format]) +
+      (post.error ? ' · ' + esc(post.error) : ' · rédaction en cours') + '</small></span>' +
+      (post.status === 'failed' ? button('Relancer', 'post-retry', 'play', 'secondary', post.id) + button('Écarter', 'post-dismiss', '', 'secondary', post.id) : chip('En rédaction', 'neutral')) +
+      '</div>').join('') + '</div></section>' : '') +
+    (posts.some(post => post.status !== 'dismissed') ? group('À relire', by('review')) + group('Gardés', by('kept')) + group('Publiés', by('published')) :
+      '<section class="panel standalone">' + empty('chat', 'Aucun brouillon pour l’instant', hasDev()
+        ? 'Note une idée, ou marque une mission « À annoncer » : une fois sa PR fusionnée, un post et une note de version sont préparés.'
+        : 'Note une idée : un agent prépare un brouillon avec trois accroches.') + '</section>') +
+    '<p class="note">Rien n’est publié automatiquement. Copie le texte vers LinkedIn ou une autre plateforme. Une note de version gardée peut devenir une release GitHub. Les textes gardés servent d’exemples de voix aux brouillons suivants.</p>';
+}
 const googleSteps = ['Dans Google Cloud Console, crée un projet et active les API Gmail et Google Calendar.',
   'Configure l’écran de consentement OAuth (type Externe), puis ajoute ton adresse comme utilisateur de test.',
   'Crée un identifiant « ID client OAuth » de type Application Web, avec l’URI de redirection ci-dessous.',
@@ -285,7 +324,7 @@ function otherPage(notes) {
         button('Relire une PR', 'task-pull', 'branch') + button('Depuis une issue', 'task-issue', 'inbox') + button('Nouvelle mission', 'task-code', 'plus', 'primary') + '</div>') +
         '<section class="panel standalone">' + taskRows(items('tasks')) + '</section>';
     case 'communication':
-      return heading('Communication', communicationIntro);
+      return communicationPage();
     case 'accounts':
       return accountsPage();
     case 'mails':
@@ -352,4 +391,4 @@ function savedProposals(inbox) {
   return saved.length ? section('Gardées pour plus tard', '', '<div class="rows">' + saved.join('') + '</div>') : '';
 }
 
-export { accountsPage, firstVisit, mailsPage, otherPage, overview, sidebar, topbar };
+export { accountsPage, communicationPage, firstVisit, mailsPage, otherPage, overview, sidebar, topbar };

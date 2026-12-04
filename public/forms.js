@@ -94,6 +94,28 @@ function openForm(action, id) {
         { action: 'discussionDeliver', id, submit: 'Confier la livraison' });
       break;
     }
+    case 'post-idea':
+      show('Noter une idée', 'Un agent prépare un brouillon dans ta voix. Tu le relis avant toute publication.',
+        select('format', 'Format', [['post', 'Post LinkedIn'], ['long', 'Newsletter ou billet'], ['release', 'Note de version']], 'post') +
+        area('idea', 'Idée', '', 'Ex. Parler de la mémoire d’équipe : ce que les agents retiennent d’une mission à l’autre') +
+        (items('agents').length ? select('agent', 'Agent', [['', 'Choisi automatiquement'], ...items('agents').map(agent => [agent.id, agent.name + ' · ' + agent.role])], '', false) : ''),
+        { action: 'postIdea', submit: 'Préparer le brouillon' });
+      break;
+    case 'post-edit': {
+      const post = items('posts').find(item => item.id === id);
+      if (!post) break;
+      const text = post.final ?? ((post.hooks?.length ? post.hooks[post.hook ?? 0] + '\n\n' : '') + post.text);
+      show('Modifier le brouillon', 'Ta version corrigée sert d’exemple de voix aux brouillons suivants.',
+        area('text', 'Texte', text, '') + '<p class="note">Évite les tirets cadratins et les formules creuses : ils sont signalés.</p>', { action: 'postEdit', id });
+      break;
+    }
+    case 'post-published':
+      show('Marquer comme publié', 'Le lien est facultatif.', field('url', 'Lien de la publication', '', { required: false, placeholder: 'https://…' }), { action: 'postPublished', id, submit: 'Marquer publié' });
+      break;
+    case 'post-release':
+      show('Publier la release GitHub', 'La note gardée devient une release du dépôt. Le tag est créé sur la branche par défaut s’il n’existe pas.',
+        field('tag', 'Tag', '', { placeholder: 'v1.4.0' }), { action: 'postRelease', id, submit: 'Publier la release' });
+      break;
     case 'google-client': {
       const google = view.project.google || {};
       show('Client OAuth Google', 'Le secret est chiffré sur ta machine ou ton serveur.',

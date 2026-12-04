@@ -122,7 +122,7 @@ export function projectsActions({ serverMode, clean, required, commit, belongs, 
       ].filter(Boolean));
       commit(next => {
         next.projects = next.projects.filter(item => item.id !== projectId);
-        for (const key of ['repos', 'agents', 'schedules', 'runs', 'inbox', 'tasks', 'journal', 'lessons', 'usage']) next[key] = (next[key] || []).filter(item => item.project !== projectId);
+        for (const key of ['repos', 'agents', 'schedules', 'runs', 'inbox', 'tasks', 'journal', 'lessons', 'usage', 'posts']) next[key] = (next[key] || []).filter(item => item.project !== projectId);
       });
       releaseRevisions(patches);
       clearMemory(projectId);
