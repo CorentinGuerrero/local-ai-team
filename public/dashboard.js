@@ -50,7 +50,7 @@ function scheduleRows(list, compact = false) {
   return '<div class="rows">' + list.map(item => {
     const agent = jobAgent(item.agent);
     const day = item.day === 'daily' ? 'Tous les jours' : days[Number(item.day)];
-    const schedule = item.day === 'available' ? 'Dès que disponible' : day + ' · ' + item.time;
+    const schedule = item.day === 'available' ? 'Dès que disponible' : item.day === 'hourly' ? 'Toutes les heures' : day + ' · ' + item.time;
     const module = item.module ?? 'dev';
     const enabled = view.project.type === 'assistant' || modulesOf(view.project).includes(module);
     const run = item.day === 'available' ? items('runs').find(run => run.scheduleId === item.id) : null;
@@ -214,6 +214,56 @@ function deliveryMetrics() {
       '</span><strong>' + esc(value) + '</strong></div>').join('') + '</div>',
     button('Actualiser les fusions', 'refresh-deliveries', '', 'secondary'));
 }
+const googleSteps = ['Dans Google Cloud Console, crée un projet et active les API Gmail et Google Calendar.',
+  'Configure l’écran de consentement OAuth (type Externe), puis ajoute ton adresse comme utilisateur de test.',
+  'Crée un identifiant « ID client OAuth » de type Application Web, avec l’URI de redirection ci-dessous.',
+  'Renseigne ici le Client ID et le secret, puis connecte ton compte.'];
+function accountsPage() {
+  const { google = {}, accounts = [], connection, confidential = {} } = view.project;
+  const connected = accounts.length > 0;
+  const setup = '<section class="panel standalone"><div class="panel-heading"><h2>Client OAuth Google</h2>' +
+    (google.fromEnv ? chip('Variables d’environnement', 'neutral') : button(google.configured ? 'Modifier le client' : 'Renseigner le client', 'google-client', 'key', google.configured ? 'secondary' : 'primary')) + '</div>' +
+    '<p class="note">Local AI Team est auto-hébergé : il se connecte avec ton propre client Google. Les mails restent sur ta machine ou ton serveur.</p>' +
+    '<ol class="steps">' + googleSteps.map(step => '<li>' + esc(step) + '</li>').join('') + '</ol>' +
+    '<p>URI de redirection à déclarer : <code>' + esc(google.redirectUri) + '</code></p>' +
+    '<p class="note">Gmail fait partie des API « restreintes » de Google : une application non vérifiée affiche un avertissement au consentement, ce qui est normal pour un usage personnel. ' +
+    'En statut « Testing », Google retire l’accès au bout de 7 jours : publie l’application (bouton « Publier » de l’écran de consentement) pour garder la connexion.</p></section>';
+  const list = '<section class="panel standalone"><div class="panel-heading"><h2>Comptes connectés</h2>' +
+    (google.configured ? button(connected ? 'Changer de compte' : 'Connecter Google', 'google-connect', 'mail', connected ? 'secondary' : 'primary') : '') + '</div>' +
+    (connection?.error ? '<p class="form-error">' + esc(connection.error) + '</p>' : '') +
+    (connected ? '<div class="rows">' + accounts.map(account => '<div class="data-row"><span class="tile mint">' + icon('mail') + '</span><span class="row-text"><strong>' +
+      esc(account.email) + '</strong><small>' + (account.error ? esc(account.error) : 'Connecté le ' + esc(dateLabel(account.connected)) + ' · lecture des mails et de l’agenda, brouillons') +
+      '</small></span>' + (account.error ? chip('À reconnecter', 'amber') : chip('Actif', 'green')) + button('Déconnecter', 'google-disconnect', '', 'secondary', account.id) + '</div>').join('') + '</div>'
+      : empty('mail', 'Aucun compte connecté', google.configured ? 'Connecte ton compte Google pour que l’assistant trie tes mails et prépare tes journées.' : 'Renseigne d’abord ton client OAuth Google.')) +
+    '<p class="note">Aucun mail n’est envoyé par Local AI Team : l’assistant prépare des brouillons, que tu relis et envoies depuis Gmail.</p></section>';
+  const team = connected ? '<section class="panel standalone"><div class="panel-heading"><h2>Routines de l’assistant</h2>' +
+    button('Préparer mon assistant', 'prepare-assistant', 'users', 'primary') + '</div><p>Ajoute une assistante en code mode et trois planifications : tri des mails toutes les heures, résumé du jour à 8 h et relances à 9 h. Tu peux ensuite les modifier dans Planification.</p></section>' : '';
+  const privacy = '<section class="panel standalone"><div class="panel-heading"><h2>Confidentialité</h2>' + button('Modifier', 'assistant-privacy', 'key') + '</div>' +
+    '<p>Les mails de ces adresses et domaines, et les conversations marquées confidentielles dans Mails, sont exclus du traitement par les agents.</p>' +
+    '<p class="note">' + esc([...(confidential.addresses || []), ...(confidential.domains || []).map(domain => '@' + domain)].join(', ') || 'Aucune règle pour l’instant.') + '</p>' +
+    '<p class="note">Le contenu des mails lus par un agent part vers le moteur de cet agent (Claude, Codex, Copilot). Un agent Ollama garde tout sur ta machine.</p></section>';
+  return heading('Comptes', 'Connecte ta messagerie et ton agenda.') + list + team + setup + privacy;
+}
+function mailsPage() {
+  const { accounts = [], mails = [] } = view.project;
+  if (!accounts.length) return heading('Mails', 'Les mails lus par l’assistant, ses étiquettes et tes relances.') +
+    '<section class="panel standalone">' + empty('mail', 'Aucun compte connecté', 'Connecte ton compte Google pour commencer.') + '<p>' + route('accounts', 'Ouvrir Comptes') + '</p></section>';
+  const projects = view.state.projects.filter(project => !project.sample);
+  const tone = { 'à traiter': 'amber', 'à lire': 'neutral', 'sans action': 'green' };
+  return heading('Mails', 'Les mails lus par l’assistant. Marque ceux qui attendent une réponse : il proposera une relance.') +
+    '<section class="panel standalone">' + (mails.length ? '<div class="rows">' + mails.map(mail => '<div class="data-row mail-row"><span class="tile mint">' + icon('mail') +
+      '</span><span class="row-text"><strong>' + esc(mail.subject || '(sans objet)') + '</strong><small>' + esc(mail.from) + ' · ' + esc(dateLabel(mail.date)) +
+      (mail.waitingUntil ? ' · relance le ' + esc(dateLabel(mail.waitingUntil)) : '') + '</small></span>' +
+      (mail.confidential ? chip('Confidentiel', 'neutral') : mail.label ? chip(mail.label, tone[mail.label]) : '') +
+      '<div class="page-actions">' +
+      '<button class="btn secondary" type="button" data-action="mail-mark" data-op="waitDays" data-value="' + (mail.waitingUntil ? 0 : 3) + '" data-id="' + esc(mail.id) + '">' +
+      (mail.waitingUntil ? 'Ne plus attendre' : 'Attendre une réponse') + '</button>' +
+      '<button class="btn secondary" type="button" data-action="mail-mark" data-op="confidential" data-value="' + (mail.confidential ? 'off' : 'on') + '" data-id="' + esc(mail.id) + '">' +
+      (mail.confidential ? 'Rendre accessible' : 'Confidentiel') + '</button>' +
+      (projects.length ? '<select class="mail-project" data-mail-project="' + esc(mail.id) + '" aria-label="Lier à un projet"><option value="">Lier à un projet</option>' +
+        projects.map(project => '<option value="' + esc(project.id) + '">' + esc(project.name) + '</option>').join('') + '</select>' : '') +
+      '</div></div>').join('') + '</div>' : empty('mail', 'Aucun mail lu pour l’instant', 'Les mails apparaissent ici dès que l’assistant les a lus, par exemple au prochain tri.')) + '</section>';
+}
 function otherPage(notes) {
   switch (view.page) {
     case 'discussions': {
@@ -236,6 +286,10 @@ function otherPage(notes) {
         '<section class="panel standalone">' + taskRows(items('tasks')) + '</section>';
     case 'communication':
       return heading('Communication', communicationIntro);
+    case 'accounts':
+      return accountsPage();
+    case 'mails':
+      return mailsPage();
     case 'workflow':
       return workflowPage();
     case 'agents':
@@ -298,4 +352,4 @@ function savedProposals(inbox) {
   return saved.length ? section('Gardées pour plus tard', '', '<div class="rows">' + saved.join('') + '</div>') : '';
 }
 
-export { firstVisit, otherPage, overview, sidebar, topbar };
+export { accountsPage, firstVisit, mailsPage, otherPage, overview, sidebar, topbar };

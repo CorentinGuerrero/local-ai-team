@@ -1,4 +1,6 @@
 import { createCapabilities } from './capabilities/index.mjs';
+import { createAssistant } from './assistant.mjs';
+import { assistantActions } from './routes/assistant.mjs';
 import { assistantId, hasDev, isAssistant, moduleEnabled } from './project-modules.mjs';
 import { dailyBlock, dailyCallLimit, engineStatus, quotaBlock, usageSummary, withUsage } from './usage.mjs';
 import { produce } from './draft.mjs';
@@ -215,6 +217,7 @@ function scopedRepos(project, agent) {
 const dateFormat = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' });
 function scheduleSlot({ day, time }, clock = new Date()) {
   const parts = Object.fromEntries(dateFormat.formatToParts(clock).map(part => [part.type, part.value]));
+  if (day === 'hourly') return parts.year + '-' + parts.month + '-' + parts.day + 'T' + parts.hour + ':00';
   const calendar = new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)));
   const elapsed = day === 'daily' ? 0 : (calendar.getUTCDay() - Number(day) + 7) % 7;
   const wait = elapsed === 0 && parts.hour + ':' + parts.minute < time;
@@ -361,10 +364,14 @@ const { automationPolls, automationAllowed, configureAutomation, pollAutomation 
     }
   },
 });
-const capabilitiesFor = createCapabilities({ getState, commit, now, required, scopedRepos, projectNotes, notify });
+// Google returns to this address after consent: it must be declared as is in the OAuth client.
+const assistant = createAssistant({ directory: data, getState, now,
+  redirectUri: (auth.serverMode ? auth.publicUrl : 'http://127.0.0.1:' + port) + '/oauth/google/callback',
+  journal: entry => commit(next => addJournal(next, assistantId, { kind: 'assistant', ...entry })) });
+const capabilitiesFor = createCapabilities({ getState, commit, now, required, scopedRepos, projectNotes, notify, assistant });
 const { repo, repoRemove, repoTest, ...projects } = projectsActions({ serverMode: auth.serverMode, clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory: memory.clear, automationPolls, activeTask, tick });
 const { prepareTeam, ...agents } = agentsActions({ clean, required, commit, belongs, getState, drainQueue, now, activeTask, agentModels, modelName, tick, launch });
-const { retryAnalysis, decision, discussionSend, ...devAnalyses } = analysesActions({ clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, scopedRepos, launch, discussionTurns, discussionBusy, addJournal, sendIssue, recoverableProposals, issueDraft, launchingDrafts, launchDraft });
+const { retryAnalysis, decision, discussionSend, ...devAnalyses } = analysesActions({ clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, scopedRepos, launch, discussionTurns, discussionBusy, addJournal, sendIssue, recoverableProposals, issueDraft, launchingDrafts, launchDraft, applyProposal: item => assistant.applyProposal(item) });
 const { memoryImport, lessonReview, ...memoryRoutes } = memoryActions({ clean, required, commit, belongs, getState, now, memoryPath, projectNotes, addJournal, reviewLessons });
 const devActions = {
   repo, repoRemove, repoTest, prepareTeam, memoryImport, lessonReview, ...devAnalyses,
@@ -373,6 +380,7 @@ const devActions = {
 };
 const actions = {
   ...projects, ...agents, ...memoryRoutes, retryAnalysis, decision, discussionSend,
+  ...assistantActions({ assistant, commit, getState, now, tick }),
   projectBudget({ input, projectId, project }) {
     const dailyCalls = dailyCallLimit(input.dailyCalls, project.budget?.dailyCalls);
     commit(next => { next.projects.find(item => item.id === projectId).budget = { dailyCalls }; });
@@ -435,6 +443,13 @@ const server = createServer(async (req, res) => {
       res.setHeader('Set-Cookie', result.cookie);
       return reply(200, { ok: true });
     }
+    // Return of the Google consent. Only a state created by "Connecter Google", single-use and valid 10 minutes, is accepted.
+    if (req.method === 'GET' && endpoint === '/oauth/google/callback') {
+      const params = new URL(req.url, 'http://localhost').searchParams;
+      await assistant.completeGoogle(params).then(() => assistant.connectionResult(null), error => assistant.connectionResult(error.message));
+      res.writeHead(302, { Location: '/#assistant/accounts', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+      return res.end();
+    }
     // Every other API route requires access in server mode.
     let access;
     if (endpoint.startsWith('/api/')) {
@@ -466,7 +481,8 @@ const server = createServer(async (req, res) => {
       const calls = [...store.usageHistory(), ...usage];
       const workspaces = state.projects.map(project => ({ ...project, engineStatus: engineStatus({ ...state, usage: calls }, project.id), modelUsage: usageSummary(
         calls.filter(entry => entry.project === project.id), state.tasks.filter(task => task.project === project.id)) }));
-      return reply(200, { ...snapshot, projects: workspaces.filter(project => !isAssistant(project)), assistant: workspaces.find(isAssistant), inbox, journal, tasks: state.tasks.map(taskSummary), metrics,
+      const personal = workspaces.find(isAssistant);
+      return reply(200, { ...snapshot, projects: workspaces.filter(project => !isAssistant(project)), assistant: personal && { ...personal, ...assistant.summary() }, inbox, journal, tasks: state.tasks.map(taskSummary), metrics,
         lessonOutcomes: Object.fromEntries(lessonOutcomes(state.tasks)), lessonDuplicates: lessonDuplicates(state.lessons),
         codexModels: models, onboardingVersion: 1, ...(auth.serverMode ? { serverMode: true } : {}) });
     }

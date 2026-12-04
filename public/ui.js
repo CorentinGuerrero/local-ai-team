@@ -6,6 +6,8 @@ const paths = {
   users: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2m2-7a5 5 0 0 1 4 5v2M16 5a3 3 0 0 1 0 6"/>',
   branch: '<circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><path d="M6 8v8m12-8c0 5-5 5-12 5"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-13 5h2m4 0h2"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9m-3 3 3 3m-6 0 2 2"/>',
   inbox: '<path d="M4 4h16l2 11v4a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-4L4 4Zm-2 11h6l2 3h4l2-3h6"/>',
   book: '<path d="M12 6v14m0-13C9 4 5 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-2-1-6-1-9 2Z"/>',
   chat: '<path d="M20 15a3 3 0 0 1-3 3H9l-5 3V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3Z M8 8h8m-8 5h6"/>',
@@ -42,6 +44,7 @@ const pageGroups = () => [
   ['', pages.filter(([key]) => sharedPages.has(key) && (view.project || key === 'overview'))],
   ...(view.project && hasDev() ? [['Dev', pages.filter(([key]) => !sharedPages.has(key))]] : []),
   ...(view.project && modulesOf(view.project).includes('communication') ? [['Communication', [['communication', 'chat', 'Publications']]]] : []),
+  ...(view.project?.type === 'assistant' ? [['Mails et agenda', [['mails', 'mail', 'Mails'], ['accounts', 'key', 'Comptes']]]] : []),
 ];
 const workspaceRoute = key => view.project?.type === 'assistant' ? 'assistant/' + key : key;
 const workspaceById = id => view.state.projects.find(project => project.id === id) || (view.state.assistant?.id === id ? view.state.assistant : undefined);

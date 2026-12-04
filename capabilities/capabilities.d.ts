@@ -10,7 +10,7 @@ export interface InboxItem extends ProposalInput {
   project: string;
   date?: string;
   module: WorkContext;
-  kind: 'analysis' | 'proposal' | 'github.issue';
+  kind: 'analysis' | 'proposal' | 'github.issue' | 'graph.link' | 'calendar.event';
   status: 'pending' | 'accepted' | 'dismissed';
 }
 
@@ -32,5 +32,99 @@ export interface GitHubCapability {
   proposeIssue(input: ProposalInput & { repoId: string }): Promise<{ id: string }>;
 }
 
+/** A message as every mail provider returns it. Bodies are read on demand and never stored. */
+export interface MailSummary {
+  id: string;
+  threadId: string;
+  from: string;
+  fromName: string;
+  to: string[];
+  cc: string[];
+  subject: string;
+  date: string;
+  snippet: string;
+  unread: boolean;
+  /** Local triage label set with mail.label(). */
+  label: MailLabel | null;
+  waitingUntil: string | null;
+}
+export type MailLabel = 'à traiter' | 'à lire' | 'sans action';
+export interface MailMessage extends MailSummary {
+  body: string;
+}
+
+/** Mail of the connected account. There is no send function: drafts are sent by the person from their mailbox. */
+export interface MailCapability {
+  /** Gmail search syntax, e.g. "in:inbox newer_than:1d". At most 50 results. Confidential mail is left out. */
+  search(input?: { query?: string; max?: number }): Promise<MailSummary[]>;
+  read(id: string): Promise<MailMessage>;
+  thread(threadId: string): Promise<MailMessage[]>;
+  /** Local label, visible in Mon assistant › Mails. Nothing changes in the mailbox. */
+  label(id: string, label: MailLabel): { id: string; label: MailLabel };
+  /** Creates a draft in the mailbox. */
+  draft(input: { to: string | string[]; cc?: string[]; subject: string; body: string }): Promise<{ draftId: string }>;
+  /** Creates a reply draft in the thread of the message. */
+  draftReply(id: string, body: string): Promise<{ draftId: string; threadId: string }>;
+  /** Messages the person is waiting on whose delay has passed without an answer. */
+  followUps(): Promise<{ id: string; threadId: string; to: string[]; subject: string; sentAt: string; waitingSince: string; days: number }[]>;
+}
+
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  start: string;
+  end: string;
+  allDay: boolean;
+  location: string;
+  organizer: string;
+  attendees: string[];
+}
+export interface CalendarCapability {
+  /** Defaults to the next 7 days. */
+  events(input?: { from?: string; to?: string; max?: number }): Promise<CalendarEvent[]>;
+  availability(input?: { from?: string; to?: string }): Promise<{ busy: { start: string; end: string }[]; free: { start: string; end: string }[] }>;
+  /** Proposes an event; the person creates it from the inbox. */
+  proposeEvent(input: { title: string; start: string; end: string; attendees?: string[]; text?: string }): { id: string };
+}
+
+export interface GraphNeighbor {
+  id: string;
+  kind: 'person' | 'organization' | 'thread' | 'event' | 'project';
+  name: string;
+  relation: string;
+  direction: 'in' | 'out';
+  date: string;
+  origin: 'mail' | 'calendar' | 'person' | 'agent';
+}
+export interface ContactContext {
+  email: string;
+  known?: boolean;
+  confidential?: boolean;
+  name?: string;
+  me?: boolean;
+  organization?: string | null;
+  aliases?: string[];
+  /** The last threads with this person, with their three latest messages. */
+  threads?: { threadId: string; subject: string; date: string; lastFrom: string; messages: number; waiting: boolean;
+    recent: { id: string; from: string; date: string; snippet: string }[] }[];
+  events?: { title: string; start: string }[];
+  projects?: { id: string; name: string }[];
+}
+/** Contacts graph built from mail headers, calendar attendees and the person's marks. */
+export interface GraphCapability {
+  contact(email: string): ContactContext;
+  /** entity: "person:ana@x.fr", "thread:<id>", "organization:x.fr", "event:<id>", "project:<id>", or an email address. */
+  neighbors(entity: string, options?: { limit?: number; since?: string }): GraphNeighbor[];
+  /** Proposes a link that exists only after validation in the inbox. */
+  proposeLink(input: { source: string; relation: 'project' | 'colleague' | 'alias'; target: string; reason?: string }): { id: string | null; existing?: boolean };
+}
+
+export interface AssistantCapabilities {
+  mail: MailCapability;
+  calendar: CalendarCapability;
+  graph: GraphCapability;
+}
+
 export type Capabilities<S extends WorkContext = WorkContext> = SharedCapabilities &
-  (S extends 'dev' ? { github: GitHubCapability } : { github?: never });
+  (S extends 'dev' ? { github: GitHubCapability } : { github?: never }) &
+  (S extends 'assistant' ? Partial<AssistantCapabilities> : {});

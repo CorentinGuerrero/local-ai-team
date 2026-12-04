@@ -5,7 +5,7 @@ import { journalCapability } from './journal.mjs';
 import { memoryCapability } from './memory.mjs';
 
 /** @param {import('../types.mjs').ServiceContext} services */
-export function createCapabilities({ getState, commit, now, required, scopedRepos, projectNotes, notify }) {
+export function createCapabilities({ getState, commit, now, required, scopedRepos, projectNotes, notify, assistant = undefined }) {
   /** @returns {import('./capabilities.js').Capabilities} */
   return function capabilitiesFor(projectId, agentId, requestedModule = undefined) {
     const scope = () => {
@@ -38,7 +38,10 @@ export function createCapabilities({ getState, commit, now, required, scopedRepo
       inbox: inboxCapability(getState, readable, enqueue),
       journal: journalCapability(getState, readable),
     };
-    if (workContext(project, requestedModule) !== 'dev') return shared;
+    const context = workContext(project, requestedModule);
+    // Mail, calendar and graph exist only in the assistant, once an account is connected.
+    if (context === 'assistant') return { ...shared, ...assistant?.capabilities(enqueue) };
+    if (context !== 'dev') return shared;
     return { ...shared, github: githubCapability({ enqueue, now, repoFor(id) {
       const { project, agent } = scope();
       workContext(project, 'dev');

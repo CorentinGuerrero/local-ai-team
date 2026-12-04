@@ -16,7 +16,7 @@ Chaque projet peut activer **Dev**, **Communication**, ou les deux dans ses rég
 | --- | --- |
 | Dev | Dépôts, missions de code, objectifs, workflow GitHub, et discussions avec le contexte d’un dépôt |
 | Communication | Préparation de contenus à partir de l’activité de tous les dépôts du projet. Les brouillons de posts et notes de version auront leur propre page. |
-| Mon assistant | Espace personnel unique, accessible au-dessus des projets, avec ses agents, sa mémoire et ses planifications. Les connexions aux mails et agendas restent à venir. |
+| Mon assistant | Espace personnel unique, accessible au-dessus des projets : tri des mails, brouillons de réponse, résumé du jour et relances, à partir de ton compte Google. |
 
 Les discussions avec un agent sont disponibles partout. Hors Dev, elles s’appuient sur la mémoire et ne proposent pas de PR. Dev et Communication partagent les agents et la mémoire du projet. Les projets et l’assistant utilisent les mêmes mécanismes de planification, de quotas, de notification et de validation. La boîte de réception peut afficher le contexte actif, les propositions Dev, Communication ou Assistant, ou l’ensemble.
 
@@ -30,8 +30,30 @@ Le service prépare une API interne par projet ou assistant et par agent via `ca
 | `inbox` | Projets et assistant | `list()` lit les éléments accessibles. `propose({ title, text })` dépose une proposition en attente. |
 | `journal` | Projets et assistant | `list()` lit les entrées récentes accessibles. |
 | `github` | Dev | `readIssue(repoId, number)` lit une issue. `proposeIssue({ repoId, title, text })` prépare un brouillon dans la boîte de réception. |
+| `mail` | Assistant, compte connecté | `search`, `read`, `thread`, `label` (étiquette locale), `draft` et `draftReply` (brouillons Gmail), `followUps()`. Aucune fonction d’envoi. |
+| `calendar` | Assistant, compte connecté | `events`, `availability`. `proposeEvent` dépose un lien de création à valider. |
+| `graph` | Assistant, compte connecté | `contact(email)`, `neighbors(entité, { limit, since })`. `proposeLink` dépose un lien à valider. |
 
 Les lectures de GitHub respectent les restrictions de dépôts de l’agent. Toute demande d’écriture externe transmise à cette API crée une proposition. La validation humaine se fait dans la boîte de réception et déclenche la publication du brouillon GitHub.
+
+### Mon assistant : mails et agenda
+
+L’assistant trie tes mails, prépare des brouillons de réponse, résume ta journée et te rappelle les relances. **Il n’envoie rien** : les brouillons arrivent dans Gmail, où tu les relis et les envoies. Gmail est le seul fournisseur de la v1. Le module `mail` reste indépendant de Gmail, pour accueillir IMAP plus tard.
+
+**Connecter Google.** Local AI Team étant auto-hébergé, tu utilises ton propre client OAuth :
+
+1. Dans [Google Cloud Console](https://console.cloud.google.com/), crée un projet, puis active **Gmail API** et **Google Calendar API**.
+2. Configure l’**écran de consentement OAuth** (type Externe). Ajoute ton adresse comme utilisateur de test.
+3. Crée un **ID client OAuth** de type *Application Web*. Déclare comme URI de redirection `http://127.0.0.1:4317/oauth/google/callback` en local, ou `LOCAL_AI_TEAM_PUBLIC_URL` suivi de `/oauth/google/callback` en mode serveur.
+4. Dans **Mon assistant › Comptes**, renseigne le Client ID et le secret (ou `LOCAL_AI_TEAM_GOOGLE_CLIENT_ID` et `LOCAL_AI_TEAM_GOOGLE_CLIENT_SECRET`), puis clique sur **Connecter Google**.
+
+Les autorisations demandées sont `gmail.readonly`, `gmail.compose` (brouillons) et `calendar.readonly`. Gmail fait partie des API « restreintes » de Google : une application non vérifiée affiche un avertissement au consentement et reste limitée à 100 utilisateurs, ce qui suffit pour un usage personnel. En statut « Testing », Google retire l’accès au bout de 7 jours : publie l’application depuis l’écran de consentement pour garder la connexion. Ces règles dépendent de Google : vérifie-les dans sa documentation.
+
+**Routines.** Une fois le compte connecté, **Préparer mon assistant** ajoute une assistante en code mode et trois planifications : **Tri des mails** toutes les heures (à traiter, à lire, sans action, avec un brouillon pour chaque mail à traiter), **Résumé du jour** à 8 h (agenda, mails importants, relances) et **Relances** à 9 h. Chaque passage dépose une synthèse dans la boîte de réception. Dans **Mails**, marque un mail « Attendre une réponse » : sans réponse après le délai, une relance est préparée. Tu peux aussi y lier une conversation à un projet ou la rendre confidentielle.
+
+**Graphe des contacts.** L’assistant tient un graphe léger dans `assistant.sqlite` : personnes, organisations (domaine des adresses professionnelles), conversations, événements et projets. Il est rempli à partir des seules données structurées : en-têtes des mails, participants de l’agenda et tes marquages. Aucun LLM n’en extrait d’entités. Avant de répondre, un script peut appeler `graph.contact(expéditeur)` pour joindre les derniers échanges et le projet lié, sans charger toute la boîte. Un lien proposé par un agent n’existe qu’après validation.
+
+**Confidentialité.** Le contenu des mails n’est jamais stocké par Local AI Team : il est lu chez Google quand un agent en a besoin. Il part ensuite vers le moteur de l’agent : Claude, Codex ou Copilot l’envoient à leur fournisseur, alors qu’un agent Ollama garde tout sur ta machine. Les adresses et domaines déclarés dans **Comptes › Confidentialité**, et les conversations marquées confidentielles, sont exclus du traitement.
 
 ### Code mode
 

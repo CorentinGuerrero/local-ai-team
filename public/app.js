@@ -148,6 +148,22 @@ document.addEventListener('click', async event => {
         target.disabled = false;
       }
     }
+    else if (action === 'google-connect') {
+      target.disabled = true;
+      const { url } = await api({ action: 'googleConnect', project: view.project.id });
+      location.assign(url);
+    }
+    else if (action === 'google-disconnect') {
+      target.disabled = true;
+      const { revoked } = await api({ action: 'googleDisconnect', project: view.project.id, account: id });
+      await refresh();
+      toast(revoked ? 'Compte déconnecté, accès révoqué.' : 'Compte déconnecté. Vérifie la révocation dans ton compte Google.');
+    }
+    else if (action === 'mail-mark') {
+      target.disabled = true;
+      await api({ action: 'mailMark', project: view.project.id, message: id, [target.dataset.op]: target.dataset.value });
+      await refresh();
+    }
     else if (action === 'close') dialog.close();
     else if (action === 'logout') await sessionRequest('/api/logout', {});
     else if (action === 'browse-folder') {
@@ -305,7 +321,7 @@ async function saveIssueDecision(control) {
     control.disabled = false;
   }
 }
-document.addEventListener('change', event => {
+document.addEventListener('change', async event => {
   if (view.activeForm?.action === 'agent' && event.target.name === 'cli') {
     const development = dialog.querySelector('[data-workspace-development]');
     if (development) development.hidden = !['codex', 'claude'].includes(event.target.value);
@@ -365,7 +381,7 @@ document.addEventListener('change', event => {
       : 'Choisis un dépôt déjà cloné ou saisis son chemin absolu.';
   }
   if (event.target.name === 'day') {
-    dialog.querySelector('[data-fixed-time]').hidden = event.target.value === 'available';
+    dialog.querySelector('[data-fixed-time]').hidden = ['available', 'hourly'].includes(event.target.value);
   }
   if (event.target.name === 'issueSource') {
     dialog.querySelector('[data-workflow-label]').hidden = event.target.value === 'unassigned';
@@ -382,6 +398,14 @@ document.addEventListener('change', event => {
   }
   if (event.target.name === 'repoScope') {
     dialog.querySelector('.repo-choices').hidden = event.target.value !== 'selected';
+    return;
+  }
+  if (event.target.dataset.mailProject) {
+    try {
+      await api({ action: 'mailMark', project: view.project.id, message: event.target.dataset.mailProject, linkProject: event.target.value });
+      await refresh();
+      toast('Conversation liée au projet.');
+    } catch (error) { toast(error.message, true); }
     return;
   }
   if (event.target.id === 'inbox-scope') {
@@ -442,6 +466,7 @@ document.addEventListener('submit', async event => {
     else if (config.action === 'draftDecision') detail('proposal', config.id);
     else if (config.action === 'taskCompare') toast(missionToast(result.id, 'tasks'));
     else if (config.action === 'objectiveApprove') location.hash = detailRoute('mission', result.id);
+    else if (config.action === 'prepareAssistant') { location.hash = workspaceRoute('schedules'); toast('Assistant préparé.'); }
     else if (config.action === 'prepareTeam') { location.hash = 'agents'; toast(result.added ? 'Équipe préparée.' : 'Les deux rôles sont déjà configurés.'); }
     else if (config.action === 'memoryImport') toast(result.message);
     else if (config.action === 'audit') { location.hash = 'activity'; toast('Analyse confiée à l’équipe.'); }

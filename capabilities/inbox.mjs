@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 export const inboxKinds = {
   dev: ['analysis', 'proposal', 'github.issue'],
-  assistant: ['analysis', 'proposal'],
+  assistant: ['analysis', 'proposal', 'graph.link', 'calendar.event'],
   communication: ['analysis', 'proposal'],
 };
 

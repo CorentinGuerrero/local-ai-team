@@ -94,6 +94,27 @@ function openForm(action, id) {
         { action: 'discussionDeliver', id, submit: 'Confier la livraison' });
       break;
     }
+    case 'google-client': {
+      const google = view.project.google || {};
+      show('Client OAuth Google', 'Le secret est chiffré sur ta machine ou ton serveur.',
+        field('clientId', 'Client ID', google.clientId, { placeholder: '…apps.googleusercontent.com' }) +
+        field('clientSecret', 'Secret du client', '', { type: 'password', required: !google.configured, placeholder: google.configured ? 'Inchangé si vide' : '' }) +
+        '<p class="note">URI de redirection à déclarer dans Google Cloud : <code>' + esc(google.redirectUri) + '</code></p>', { action: 'googleClient' });
+      break;
+    }
+    case 'assistant-privacy': {
+      const rules = view.project.confidential || {};
+      show('Confidentialité', 'Ces mails ne sont jamais lus par les agents.',
+        area('addresses', 'Adresses', (rules.addresses || []).join('\n'), 'Une adresse par ligne') +
+        area('domains', 'Domaines', (rules.domains || []).join('\n'), 'Ex. banque.fr'), { action: 'assistantPrivacy' });
+      break;
+    }
+    case 'prepare-assistant':
+      show('Préparer mon assistant', 'Une assistante en code mode et ses trois routines.',
+        select('cli', 'Moteur d’exécution', Object.entries(engines), 'claude') +
+        field('model', 'Modèle (facultatif, requis pour Ollama)', '', { required: false }) +
+        '<p class="note">Avec Ollama, le contenu des mails reste sur ta machine. Les autres moteurs l’envoient à leur fournisseur.</p>', { action: 'prepareAssistant', submit: 'Préparer' });
+      break;
     case 'prepare-team':
       show('Préparer mon équipe', 'Un court message teste le moteur avant la création des rôles manquants. Les agents existants sont conservés.',
         select('cli', 'Moteur', Object.entries(engines), 'codex') +
@@ -255,7 +276,7 @@ function openForm(action, id) {
       const data = items('schedules').find(item => item.id === id) || {};
       const day = data.day ?? 'available';
       const proposalMode = data.proposalMode === undefined ? 'auto' : data.proposalMode ? 'on' : 'off';
-      const choices = [['available', 'Dès que l’agent est disponible'], ['daily', 'Tous les jours'], ...[1, 2, 3, 4, 5, 6, 0].map(index => [index, days[index]])];
+      const choices = [['available', 'Dès que l’agent est disponible'], ['hourly', 'Toutes les heures'], ['daily', 'Tous les jours'], ...[1, 2, 3, 4, 5, 6, 0].map(index => [index, days[index]])];
       show(data.id ? 'Modifier la mission planifiée' : 'Planifier une mission', hasDev() ? 'Planifie une analyse. Pour développer des issues automatiquement, utilise le Workflow GitHub.' : 'Le résultat sera soumis à validation dans la boîte de réception.',
         field('title', 'Mission', data.title, { placeholder: 'Ex. Explorer de nouvelles fonctionnalités' }) +
         moduleField(data.id ? data.module ?? 'dev' : undefined) + agentSelect(data.agent) + modelField('model', 'Modèle pour cette planification', data.model, 'agent', data.agent || items('agents')[0]?.id) +
@@ -263,7 +284,7 @@ function openForm(action, id) {
         select('proposalMode', 'Mode propositions', [['auto', 'Selon le rôle de l’agent'], ['on', 'Activé'], ['off', 'Désactivé']], proposalMode) +
         field('proposalLimit', 'Propositions maximum par passage', data.proposalLimit ?? 3, { type: 'number' }) +
         field('pendingLimit', 'Propositions en attente maximum pour cet agent', data.pendingLimit ?? 9, { type: 'number' }) +
-        '<div data-fixed-time' + (day === 'available' ? ' hidden' : '') + '>' +
+        '<div data-fixed-time' + (['available', 'hourly'].includes(day) ? ' hidden' : '') + '>' +
         field('time', 'Heure · Europe/Paris', data.time ?? '09:00', { type: 'time', required: false }) + '</div>' +
         area('instructions', 'Consignes', data.instructions, 'Que doit livrer l’agent ?') +
         '<label class="check-field"><input name="active" type="checkbox"' + (data.active !== false ? ' checked' : '') + '> Activer cette planification</label>' +

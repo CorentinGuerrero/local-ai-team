@@ -77,7 +77,8 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
     },
     schedule({ input, project, projectId, id, agent }) {
       if (!agent) throw new Error('Sélectionne un agent.');
-      if (input.day !== 'available' && (!/^(daily|[0-6])$/.test(input.day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time))) throw new Error('Horaire invalide.');
+      const hourly = input.day === 'hourly';
+      if (input.day !== 'available' && !hourly && (!/^(daily|[0-6])$/.test(input.day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time))) throw new Error('Horaire invalide.');
       const limit = (value, fallback, maximum) => {
         const number = value == null || value === '' ? fallback : Number(value);
         if (!Number.isInteger(number) || number < 1 || number > maximum) throw new Error('Renseigne des limites entre 1 et ' + maximum + '.');
@@ -89,7 +90,7 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
       const existingSchedule = belongs(getState().schedules, id, projectId);
       const module = workContext(project, input.module ?? (existingSchedule ? existingSchedule.module ?? 'dev' : undefined));
       const value = { module, proposalMode, proposalLimit, pendingLimit, project: projectId, agent: agent.id, model: modelName(input.model), title: required(input.title, 'Le titre'), instructions: clean(input.instructions, 6000), day: input.day,
-        time: input.day === 'available' ? null : input.time, active: input.active === 'on', changed: now(), lastSlot: null };
+        time: input.day === 'available' || hourly ? null : input.time, active: input.active === 'on', changed: now(), lastSlot: null };
       commit(next => {
         const existing = belongs(next.schedules, id, projectId);
         if (existing) {
