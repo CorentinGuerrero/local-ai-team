@@ -1,17 +1,26 @@
-import { memoryPage, workflowPage } from './memory-view.js';
+import { memoryPage, usagePanel, workflowPage } from './memory-view.js';
 import { cancellableRow, detailRoute, discussionTurns, goalRows, goalState, taskRows, taskState } from './missions.js';
-import { avatar, button, byId, chip, dateLabel, days, empty, engines, esc, heading, icon, isPreview, items, jobAgent, pages, paint, route, runLabels, section, view } from './ui.js';
+import { avatar, button, byId, chip, dateLabel, days, empty, engines, esc, heading, icon, isPreview, items, jobAgent, inboxItems, hasDev, moduleLabels, modulesOf, pageGroups, workspaceById, workspaceRoute, paint, route, runLabels, section, view } from './ui.js';
 
 function sidebar() {
-  const count = items('inbox').filter(item => item.status === 'pending').length;
+  const count = inboxItems().filter(item => item.status === 'pending').length;
   const lessons = items('lessons').filter(item => item.status === 'pending').length;
+  const personal = view.project?.type === 'assistant';
+  const navigation = pageGroups().map(([label, entries]) => '<div class="workspace-nav-group">' +
+    (label ? '<div class="nav-label">' + label + '</div>' : '') + '<nav aria-label="' + (label || 'Espace de travail') + '">' +
+    entries.map(([key, glyph, name]) =>
+      '<a href="#' + workspaceRoute(key) + '" ' + (view.page === key ? 'aria-current="page" ' : '') + '>' + icon(glyph) +
+      '<span>' + name + '</span>' + (key === 'inbox' && count ? '<b>' + count + '</b>' : '') +
+      (key === 'memory' && lessons ? '<b>' + lessons + '</b>' : '') + '</a>').join('') + '</nav></div>').join('');
   paint(byId('sidebar'), '<div class="brand"><span class="brand-icon">' + icon('layers') + '</span><span><strong>Local AI Team<span class="brand-dot">.</span></strong></span></div>' +
-    '<div class="project-picker"><span class="tile project-mark">' + icon('folder') + '</span><label for="project-switch"><small>Projet actif</small><select id="project-switch" aria-label="Projet actif">' +
-    (!view.project ? '<option value="" selected>Aucun projet</option>' : '') +
+    (view.state.assistant ? '<a class="assistant-link" href="#assistant"' + (personal ? ' aria-current="location"' : '') + '>' +
+      '<span class="tile lilac">' + icon('chat') + '</span><strong>Mon assistant</strong>' + icon('chevron') + '</a>' : '') +
+    '<div class="project-menu"><label class="nav-label" for="project-switch">Projets</label>' +
+    '<div class="project-picker"><span class="tile project-mark">' + icon('folder') + '</span><select id="project-switch">' +
+    (personal || !view.project ? '<option value="" selected>' + (view.state.projects.length ? 'Choisir un projet' : 'Aucun projet') + '</option>' : '') +
     view.state.projects.map(item => '<option value="' + esc(item.id) + '"' + (item.id === view.project?.id ? ' selected' : '') + '>' + esc(item.name) + '</option>').join('') +
-    '<option value="new">＋ Nouveau projet</option></select></label>' + icon('down') + '</div>' +
-    (view.project ? '<div class="nav-label">ESPACE DE TRAVAIL</div><nav aria-label="Espace de travail">' + pages.map(([key, glyph, name]) =>
-      '<a href="#' + key + '" ' + (view.page === key ? 'aria-current="page" ' : '') + '>' + icon(glyph) + '<span>' + name + '</span>' + (key === 'inbox' && count ? '<b>' + count + '</b>' : '') + (key === 'memory' && lessons ? '<b>' + lessons + '</b>' : '') + '</a>').join('') + '</nav>' : '') +
+    '<option value="new">＋ Nouveau projet</option></select>' + icon('down') + '</div></div>' +
+    (view.project ? '<div class="workspace-nav">' + navigation + '</div>' : '') +
     '<div class="sidebar-footer"><span class="online-dot"></span><div><strong>' +
     (isPreview ? 'Aperçu hors ligne' : view.state.serverMode ? 'Serveur protégé' : 'Service local actif') + '</strong><small>Europe/Paris</small></div>' +
     (view.state.serverMode ? '<button class="btn secondary logout" type="button" data-action="logout">Déconnexion</button>' : '') + '</div>');
@@ -19,9 +28,12 @@ function sidebar() {
 }
 
 function topbar() {
+  const personal = view.project.type === 'assistant';
   paint(byId('topbar'),
-    '<div class="breadcrumbs"><button data-action="menu" class="icon-btn mobile-menu" aria-label="Ouvrir la navigation" aria-expanded="' + view.menuOpen + '">' + icon('menu') + '</button><span>Projets</span>' + icon('chevron') + '<strong>' + esc(view.project.name) + '</strong></div>' +
-    '<div class="top-actions">' + (view.project.sample ? chip('Projet d’exemple', 'sample') : '') + '<button class="icon-btn" data-action="edit-project" aria-label="Modifier le projet" title="Modifier le projet">' + icon('edit') + '</button></div>');
+    '<div class="breadcrumbs"><button data-action="menu" class="icon-btn mobile-menu" aria-label="Ouvrir la navigation" aria-expanded="' + view.menuOpen + '">' + icon('menu') + '</button>' +
+    (personal ? '' : '<span>Projets</span>' + icon('chevron')) + '<strong>' + esc(view.project.name) + '</strong></div>' +
+    '<div class="top-actions">' + (view.project.sample ? chip('Projet d’exemple', 'sample') : '') +
+    (personal ? '' : '<button class="icon-btn" data-action="edit-project" aria-label="Réglages du projet" title="Réglages du projet">' + icon('edit') + '</button>') + '</div>');
 }
 
 function agentRows(list, compact = false) {
@@ -30,7 +42,7 @@ function agentRows(list, compact = false) {
     '<div class="data-row"><button class="row-main" data-action="agent" data-id="' + esc(agent.id) + '">' +
     avatar(agent) + '<span class="row-text"><strong>' + esc(agent.name) + '</strong><small>' + esc([agent.role, agent.model].filter(Boolean).join(' · ')) +
     '</small></span>' + chip(engines[agent.cli], agent.cli) + (compact ? '' : icon('chevron')) + '</button>' +
-    (!isPreview ? button('Discuter', 'discussion-new', 'chat', 'secondary', agent.id) : '') + '</div>').join('') + '</div>';
+    (hasDev() && !isPreview ? button('Discuter', 'discussion-new', 'chat', 'secondary', agent.id) : '') + '</div>').join('') + '</div>';
 }
 
 function scheduleRows(list, compact = false) {
@@ -39,14 +51,16 @@ function scheduleRows(list, compact = false) {
     const agent = jobAgent(item.agent);
     const day = item.day === 'daily' ? 'Tous les jours' : days[Number(item.day)];
     const schedule = item.day === 'available' ? 'Dès que disponible' : day + ' · ' + item.time;
+    const module = item.module ?? 'dev';
+    const enabled = view.project.type === 'assistant' || modulesOf(view.project).includes(module);
     const run = item.day === 'available' ? items('runs').find(run => run.scheduleId === item.id) : null;
     const stateLabel = run && run.status !== 'canceled' && (run.status !== 'queued' || item.active) ? runLabels[run.status] : null;
     return '<div class="data-row"><button class="row-main" data-action="schedule" data-id="' + esc(item.id) + '"><span class="tile lilac">' +
       icon('calendar') + '</span><span class="row-text"><strong>' + esc(item.title) + '</strong><small>' +
-      esc([schedule, agent?.name, item.model || agent?.model].filter(Boolean).join(' · ')) + '</small></span></button>' +
-      '<button class="icon-btn schedule-run" type="button" data-action="schedule-now" data-id="' + esc(item.id) + '" aria-label="Lancer maintenant · ' + esc(item.title) + '" title="Lancer maintenant">' + icon('play') + '</button>' +
-      (stateLabel ? chip(stateLabel[0], stateLabel[1]) : '') +
-      (compact ? (stateLabel ? '' : chip(item.active ? 'Actif' : 'En pause', item.active ? 'green' : '')) :
+      esc([view.project.type !== 'assistant' ? moduleLabels[module] : '', schedule, agent?.name, item.model || agent?.model].filter(Boolean).join(' · ')) + '</small></span></button>' +
+      (!enabled ? chip('Module désactivé') : '<button class="icon-btn schedule-run" type="button" data-action="schedule-now" data-id="' + esc(item.id) + '" aria-label="Lancer maintenant · ' + esc(item.title) + '" title="Lancer maintenant">' + icon('play') + '</button>') +
+      (enabled && stateLabel ? chip(stateLabel[0], stateLabel[1]) : '') +
+      (!enabled ? '' : compact ? (stateLabel ? '' : chip(item.active ? 'Actif' : 'En pause', item.active ? 'green' : '')) :
       '<button class="switch" type="button" role="switch" aria-checked="' + item.active + '" aria-label="' + esc(item.title) + '" data-action="toggle" data-id="' + esc(item.id) + '"><span></span></button>') + '</div>';
   }).join('') + '</div>';
 }
@@ -71,6 +85,9 @@ function studioCover(title, description, action) {
     '<div class="studio-art" aria-hidden="true"><div class="studio-orbit"></div><div class="crew">' +
     faceStyles.map(style => '<span class="pod">' + robot(style) + '</span>').join('') + '</div></div></section>';
 }
+const assistantIntro = 'Prépare tes mails et tes relances avec tes agents. La connexion à la messagerie et à l’agenda arrive ensuite.';
+const communicationIntro = 'Les brouillons de posts et notes de version préparés à partir de l’activité du projet apparaîtront ici.';
+
 function firstVisit() {
   return studioCover('Monte ton équipe IA.', 'Crée un projet, associe ton dépôt et confie une première mission à tes agents.',
     button('Créer mon projet', 'project', 'plus', 'primary')) +
@@ -105,6 +122,8 @@ function teamDeck() {
 }
 
 function overview() {
+  if (view.project.type === 'assistant') return studioCover('Mon assistant', assistantIntro, route('agents', 'Voir mes agents'));
+  if (!hasDev()) return studioCover(view.project.name, view.project.description, route('communication', 'Ouvrir Communication'));
   const goals = items('runs').filter(run => run.objective);
   const grouped = { decision: [], active: [], delivered: [] };
   for (const goal of goals) grouped[goalState(goal)[0]]?.push(goal);
@@ -138,7 +157,7 @@ function overview() {
 }
 function decisionPortfolio() {
   const decisions = [];
-  for (const other of view.state.projects.filter(item => item.id !== view.project.id && !item.sample)) {
+  for (const other of view.state.projects.filter(item => item.id !== view.project.id && !item.sample && (item.modules ?? ['dev']).includes('dev'))) {
     const goals = view.state.runs.filter(run => run.project === other.id && run.objective);
     const tasks = view.state.tasks.filter(task => task.project === other.id && !task.objectiveId);
     for (const [kind, entries] of [['objectif', goals], ['mission', tasks]]) {
@@ -215,12 +234,14 @@ function otherPage(notes) {
       return heading('Missions de code', 'Suis tes changements, les retours de revue et les publications GitHub.', '<div class="page-actions">' +
         button('Relire une PR', 'task-pull', 'branch') + button('Depuis une issue', 'task-issue', 'inbox') + button('Nouvelle mission', 'task-code', 'plus', 'primary') + '</div>') +
         '<section class="panel standalone">' + taskRows(items('tasks')) + '</section>';
+    case 'communication':
+      return heading('Communication', communicationIntro);
     case 'workflow':
       return workflowPage();
     case 'agents':
-      return heading('Agents', 'Choisis qui intervient sur ' + view.project.name + '.', '<div class="page-actions">' + (!isPreview ? button('Préparer mon équipe', 'prepare-team', 'users') : '') +
+      return heading('Agents', 'Choisis qui intervient sur ' + view.project.name + '.', '<div class="page-actions">' + (hasDev() && !isPreview ? button('Préparer mon équipe', 'prepare-team', 'users') : '') +
         button('Ajouter un agent', 'agent', 'plus', 'primary') + '</div>') +
-        '<section class="panel standalone">' + agentRows(items('agents')) + '</section>';
+        '<section class="panel standalone">' + agentRows(items('agents')) + '</section>' + (hasDev() ? '' : usagePanel());
     case 'repos':
       return heading('Dépôts', 'Associe les clones Git locaux que les agents peuvent consulter.', button('Ajouter un dépôt', 'repo', 'plus', 'primary')) +
         '<section class="panel standalone">' + (items('repos').length ? '<div class="rows">' + items('repos').map(repo =>
@@ -235,14 +256,20 @@ function otherPage(notes) {
         '<section class="panel standalone">' + scheduleRows(items('schedules')) + '</section>';
     case 'inbox': {
       const options = [['pending', 'À examiner'], ['accepted', 'Retenues'], ['dismissed', 'Écartées']];
-      const visible = items('inbox').filter(item => item.status === view.filter);
-      return heading('Boîte de réception', 'Consulte les propositions et décide lesquelles approfondir.') +
-        savedProposals() +
+      const inbox = inboxItems();
+      const visible = inbox.filter(item => item.status === view.filter);
+      const personal = view.project.type === 'assistant';
+      const scopes = [['project', personal ? 'Mon assistant' : 'Projet actif'],
+        ...Object.entries(moduleLabels).filter(([key]) => !personal || key !== 'assistant'), ['all', 'Tout afficher']];
+      const activeScope = personal && view.inboxScope === 'assistant' ? 'project' : view.inboxScope;
+      const scope = '<label class="inbox-scope">Afficher <select id="inbox-scope">' + scopes.map(([key, label]) =>
+        '<option value="' + key + '"' + (key === activeScope ? ' selected' : '') + '>' + label + '</option>').join('') + '</select></label>';
+      return heading('Boîte de réception', 'Consulte les propositions et décide lesquelles approfondir.', scope) +
+        savedProposals(inbox) +
         '<div class="tabs" aria-label="Filtrer les propositions">' + options.map(([key, label]) => '<button data-action="filter" data-id="' + key +
-          '" aria-pressed="' + (key === view.filter) + '">' + label + ' <span>' + items('inbox').filter(item => item.status === key).length + '</span></button>').join('') + '</div>' +
-        '<section class="panel standalone">' + (visible.length ? '<div class="rows">' + visible.map(item => '<button class="data-row interactive" data-action="proposal" data-id="' +
-          esc(item.id) + '">' + avatar(jobAgent(item.agent)) + '<span class="row-text"><strong>' + esc(item.title) + '</strong><small>' +
-          esc(jobAgent(item.agent)?.name || 'Agent') + '</small></span>' + icon('chevron') + '</button>').join('') + '</div>' :
+          '" aria-pressed="' + (key === view.filter) + '">' + label + ' <span>' + inbox.filter(item => item.status === key).length + '</span></button>').join('') + '</div>' +
+        '<section class="panel standalone">' + (visible.length ? '<div class="rows">' + visible.map(item =>
+          inboxRow(item, item.title, jobAgent(item.agent)?.name || 'Agent')).join('') + '</div>' :
           empty('inbox', 'Aucune proposition ici', 'Le contenu s’affichera ici dès qu’une proposition aura ce statut.')) + '</section>';
     }
     case 'memory':
@@ -253,11 +280,21 @@ function otherPage(notes) {
   }
 }
 
-function savedProposals() {
-  const saved = items('inbox').flatMap(item => (item.issueDrafts || []).filter(draft => draft.status === 'saved')
-    .map(draft => '<button class="data-row interactive" data-action="proposal" data-id="' + esc(item.id) + '">' +
-      '<span class="row-text"><strong>' + esc(draft.title) + '</strong><small>' + esc(draft.origin) +
-      '</small></span>' + icon('chevron') + '</button>'));
+function inboxRow(item, title, subtitle) {
+  const project = workspaceById(item.project);
+  const local = item.project === view.project.id;
+  const tag = local ? 'button' : 'a';
+  const target = local ? 'data-action="proposal" data-id="' + esc(item.id) + '"' :
+    'href="#inbox/' + encodeURIComponent(item.project) + '/' + encodeURIComponent(item.id) + '"';
+  return '<' + tag + ' class="data-row interactive" ' + target + '>' + avatar(jobAgent(item.agent)) +
+    '<span class="row-text"><strong>' + esc(title) + '</strong><small>' +
+    esc([subtitle, view.inboxScope !== 'project' ? project?.name : ''].filter(Boolean).join(' · ')) +
+    '</small></span>' + icon('chevron') + '</' + tag + '>';
+}
+
+function savedProposals(inbox) {
+  const saved = inbox.flatMap(item => (item.issueDrafts || []).filter(draft => draft.status === 'saved')
+    .map(draft => inboxRow(item, draft.title, draft.origin)));
   return saved.length ? section('Gardées pour plus tard', '', '<div class="rows">' + saved.join('') + '</div>') : '';
 }
 

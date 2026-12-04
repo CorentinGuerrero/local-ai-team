@@ -2,6 +2,9 @@
 // (`@param {import('./types').Task} task`). Fields not listed yet stay allowed
 // through the index signatures, so the types can be tightened gradually.
 
+export type ProjectModule = 'dev' | 'communication';
+export type WorkContext = ProjectModule | 'assistant';
+
 export type Engine = 'claude' | 'codex' | 'copilot' | 'ollama';
 
 export interface CommandOptions {
@@ -16,6 +19,8 @@ export interface CommandOptions {
 
 export interface Project {
   id: string;
+  type?: 'assistant';
+  modules: ProjectModule[];
   name: string;
   description?: string;
   sample?: boolean;
@@ -96,6 +101,7 @@ export interface Task {
 }
 
 export interface Run {
+  module?: WorkContext;
   id: string;
   project: string;
   agent: string;

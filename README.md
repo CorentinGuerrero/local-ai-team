@@ -8,6 +8,31 @@ Local AI Team coordonne des agents configurables pour analyser tes dépôts Git,
 
 Local AI Team est un service Node.js qui tourne sur ta machine. Son interface web, servie sur `127.0.0.1:4317`, envoie ses demandes à `server.mjs`. Le serveur confie les analyses et missions aux agents (Claude Code, Codex, GitHub Copilot ou Ollama), applique leurs propositions dans des copies Git isolées, lance les tests dans un conteneur sans réseau, puis fait relire le résultat avant toute publication sur GitHub.
 
+### Modules de projet et assistant personnel
+
+Chaque projet peut activer **Dev**, **Communication**, ou les deux dans ses réglages. Au premier démarrage après la mise à jour, les projets existants reçoivent le module Dev avec leurs dépôts, agents et missions. La désactivation de Dev suspend les missions de code en attente et permet de les reprendre en réactivant le module.
+
+| Contexte | Usage |
+| --- | --- |
+| Dev | Dépôts, missions de code, objectifs, discussions et workflow GitHub |
+| Communication | Préparation de contenus à partir de l’activité de tous les dépôts du projet. Les brouillons de posts et notes de version auront leur propre page. |
+| Mon assistant | Espace personnel unique, accessible au-dessus des projets, avec ses agents, sa mémoire et ses planifications. Les connexions aux mails et agendas restent à venir. |
+
+Dev et Communication partagent les agents et la mémoire du projet. Les projets et l’assistant utilisent les mêmes mécanismes de planification, de quotas, de notification et de validation. La boîte de réception peut afficher le contexte actif, les propositions Dev, Communication ou Assistant, ou l’ensemble.
+
+### API de capacités
+
+Le service prépare une API interne par projet ou assistant et par agent via `capabilitiesFor(projectId, agentId, module?)`. Le module explicite doit être actif sur le projet. Par défaut, le service choisit Dev lorsqu’il est actif, Communication pour les projets Communication seuls, et le contexte personnel pour l’assistant. Le contrat est défini dans [capabilities/capabilities.d.ts](capabilities/capabilities.d.ts) et vérifié par `npm run typecheck`.
+
+| Module de l’API | Disponible dans | Opérations |
+| --- | --- | --- |
+| `memory` | Projets et assistant | `read()` renvoie les notes et les leçons retenues accessibles à l’agent. |
+| `inbox` | Projets et assistant | `list()` lit les éléments accessibles. `propose({ title, text })` dépose une proposition en attente. |
+| `journal` | Projets et assistant | `list()` lit les entrées récentes accessibles. |
+| `github` | Dev | `readIssue(repoId, number)` lit une issue. `proposeIssue({ repoId, title, text })` prépare un brouillon dans la boîte de réception. |
+
+Les lectures de GitHub respectent les restrictions de dépôts de l’agent. Toute demande d’écriture externe transmise à cette API crée une proposition. La validation humaine se fait dans la boîte de réception et déclenche la publication du brouillon GitHub. Cette API interne servira de base à l’exécution de scripts de l’issue #20.
+
 ### Architecture
 
 ```mermaid

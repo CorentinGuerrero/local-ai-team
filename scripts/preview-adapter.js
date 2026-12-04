@@ -2,6 +2,7 @@ const previewKey = 'atelier-preview-v4';
 let previewState;
 try { previewState = JSON.parse(localStorage.getItem(previewKey)); } catch {}
 previewState ||= previewSeed;
+previewState.assistant ||= { id: 'personal-assistant', name: 'Mon assistant', type: 'assistant', modules: [], sample: true };
 previewState.journal ||= [];
 previewState.lessons ||= [];
 for (const run of previewState.runs.filter(run => run.status === 'running')) {
@@ -20,7 +21,7 @@ function previewDrain() {
     run.status = 'running';
     setTimeout(() => {
       run.status = 'done';
-      previewState.inbox.unshift({ id: 'result-' + run.id, project: run.project, run: run.id, agent: run.agent, title: run.title, status: 'pending',
+      previewState.inbox.unshift({ id: 'result-' + run.id, project: run.project, module: run.module, run: run.id, agent: run.agent, title: run.title, status: 'pending',
         text: 'Mission simulée · Exemple de résultat disponible dans la boîte de réception.' });
       previewDrain();
       previewSave();
@@ -29,7 +30,7 @@ function previewDrain() {
 }
 function previewEnqueue(source, project, scheduleId) {
   const run = {
-    id: 'run-' + Date.now() + '-' + previewState.runs.length, project: project.id, agent: source.agent, title: source.title,
+    id: 'run-' + Date.now() + '-' + previewState.runs.length, project: project.id, module: source.module ?? (project.type === 'assistant' ? 'assistant' : project.modules?.[0] ?? 'dev'), agent: source.agent, title: source.title,
     model: source.model || previewState.agents.find(agent => agent.id === source.agent)?.model,
     date: new Date().toISOString(), trigger: scheduleId ? 'À la disponibilité' : 'Manuel', status: 'queued', scheduleId,
   };
@@ -47,7 +48,7 @@ async function api(command) {
     });
   }
   const store = previewState;
-  const project = store.projects.find(item => item.id === command.project);
+  const project = store.projects.find(item => item.id === command.project) || (store.assistant.id === command.project ? store.assistant : undefined);
   const id = command.id || 'demo-' + Date.now();
   const by = (key, itemId = id) => store[key].find(item => item.id === itemId);
   function put(key, fields) {
@@ -57,7 +58,8 @@ async function api(command) {
   }
   switch (command.action) {
     case 'project': {
-      const value = { id, name: command.name, description: command.description, sample: true };
+      const value = { id, name: command.name, description: command.description, modules: command.modules ?? ['dev'], sample: true };
+      if (!value.modules.length) throw new Error('Choisis au moins un module valide pour le projet.');
       const existing = by('projects');
       if (existing) Object.assign(existing, value);
       else store.projects.push(value);
@@ -79,7 +81,11 @@ async function api(command) {
       for (const run of store.runs.filter(run => run.scheduleId === id && run.status === 'queued')) run.status = 'canceled';
       store.schedules = store.schedules.filter(item => item.id !== id);
       break;
+    case 'projectBudget':
+      project.budget = { dailyCalls: Number(command.dailyCalls) || null };
+      break;
     case 'projectRemove':
+      if (project.type === 'assistant') throw new Error('L’assistant personnel ne peut pas être supprimé.');
       if (command.confirm?.trim() !== project.name) throw new Error('Saisis le nom exact du projet pour confirmer.');
       store.projects = store.projects.filter(item => item.id !== project.id);
       for (const key of ['repos', 'agents', 'schedules', 'runs', 'inbox', 'tasks']) store[key] = store[key].filter(item => item.project !== project.id);
@@ -100,7 +106,7 @@ async function api(command) {
     case 'schedule': {
       const { agent, title, instructions, day, time } = command;
       for (const run of store.runs.filter(run => run.scheduleId === id && run.status === 'queued')) run.status = 'canceled';
-      put('schedules', { agent, title, instructions, day, proposalMode: command.proposalMode === 'auto' ? undefined : command.proposalMode === 'on', proposalLimit: Number(command.proposalLimit) || 3, pendingLimit: Number(command.pendingLimit) || 9, time: day === 'available' ? null : time, model: command.model || '', active: command.active === 'on' });
+      put('schedules', { module: command.module ?? project.modules?.[0] ?? 'assistant', agent, title, instructions, day, proposalMode: command.proposalMode === 'auto' ? undefined : command.proposalMode === 'on', proposalLimit: Number(command.proposalLimit) || 3, pendingLimit: Number(command.pendingLimit) || 9, time: day === 'available' ? null : time, model: command.model || '', active: command.active === 'on' });
       if (day === 'available' && command.active === 'on') previewEnqueue(command, project, id);
       break;
     }

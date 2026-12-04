@@ -1,3 +1,5 @@
+import { hasDev } from './project-modules.mjs';
+import { dailyCallLimit } from './usage.mjs';
 import { randomUUID } from 'node:crypto';
 import { isMerged, modifiesCI, sameAutomation, transitionAutomation } from './delivery.mjs';
 import { correctionFeedback, eligibleIssues, matchesWorkflowIssue, mergeCheckedPull, proposalLabel, readIssue, remoteGithub } from './github.mjs';
@@ -37,14 +39,7 @@ export function createAutomation(/** @type {import('./types.mjs').ServiceContext
       throw new Error('Confirme le merge autonome et configure au moins un contrôle CI pour chaque dépôt sélectionné.');
     }
     const previous = project.autonomy;
-    const limit = (value, previous) => {
-      if (value === undefined) return previous ?? null;
-      if (value === '') return null;
-      const number = Number(value);
-      if (!Number.isSafeInteger(number) || number < 1 || number > 10_000) throw new Error('Indique un budget entre 1 et 10 000 appels ou laisse le champ vide.');
-      return number;
-    };
-    const budget = { dailyCalls: limit(input.dailyCalls, project.budget?.dailyCalls) };
+    const budget = { dailyCalls: dailyCallLimit(input.dailyCalls, project.budget?.dailyCalls) };
     const config = { mode, label, repos: configs, developer: developer?.id, reviewer: reviewer?.id,
       issueSource: /** @type {'unassigned' | undefined} */ (input.issueSource === 'unassigned' ? 'unassigned' : undefined),
       ...(input.repairGithub === 'on' ? { repairGithub: true } : {}) };
@@ -182,7 +177,7 @@ export function createAutomation(/** @type {import('./types.mjs').ServiceContext
   async function pollAutomation(projectId, { ignoreInterval = false } = {}) {
     const project = getState().projects.find(item => item.id === projectId);
     const config = project?.autonomy;
-    if (!project || project.sample || !config || config.paused || config.mode === 'manual' || config.label?.toLowerCase() === proposalLabel || automationPolls.has(projectId)) return;
+    if (!project || !hasDev(project) || project.sample || !config || config.paused || config.mode === 'manual' || config.label?.toLowerCase() === proposalLabel || automationPolls.has(projectId)) return;
     if (!ignoreInterval && project.poll && Date.now() - Date.parse(project.poll.date) < 55_000) return;
     automationPolls.add(projectId);
     try {

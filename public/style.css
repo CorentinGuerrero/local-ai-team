@@ -23,19 +23,29 @@ svg { width: 20px; height: 20px; flex: 0 0 auto; vertical-align: middle; }
 [hidden] { display: none !important; }
 .shell { display: grid; min-height: 100vh; grid-template-columns: 244px minmax(0, 1fr); }
 #sidebar { display: flex; flex-direction: column; gap: 0; background: #fff; padding: 29px 18px 21px; border-right: 1px solid var(--line); position: sticky; top: 0; height: 100dvh; }
-.brand { display: flex; align-items: center; gap: 11px; margin: 0 8px 33px; }
+.brand { display: flex; align-items: center; gap: 11px; margin: 0 8px 23px; }
 .brand-icon { width: 41px; height: 41px; border-radius: 13px; display: grid; place-items: center; color: white; background: var(--purple); box-shadow: 0 3px 8px #5d40ca38; }
 .brand-icon svg { width: 23px; height: 23px; }
 .brand strong { font-size: 24px; letter-spacing: -.07em; line-height: 1; display: block; font-weight: 750; }
 .brand-dot { color: var(--purple); }
 .brand small { font-size: 9px; letter-spacing: .17em; margin-top: 4px; display: block; color: var(--muted); font-weight: 750; }
-.project-picker { position: relative; display: flex; align-items: center; gap: 9px; background: #fff; border: 1px solid #e9e5f0; border-radius: 12px; padding: 9px; min-width: 0; }
-.project-picker label { min-width: 0; flex: 1; }
-.project-picker small { display: block; font-size: 11px; color: var(--muted); }
-.project-picker select { width: 100%; appearance: none; border: 0; background: transparent; font-size: 13px; font-weight: 700; padding: 0 14px 0 0; text-overflow: ellipsis; }
-.project-picker > svg { width: 14px; height: 14px; position: absolute; right: 10px; top: 28px; color: var(--muted); pointer-events: none; }
-.project-picker .tile { width: 35px; height: 35px; border-radius: 9px; }
-.nav-label { margin: 31px 10px 10px; letter-spacing: .12em; font-size: 10px; color: var(--muted); font-weight: 750; }
+.inbox-scope { display: grid; gap: 5px; font-size: 12px; color: var(--muted); font-weight: 700; }
+.inbox-scope select { min-width: 0; border: 1px solid var(--line); border-radius: 9px; background: white; color: var(--ink); padding: 7px 9px; font: inherit; }
+.assistant-link, .project-picker { display: flex; align-items: center; gap: 10px; min-height: 48px; border: 1px solid #e9e5f0; border-radius: 11px; }
+.assistant-link { padding: 7px 9px; font-size: 13px; transition: background .15s, border-color .15s; }
+.assistant-link:hover, .assistant-link[aria-current] { color: var(--purple-deep); background: #f7f3ff; border-color: #e4dafa; }
+.assistant-link > svg { width: 15px; height: 15px; margin-left: auto; color: var(--muted); }
+.assistant-link .tile, .project-picker .tile { width: 32px; height: 32px; border-radius: 8px; flex-shrink: 0; }
+.project-menu { margin-top: 21px; }
+.project-menu > label { display: block; margin: 0 0 7px 2px; }
+.project-picker { position: relative; padding: 6px 8px; background: #fcfbfe; }
+.project-picker select { min-width: 0; flex: 1; align-self: stretch; appearance: none; border: 0; background: transparent; font-size: 13px; font-weight: 700; padding: 0 22px 0 0; text-overflow: ellipsis; }
+.project-picker > svg { width: 14px; height: 14px; position: absolute; right: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.workspace-nav { margin: 16px 0 12px; }
+.workspace-nav-group + .workspace-nav-group { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+.nav-label { margin: 0 0 5px 10px; letter-spacing: .09em; text-transform: uppercase; font-size: 10px; color: var(--muted); font-weight: 750; }
+.project-modules { display: flex; flex-wrap: wrap; gap: 8px 18px; border: 1px solid var(--line); border-radius: 8px; margin: 0; padding: 8px 12px 10px; }
+.project-modules legend { padding: 0 4px; font-size: 13px; font-weight: 700; }
 nav { display: grid; gap: 4px; }
 nav a { display: flex; align-items: center; gap: 11px; font-size: 13.5px; font-weight: 540; color: #5b576f; min-height: 42px; padding: 8px 10px; border-radius: 9px; }
 nav a svg { width: 18px; height: 18px; }

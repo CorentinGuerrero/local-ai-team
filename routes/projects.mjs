@@ -1,3 +1,4 @@
+import { hasDev, isAssistant, parseModules } from '../project-modules.mjs';
 import { randomUUID } from 'node:crypto';
 import { rm, mkdir, rmdir } from 'node:fs/promises';
 import { basename, isAbsolute, join } from 'node:path';
@@ -6,7 +7,7 @@ import { gitRoot } from '../runner.mjs';
 import { githubOrigin } from '../git.mjs';
 import { command } from '../process.mjs';
 
-export function projectsActions({ serverMode, clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory, automationPolls, activeTask }) {
+export function projectsActions({ serverMode, clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory, automationPolls, activeTask, tick }) {
   return {
     async chooseFolder({ reply }) {
       if (serverMode) throw new Error('La sélection de dossier est désactivée en mode serveur. Saisis le chemin sur le serveur.');
@@ -23,9 +24,23 @@ export function projectsActions({ serverMode, clean, required, commit, belongs, 
       const name = required(input.name, 'Le nom du projet');
       const description = clean(input.description, 500);
       const projectId = project && input.id === project.id ? project.id : randomUUID();
+      const editing = projectId === project?.id;
+      if (editing && isAssistant(project)) throw new Error('L’assistant personnel est géré séparément.');
+      const modules = parseModules(input.modules ?? (editing ? project.modules : ['dev']));
+      const disablingDev = editing && hasDev(project) && !modules.includes('dev');
+      if (disablingDev) {
+        const { tasks, runs, inbox } = getState();
+        if (automationPolls.has(projectId) ||
+          tasks.some(task => task.project === projectId && task.status !== 'queued' && activeTask(task)) ||
+          runs.some(run => run.project === projectId && run.status === 'running' && (run.module ?? 'dev') === 'dev') ||
+          inbox.some(item => item.project === projectId && (item.issue?.state === 'sending' || item.issueDrafts?.some(draft => draft.state === 'sending')))) {
+          throw new Error('Attends la fin des actions Dev en cours avant de désactiver le module.');
+        }
+      }
       let repo;
       let clonedPath;
-      if (projectId !== project?.id && input.source && input.source !== 'none') {
+      if (!editing && input.source && input.source !== 'none') {
+        if (!modules.includes('dev')) throw new Error('L’association de dépôts requiert le module Dev.');
         const path = required(input.sourcePath, 'Le chemin du dossier', 1000);
         if (!isAbsolute(path)) throw new Error('Indique un chemin absolu vers un dossier.');
         if (input.source === 'local') {
@@ -61,14 +76,15 @@ export function projectsActions({ serverMode, clean, required, commit, belongs, 
       try {
         commit(next => {
           const existing = next.projects.find(item => item.id === projectId);
-          if (existing) Object.assign(existing, { name, description });
-          else next.projects.push({ id: projectId, name, description, sample: false });
+          if (existing) Object.assign(existing, { name, description, modules });
+          else next.projects.push({ id: projectId, name, description, modules, sample: false });
           if (repo) next.repos.push(repo);
         });
       } catch (error) {
         if (clonedPath) throw new Error('Le dépôt a été cloné dans ' + clonedPath + ', mais le projet n’a pas pu être enregistré : ' + error.message);
         throw error;
       }
+      if (editing && modules.some(module => !project.modules.includes(module))) tick();
       return reply(200, { id: projectId });
     },
     async repo({ input, project, projectId, id }) {
@@ -94,6 +110,7 @@ export function projectsActions({ serverMode, clean, required, commit, belongs, 
       });
     },
     async projectRemove({ input, project, projectId }) {
+      if (isAssistant(project)) throw new Error('L’assistant personnel ne peut pas être supprimé.');
       if (clean(input.confirm) !== project.name) throw new Error('Saisis le nom exact du projet pour confirmer.');
       if (getState().inbox.some(item => item.project === projectId && item.issueDrafts?.some(draft => draft.state === 'sending')) ||
         automationPolls.has(projectId) || getState().tasks.some(task => task.project === projectId && activeTask(task)) ||

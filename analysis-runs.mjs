@@ -1,3 +1,7 @@
+import { isMerged } from './delivery.mjs';
+import { pendingItem } from './capabilities/inbox.mjs';
+import { isAssistant, workContext } from './project-modules.mjs';
+import { runSpaceAnalysis } from './space-analysis.mjs';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -14,14 +18,15 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
     if (!project.sample && repos.length > 12) throw new Error('Sélectionne au maximum 12 dépôts pour cet agent.');
     return repos;
   }
-  function launch(project, agent, title, instructions, schedule, slot, source, modelOverride, objective, auditRepo, discussion) {
+  function launch(project, agent, title, instructions, schedule, slot, source, modelOverride, objective, auditRepo, discussion, requestedModule) {
     if (source?.confidential) throw new Error('Prépare une correction locale depuis ce constat confidentiel.');
-    if (!objective && !auditRepo && !discussion) analysisRepos(project, agent);
+    const module = workContext(project, objective || auditRepo || discussion ? 'dev' : requestedModule ?? schedule?.module ?? source?.module);
+    if (module === 'dev' && !objective && !auditRepo && !discussion) analysisRepos(project, agent);
     const id = randomUUID();
     commit(next => {
       if (schedule && slot !== undefined) next.schedules.find(item => item.id === schedule.id).lastSlot = slot;
       next.runs.unshift({
-        id, project: project.id, agent: agent.id, title, order: nextQueueOrder(next),
+        id, project: project.id, module, agent: agent.id, title, order: nextQueueOrder(next),
         model: modelOverride || schedule?.model || agent.model || '', cli: agent.cli, date: now(),
         trigger: slot === 'available' ? 'À la disponibilité' : slot !== undefined && slot !== null ? 'Planifié' : 'Manuel',
         status: 'queued', instructions, objective, auditRepo, sourceId: source?.id, scheduleId: schedule?.id,
@@ -56,17 +61,19 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
       const project = getState().projects.find(item => item.id === run.project);
       const agent = belongs(getState().agents, run.agent, run.project);
       if (!project || !agent) throw new Error('Le projet ou l’agent de la mission est introuvable.');
+      const module = workContext(project, run.module ?? 'dev');
+      const dev = module === 'dev';
       const repoId = run.objective?.repo || run.auditRepo || run.discussion?.repo;
-      const repos = repoId ? scopedRepos(project, agent).filter(repo => repo.id === repoId) : run.discussion ? [] : analysisRepos(project, agent);
+      const repos = repoId ? scopedRepos(project, agent).filter(repo => repo.id === repoId) : !dev || run.discussion ? [] : analysisRepos(project, agent);
       if (!repos.length && repoId) throw new Error('Ce dépôt est inaccessible à l’agent.');
       const selected = { ...agent, model: run.model };
-      const security = agent.security || /^s[eé]curit[eé]$/i.test(agent.role);
+      const security = dev && (agent.security || /^s[eé]curit[eé]$/i.test(agent.role));
       if (security && (selected.cli !== 'ollama' || run.discussion || run.objective)) {
         throw new Error('Utilise un agent Sécurité sur Ollama pour une analyse confidentielle.');
       }
       const schedule = belongs(getState().schedules, run.scheduleId, run.project);
-      const useDelta = Boolean(schedule && !project.sample);
-      const scheduled = useDelta && !security && (schedule.proposalMode ?? /^(product manager|pm)$/i.test(agent.role));
+      const useDelta = Boolean(dev && schedule && !project.sample);
+      const scheduled = Boolean(schedule && !project.sample) && !security && (schedule.proposalMode ?? /^(product manager|pm)$/i.test(agent.role));
       const remaining = () => scheduled ? Math.max(0, (schedule.pendingLimit ?? 9) - pendingProposals(project.id, agent.id)) : 3;
       const proposalLimit = Math.min(schedule?.proposalLimit ?? 3, remaining());
       commit(next => {
@@ -102,7 +109,7 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
       const brief = [instructions, run.objective?.criterion && 'Critère de réussite : ' + run.objective.criterion,
         run.objective?.verification && 'Dernière vérification et résultat constaté : ' + run.objective.verification,
         source ? 'Proposition à étudier : ' + source.text.slice(0, 8000) : ''].filter(Boolean).join('\n\n');
-      const backlog = !project.sample && !security && selected.githubBacklog ? await openBacklogs(repos) : undefined;
+      const backlog = dev && !project.sample && !security && selected.githubBacklog ? await openBacklogs(repos) : undefined;
       const planningRepos = [];
       for (const repo of repos) {
         const base = run.objective?.criterion && !project.sample ? await checkoutBranch(repo, intakeDir) : repo;
@@ -111,18 +118,27 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
       }
       const cursor = schedule?.analysisCursor || (security ? agent.securityCursor : null) || {};
       const evidenceDate = now();
-      const evidence = !project.sample && (useDelta || security) ? await Promise.all(planningRepos.map(async repo =>
+      const evidence = dev && !project.sample && (useDelta || security) ? await Promise.all(planningRepos.map(async repo =>
         scheduledSnapshot(repo, cursor[repo.id]?.sha, await scheduledGithubContext(repo, cursor[repo.id]?.date, security), security))) : undefined;
+      const projects = module === 'assistant' ? getState().projects
+        .filter(project => !project.sample && !isAssistant(project)).slice(0, 40)
+        .map(({ name, description }) => ({ name, description })) : undefined;
+      const activity = module === 'communication' ? {
+        repositories: getState().repos.filter(repo => repo.project === project.id).map(({ name }) => name),
+        deliveries: getState().tasks.filter(task => task.project === project.id && !task.confidential && task.publication?.state === 'done')
+          .slice(0, 20).map(task => ({ title: task.title, status: task.status, date: task.date, merged: Boolean(isMerged(task)) })),
+      } : undefined;
       let files;
       const rawText = project.sample
         ? await new Promise(resolveText => setTimeout(() => resolveText('Exemple · Dans une mission réelle, ' + agent.name + ' synthétise ici ses observations, les fichiers examinés et les prochaines actions proposées.\n\nAjoute un projet et des dépôts Git locaux pour lancer une analyse réelle.'), 650))
+        : !dev ? await runSpaceAnalysis({ project, agent: selected, module, title, brief, memory, prior, scheduled, proposalLimit, activity, projects })
         : await runAnalysis({ project, agent: selected, repos: planningRepos, title, instructions: brief, prior, memory,
           objective: run.objective, backlog, evidence, scheduled, security, delta: useDelta, proposalLimit, onCoverage: coverage => { files = coverage; } });
       const text = scheduled ? limitAnalysisProposals(rawText, Math.min(proposalLimit, remaining())) : rawText;
       writeFileSync(join(missionDir, id + '.md'), '# ' + title + '\n\n' + text + '\n', { mode: 0o600 });
       let issueError;
       const issueDrafts = [];
-      if (!project.sample && !security && !run.objective && !run.auditRepo && selected.createIssues && (!scheduled || analysisProposals(text).length)) {
+      if (dev && !project.sample && !security && !run.objective && !run.auditRepo && selected.createIssues && (!scheduled || analysisProposals(text).length)) {
         try {
           const prepared = await prepareIssueDrafts(selected, repos, text, title, backlog, proposalLimit);
           issueDrafts.push(...prepared.drafts);
@@ -150,19 +166,19 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
           else if (security) belongs(next.agents, agent.id, project.id).securityCursor = nextCursor;
         }
         if (scheduled && !finalProposals.length) current.skipped = 'Aucune nouvelle proposition à mettre en attente.';
+        const result = pendingItem(project.id, agent.id, now(), module, 'analysis', { title, text: finalText });
         if (run.objective) {
           const goal = next.runs.find(item => item.id === id).objective;
           goal.plan = text.replace(/^QUESTION\s*:\s*.+$/im, '').trim().slice(0, 6000) || run.instructions;
           goal.question = /^QUESTION\s*:\s*(.+)$/im.exec(text)?.[1] || '';
-        } else if (!scheduled || finalProposals.length) next.inbox.unshift({ id: randomUUID(), project: project.id, run: id, agent: agent.id,
-          title, text: finalText, status: 'pending', confidential: security || undefined,
+        } else if (!scheduled || finalProposals.length) next.inbox.unshift({ ...result, run: id, repoIds: repos.map(repo => repo.id), confidential: security || undefined,
           issueDrafts: scheduled ? issueDrafts.filter(draft => finalProposals.some(proposal => proposal.number === draft.number)).slice(0, acceptedLimit) : issueDrafts,
           issueError });
         const question = run.objective && next.runs.find(item => item.id === id).objective.question;
         if (question) notify({ project: project.name, title: 'Arbitrage attendu · ' + title, detail: question, path: 'objectif/' + project.id + '/' + id });
         else if (security && (!scheduled || finalProposals.length)) notify({ project: project.name, title: 'Rapport de sécurité dans la boîte de réception', path: 'inbox' });
         if (!security) addJournal(next, project.id, { kind: 'analysis', agent: agent.id, title: '« ' + title + ' » rendue par ' + agent.name,
-          attention: !run.objective && (!scheduled || finalProposals.length > 0), path: 'inbox',
+          attention: !run.objective && (!scheduled || finalProposals.length > 0), path: dev ? 'inbox' : 'inbox/' + project.id + '/' + result.id,
           detail: issueDrafts.length ? issueDrafts.length + ' proposition(s) d’issue' : issueError, repo: repos.length === 1 ? repos[0].id : undefined });
         if (!security) addLessons(next, project.id, analysisLessons(text), { agent: agent.id, origin: title, repo: repos.length === 1 ? repos[0].id : undefined });
       });

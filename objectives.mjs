@@ -1,3 +1,4 @@
+import { hasDev } from './project-modules.mjs';
 import { verifyMergedCriterion } from './containers.mjs';
 import { deliveryBlocked, isMerged } from './delivery.mjs';
 import { ensureLabel, labelIssue, proposalLabel, publishIssue, pullOutcome, readIssue, remoteGithub } from './github.mjs';
@@ -82,9 +83,11 @@ export function createObjectives(/** @type {import('./types.mjs').ServiceContext
     }
     const draftRef = { id: proposal.id, draft: draft.id };
     const update = changes => commit(next => Object.assign(belongs(next.inbox, proposal.id, project.id).issueDrafts.find(item => item.id === draft.id), changes));
+    const devEnabled = () => getState().projects.some(item => item.id === project.id && hasDev(item));
     launchingDrafts.add(draft.id);
     try {
       if ((await remoteGithub(repo)).toLowerCase() !== draft.origin.toLowerCase()) throw new Error('Le remote GitHub du dépôt a changé.');
+      if (!devEnabled()) throw new Error('Le module Dev est désactivé.');
       let url = draft.url;
       if (!url) {
         update({ state: 'sending', error: null });
@@ -97,6 +100,7 @@ export function createObjectives(/** @type {import('./types.mjs').ServiceContext
       const number = Number(parsed[2]);
       const issue = await readIssue(draft.origin, number);
       if (issue.state !== 'open') throw new Error('L’issue GitHub est fermée.');
+      if (!devEnabled()) throw new Error('Le module Dev est désactivé.');
       if (automated && !issue.labels.includes(config.label)) await labelIssue(draft.origin, number, config.label);
       if (automated) {
         const latest = getState().projects.find(item => item.id === project.id)?.autonomy;

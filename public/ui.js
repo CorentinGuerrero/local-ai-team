@@ -34,6 +34,22 @@ const pages = [
   ['schedules', 'calendar', 'Planification'], ['inbox', 'inbox', 'Boîte de réception'],
   ['memory', 'book', 'Mémoire'], ['activity', 'activity', 'Activité'],
 ];
+const moduleLabels = { dev: 'Dev', communication: 'Communication', assistant: 'Mon assistant' };
+const sharedPages = new Set(['overview', 'agents', 'schedules', 'inbox', 'memory', 'activity']);
+const modulesOf = project => project?.type === 'assistant' ? [] : project?.modules ?? ['dev'];
+const hasDev = () => modulesOf(view.project).includes('dev');
+const pageGroups = () => [
+  ['', pages.filter(([key]) => sharedPages.has(key) && (view.project || key === 'overview'))],
+  ...(view.project && hasDev() ? [['Dev', pages.filter(([key]) => !sharedPages.has(key))]] : []),
+  ...(view.project && modulesOf(view.project).includes('communication') ? [['Communication', [['communication', 'chat', 'Publications']]]] : []),
+];
+const workspaceRoute = key => view.project?.type === 'assistant' ? 'assistant/' + key : key;
+const workspaceById = id => view.state.projects.find(project => project.id === id) || (view.state.assistant?.id === id ? view.state.assistant : undefined);
+const inboxItems = () => {
+  if (view.inboxScope === 'project') return items('inbox');
+  if (view.inboxScope === 'all') return view.state.inbox;
+  return view.state.inbox.filter(item => (item.module ?? 'dev') === view.inboxScope);
+};
 const engines = { claude: 'Claude Code', codex: 'Codex', copilot: 'Copilot', ollama: 'Ollama · local' };
 const modelSuggestions = { claude: ['sonnet', 'opus', 'haiku'], ollama: ['qwen3-coder:30b'], copilot: ['auto', 'gpt-5.4'] };
 const taskLabels = { queued: ['En attente', 'peach'], building: ['Développement', 'lilac'], testing: ['Tests en cours', 'lilac'], reviewing: ['En revue', 'lilac'], ready: ['À valider', 'green'], changes: ['Corrections demandées', 'peach'], failed: ['Échec', 'rose'], canceled: ['Annulée', ''] };
@@ -57,7 +73,7 @@ const days = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Sa
 const dateLabel = date => new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Paris' }).format(new Date(date));
 const quotaNote = item => item?.waiting?.daily ? 'Plafond quotidien du projet atteint. Reprise automatique le ' + dateLabel(item.waiting.until) + '.' : item?.waiting ?'Quota ' + (engines[item.waiting.engine] || item.waiting.engine) + ' atteint. Reprise automatique vers ' + dateLabel(item.waiting.until) + '.' : '';
 const byId = id => document.getElementById(id);
-const view = { state: null, project: null, page: 'overview', filter: 'pending', menuOpen: false, activeForm: null };
+const view = { state: null, project: null, inboxScope: 'project', page: 'overview', filter: 'pending', menuOpen: false, activeForm: null };
 let timer;
 const dialog = byId('dialog');
 const items = key => view.state[key].filter(item => item.project === view.project?.id);
@@ -67,7 +83,7 @@ const avatar = (agent, extra = '') => '<span class="avatar ' + (agent?.cli || 'n
 const chip = (text, style = '') => '<span class="chip ' + style + '">' + esc(text) + '</span>';
 const button = (label, action, glyph, style = 'secondary', id = '') =>
   '<button class="btn ' + style + '" data-action="' + action + '" data-id="' + esc(id) + '">' + (glyph ? icon(glyph) : '') + esc(label) + '</button>';
-const route = (key, label) => '<a class="text-link" href="#' + key + '">' + esc(label) + icon('arrow') + '</a>';
+const route = (key, label) => '<a class="text-link" href="#' + workspaceRoute(key) + '">' + esc(label) + icon('arrow') + '</a>';
 const empty = (glyph, title, text) => '<div class="empty"><span class="tile lilac">' + icon(glyph) + '</span><strong>' + esc(title) + '</strong><p>' + esc(text) + '</p></div>';
 const removeButton = (label, action, id) => id ? '<div class="danger-zone"><button class="btn secondary danger" type="button" data-action="' + action + '" data-id="' + esc(id) + '">' + esc(label) + '</button></div>' : '';
 const section = (title, subtitle, content, head = '') => '<section class="panel"><div class="panel-heading"><div><h2>' + title + '</h2><p>' + subtitle + '</p></div>' + head + '</div>' + content + '</section>';
@@ -143,4 +159,4 @@ function toast(message, error = false) {
   timer = setTimeout(() => { box.hidden = true; }, 4500);
 }
 
-export { api, avatar, button, byId, chip, filesPanel, memoryPanel, prose, paint, dateLabel, quotaNote, days, dialog, empty, engines, esc, heading, icon, isPreview, items, jobAgent, modelSuggestions, modes, pages, removeButton, responseBody, roleScripts, route, runLabels, section, taskLabels, testScripts, toast, view };
+export { api, avatar, button, byId, chip, filesPanel, memoryPanel, prose, paint, dateLabel, quotaNote, days, dialog, empty, engines, esc, heading, icon, isPreview, items, jobAgent, modelSuggestions, modes, pages, moduleLabels, modulesOf, hasDev, pageGroups, workspaceRoute, workspaceById, inboxItems, removeButton, responseBody, roleScripts, route, runLabels, section, taskLabels, testScripts, toast, view };
