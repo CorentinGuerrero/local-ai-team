@@ -122,7 +122,8 @@ function teamDeck() {
 }
 
 function overview() {
-  if (view.project.type === 'assistant') return studioCover('Mon assistant', assistantIntro, view.project.accounts?.length ? route('mails', 'Voir mes mails') : route('accounts', 'Connecter ma messagerie'));
+  if (view.project.type === 'assistant') return studioCover('Mon assistant', assistantIntro, !items('agents').length ? button('Préparer mon assistant', 'prepare-assistant', 'users', 'primary')
+    : view.project.accounts?.length ? route('mails', 'Voir mes mails') : route('accounts', 'Connecter ma messagerie'));
   if (!hasDev()) return studioCover(view.project.name, view.project.description, route('communication', 'Ouvrir Communication'));
   const goals = items('runs').filter(run => run.objective);
   const grouped = { decision: [], active: [], delivered: [] };
@@ -275,8 +276,9 @@ function accountsPage() {
       '</small></span>' + (account.error ? chip('À reconnecter', 'amber') : chip('Actif', 'green')) + button('Déconnecter', 'google-disconnect', '', 'secondary', account.id) + '</div>').join('') + '</div>'
       : empty('mail', 'Aucun compte connecté', google.configured ? 'Connecte ton compte Google pour que l’assistant trie tes mails et prépare tes journées.' : 'Renseigne d’abord ton client OAuth Google.')) +
     '<p class="note">Aucun mail n’est envoyé par Local AI Team : l’assistant prépare des brouillons, que tu relis et envoies depuis Gmail.</p></section>';
-  const team = connected ? '<section class="panel standalone"><div class="panel-heading"><h2>Routines de l’assistant</h2>' +
-    button('Préparer mon assistant', 'prepare-assistant', 'users', 'primary') + '</div><p>Ajoute une assistante en code mode et trois planifications : tri des mails toutes les heures, résumé du jour à 8 h et relances à 9 h. Tu peux ensuite les modifier dans Planification.</p></section>' : '';
+  const routines = view.state.schedules.some(item => item.project === view.project.id && item.routine);
+  const team = connected && !routines ? '<section class="panel standalone"><div class="panel-heading"><h2>Routines de l’assistant</h2>' +
+    button('Activer les routines', 'prepare-assistant', 'users', 'primary') + '</div><p>Trois planifications : tri des mails toutes les heures, résumé du jour à 8 h et relances à 9 h. Tu peux ensuite les modifier dans Planification.</p></section>' : '';
   const privacy = '<section class="panel standalone"><div class="panel-heading"><h2>Confidentialité</h2>' + button('Modifier', 'assistant-privacy', 'key') + '</div>' +
     '<p>Les mails de ces adresses et domaines, et les conversations marquées confidentielles dans Mails, sont exclus du traitement par les agents.</p>' +
     '<p class="note">' + esc([...(confidential.addresses || []), ...(confidential.domains || []).map(domain => '@' + domain)].join(', ') || 'Aucune règle pour l’instant.') + '</p>' +
@@ -333,7 +335,7 @@ function otherPage(notes) {
       return workflowPage();
     case 'agents':
       return heading('Agents', 'Choisis qui intervient sur ' + view.project.name + '.', '<div class="page-actions">' + (hasDev() && !isPreview ? button('Préparer mon équipe', 'prepare-team', 'users') : '') +
-        button('Ajouter un agent', 'agent', 'plus', 'primary') + '</div>') +
+        (view.project.type === 'assistant' && !items('agents').length ? button('Préparer mon assistant', 'prepare-assistant', 'users', 'primary') : button('Ajouter un agent', 'agent', 'plus', 'primary')) + '</div>') +
         '<section class="panel standalone">' + agentRows(items('agents')) + '</section>' + (hasDev() ? '' : usagePanel());
     case 'repos':
       return heading('Dépôts', 'Associe les clones Git locaux que les agents peuvent consulter.', button('Ajouter un dépôt', 'repo', 'plus', 'primary')) +

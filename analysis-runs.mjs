@@ -133,16 +133,18 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
       // Code mode: outside Dev, an agent that opts in reads the API through a script and receives only its result.
       let gathered;
       if (!dev && !project.sample && agent.codeMode) {
+        const capabilities = capabilitiesFor(project.id, agent.id, module);
         try {
-          gathered = await gatherWithScript({ agent: selected, task: { title, brief }, context: { module, project: project.name, description: project.description },
-            capabilities: capabilitiesFor(project.id, agent.id, module) });
+          gathered = await gatherWithScript({ agent: selected, task: { title, brief }, context: { module, project: project.name, description: project.description }, capabilities });
         } catch (error) {
           if (error.script) commit(next => { belongs(next.runs, id, run.project).script = error.script; });
-          throw error;
+          // Without a sandbox, an agent that has no mail to read works as before; mail is only reachable by script.
+          if (!/^Code mode (indisponible|est désactivé)|LOCAL_AI_TEAM_SANDBOX=off/.test(error.message) || capabilities.mail) throw error;
+          gathered = { unavailable: error.message };
         }
-        commit(next => { belongs(next.runs, id, run.project).script = scriptRecord(gathered); });
+        commit(next => { belongs(next.runs, id, run.project).script = gathered.unavailable ? { attempts: 0, skipped: true, unavailable: gathered.unavailable } : scriptRecord(gathered); });
       }
-      const scriptResult = gathered && !gathered.skipped ? gathered.text : undefined;
+      const scriptResult = gathered && 'text' in gathered ? gathered.text : undefined;
       const rawText = project.sample
         ? await new Promise(resolveText => setTimeout(() => resolveText('Exemple · Dans une mission réelle, ' + agent.name + ' synthétise ici ses observations, les fichiers examinés et les prochaines actions proposées.\n\nAjoute un projet et des dépôts Git locaux pour lancer une analyse réelle.'), 650))
         : !dev ? await runSpaceAnalysis({ project, agent: selected, module, title, brief, memory, prior, scheduled, proposalLimit,

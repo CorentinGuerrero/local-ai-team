@@ -1,4 +1,4 @@
-import { hasDev, workContext } from '../project-modules.mjs';
+import { hasDev, workContext, isAssistant } from '../project-modules.mjs';
 import { randomUUID } from 'node:crypto';
 import { runPrompt } from '../runner.mjs';
 
@@ -36,19 +36,21 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
     agent({ input, project, projectId, id }) {
       const dev = hasDev(project);
       const name = required(input.name, 'Le nom de l’agent');
-      const role = required(input.role, 'Le rôle');
+      // The assistant form only asks for a name, an engine and instructions: the rest is fixed here.
+      const personal = isAssistant(project);
+      const role = personal ? clean(input.role, 120) || belongs(getState().agents, id, projectId)?.role || 'Assistante personnelle' : required(input.role, 'Le rôle');
       if (!Object.hasOwn(agentModels, input.cli)) throw new Error('CLI inconnu.');
       const repoIds = dev && input.repoScope === 'selected'
         ? Object.keys(input).filter(key => key.startsWith('repo:') && input[key] === 'on').map(key => key.slice(5)).filter(repoId => belongs(getState().repos, repoId, projectId))
         : null;
       if (repoIds && !repoIds.length) throw new Error('Sélectionne au moins un dépôt.');
-      const timeout = clean(input.timeoutMinutes, 3);
+      const timeout = input.timeoutMinutes === undefined && id ? String(belongs(getState().agents, id, projectId)?.timeoutMinutes || '') : clean(input.timeoutMinutes, 3);
       if (timeout && !/^([1-9]|[1-5]\d|60)$/.test(timeout)) throw new Error('Le délai doit être compris entre 1 et 60 minutes.');
       if (input.cli === 'ollama' && !modelName(input.model)) throw new Error('Indique un modèle Ollama installé.');
       const security = dev && role.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase() === 'securite';
       if (security && input.cli !== 'ollama') throw new Error('Sélectionne Ollama pour garder les preuves de sécurité en local.');
       const value = { project: projectId, name, role, cli: input.cli, model: modelName(input.model),
-        timeoutMinutes: timeout ? Number(timeout) : null, instructions: clean(input.instructions, 6000), codeMode: input.codeMode === 'on',
+        timeoutMinutes: timeout ? Number(timeout) : null, instructions: clean(input.instructions, 6000), codeMode: personal || input.codeMode === 'on',
         ...(dev ? { security, repoIds, githubBacklog: input.githubBacklog === 'on',
           agenticDevelopment: input.agenticDevelopment === 'on',
           workspaceDevelopment: ['codex', 'claude'].includes(input.cli) && input.workspaceDevelopment === 'on',

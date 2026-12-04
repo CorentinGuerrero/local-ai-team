@@ -124,6 +124,7 @@ function filesPanel(coverage) {
 // Shows the script an agent ran in code mode: what it read, what reached the model, and how it ran.
 function scriptPanel(script) {
   if (!script) return '';
+  if (script.unavailable) return '<p class="note">Code mode indisponible sur cette machine : l’agent a travaillé sans script. ' + esc(script.unavailable) + '</p>';
   if (script.skipped) return '<p class="note">Code mode · l’agent n’a pas eu besoin de lire de données.</p>';
   const saved = script.readChars > (script.resultChars || 0) ? Math.round((script.readChars - script.resultChars) / 4) : 0;
   const facts = script.error ? ['Échec après ' + script.attempts + ' essai(s)'] : [

@@ -114,6 +114,7 @@ export interface ScriptRecord {
   logs?: string[];
   error?: string;
   skipped?: boolean;
+  unavailable?: string;
 }
 
 export interface Run {

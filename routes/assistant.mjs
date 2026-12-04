@@ -47,9 +47,9 @@ export function assistantActions({ assistant, commit, getState, now, tick }) {
       const domains = list(input.domains).map(item => item.replace(/^@/, '')).filter(item => /^[\w.-]+\.[a-z]{2,}$/.test(item));
       commit(next => { next.projects.find(isAssistant).confidential = { addresses, domains }; });
     },
-    prepareAssistant({ input, project }) {
+    prepareAssistant({ input, project, reply }) {
       only(project);
-      if (!assistant.summary().accounts.length) throw new Error('Connecte d’abord un compte Google dans Comptes.');
+      const connected = assistant.summary().accounts.length > 0;
       const engine = ['claude', 'codex', 'copilot', 'ollama'].includes(input.cli) ? input.cli : 'claude';
       const model = String(input.model || '').trim().slice(0, 120);
       if (engine === 'ollama' && !model) throw new Error('Indique le modèle Ollama à utiliser.');
@@ -60,7 +60,7 @@ export function assistantActions({ assistant, commit, getState, now, tick }) {
             timeoutMinutes: null, codeMode: true, instructions: 'Tu m’aides à tenir mes mails et mon agenda. Tu prépares, je valide et j’envoie. Écris dans mon ton, sans formules creuses.' };
           next.agents.push(agent);
         }
-        for (const routine of assistantRoutines) {
+        for (const routine of connected ? assistantRoutines : []) {
           if (next.schedules.some(item => item.project === project.id && item.routine === routine.key)) continue;
           next.schedules.push({ id: randomUUID(), project: project.id, module: 'assistant', routine: routine.key, agent: agent.id, model: '', title: routine.title,
             instructions: routine.instructions, day: routine.day, time: routine.time, active: true, proposalMode: false, proposalLimit: 3, pendingLimit: 9,
@@ -68,6 +68,7 @@ export function assistantActions({ assistant, commit, getState, now, tick }) {
         }
       });
       tick();
+      return reply(200, { routines: connected });
     },
   };
 }

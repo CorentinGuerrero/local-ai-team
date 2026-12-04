@@ -487,7 +487,10 @@ document.addEventListener('submit', async event => {
     else if (config.action === 'objectiveApprove') location.hash = detailRoute('mission', result.id);
     else if (config.action === 'postIdea') { location.hash = 'communication'; toast('Idée notée : le brouillon est en rédaction.'); }
     else if (config.action === 'postRelease') toast('Release publiée sur GitHub.');
-    else if (config.action === 'prepareAssistant') { location.hash = workspaceRoute('schedules'); toast('Assistant préparé.'); }
+    else if (config.action === 'prepareAssistant') {
+      location.hash = workspaceRoute(result.routines ? 'schedules' : 'accounts');
+      toast(result.routines ? 'Assistante et routines prêtes.' : 'Assistante prête. Connecte ta messagerie pour activer ses routines.');
+    }
     else if (config.action === 'prepareTeam') { location.hash = 'agents'; toast(result.added ? 'Équipe préparée.' : 'Les deux rôles sont déjà configurés.'); }
     else if (config.action === 'memoryImport') toast(result.message);
     else if (config.action === 'audit') { location.hash = 'activity'; toast('Analyse confiée à l’équipe.'); }

@@ -119,7 +119,15 @@ return due.map(item => item.subject);`,
   const witness = (await state()).agents.find(item => item.name === 'Témoin').id;
   assert.equal(capabilitiesFor(project, witness).mail, undefined);
   assert.match((await action('googleConnect', {}, 400)).error, /Client ID/);
-  await action('prepareAssistant', { cli: 'ollama', model: 'fixture' }, 400);
+  // Without an account, the assistant is prepared alone; its routines wait for the connection.
+  assert.deepEqual(await action('prepareAssistant', { cli: 'ollama', model: 'fixture' }), { routines: false });
+  let prepared = await state();
+  assert.equal(prepared.agents.filter(item => item.starter === 'assistant').length, 1);
+  assert.equal(prepared.schedules.filter(item => item.project === project).length, 0);
+  // The simplified form fixes the role and turns code mode on.
+  await action('agent', { name: 'Simple', cli: 'ollama', model: 'fixture', instructions: 'Signe Corentin.' });
+  prepared = await state();
+  assert.deepEqual((({ role, codeMode }) => ({ role, codeMode }))(prepared.agents.find(item => item.name === 'Simple')), { role: 'Assistante personnelle', codeMode: true });
   await action('googleClient', { clientId: 'pas-un-client', clientSecret: 'x' }, 400);
   await action('googleClient', { clientId: '123-abc.apps.googleusercontent.com', clientSecret: 'client-secret-456' });
   await act({ action: 'googleClient', project: site, clientId: '123-abc.apps.googleusercontent.com', clientSecret: 'x' }, 400);
@@ -157,8 +165,9 @@ return due.map(item => item.subject);`,
   await action('assistantPrivacy', { addresses: '', domains: 'banque.fr' });
 
   // The starting routines: one agent in code mode, triage every hour, summary and follow-ups each morning.
-  await action('prepareAssistant', { cli: 'ollama', model: 'fixture' });
+  assert.deepEqual(await action('prepareAssistant', { cli: 'ollama', model: 'fixture' }), { routines: true });
   let current = await state();
+  assert.equal(current.agents.filter(item => item.starter === 'assistant').length, 1);
   const iris = current.agents.find(item => item.project === project && item.starter === 'assistant');
   assert.equal(iris.codeMode, true);
   const routines = Object.fromEntries(current.schedules.filter(item => item.project === project).map(item => [item.title, item]));
@@ -260,6 +269,6 @@ test('the Accounts and Mails pages guide the person before and after the connect
   assert.match(mailsPage(), /Aucun compte connecté[\s\S]*#assistant\/accounts/);
   view.project = { ...view.project, google: { configured: true, redirectUri: 'x' }, accounts: [{ id: 'g', email: 'moi@exemple.fr', connected: '2026-12-01T10:00:00Z' }],
     mails: [{ id: 'm1', subject: '<Devis>', from: 'ana@client.fr', date: '2026-12-01T10:00:00Z', label: 'à traiter', waitingUntil: null, confidential: false }] };
-  assert.match(accountsPage(), /Changer de compte[\s\S]*moi@exemple\.fr[\s\S]*Préparer mon assistant/);
+  assert.match(accountsPage(), /Changer de compte[\s\S]*moi@exemple\.fr[\s\S]*Activer les routines/);
   assert.match(mailsPage(), /&lt;Devis&gt;[\s\S]*à traiter[\s\S]*Attendre une réponse[\s\S]*Lier à un projet/);
 });

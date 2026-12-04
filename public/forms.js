@@ -49,6 +49,8 @@ function moduleField(current) {
   return select('module', 'Module', options.map(module => [module, moduleLabels[module]]), current);
 }
 
+const advancedTimeout = data => '<details class="advanced"><summary>Options avancées</summary>' +
+  field('timeoutMinutes', 'Délai maximal par appel au moteur · minutes', data.timeoutMinutes || '', { required: false, type: 'number', placeholder: '5' }) + '</details>';
 function openForm(action, id) {
   if ((action === 'run' || action === 'schedule') && !items('agents').length) {
     show('Ajoute un premier agent', 'Une mission doit être confiée à un agent.', button('Configurer un agent', 'agent', 'plus', 'primary'));
@@ -132,7 +134,7 @@ function openForm(action, id) {
       break;
     }
     case 'prepare-assistant':
-      show('Préparer mon assistant', 'Une assistante en code mode et ses trois routines.',
+      show('Préparer mon assistant', view.project.accounts?.length ? 'Une assistante et ses trois routines : tri des mails, résumé du jour, relances.' : 'Une assistante prête à l’emploi. Ses routines s’activeront quand tu auras connecté ta messagerie.',
         select('cli', 'Moteur d’exécution', Object.entries(engines), 'claude') +
         field('model', 'Modèle (facultatif, requis pour Ollama)', '', { required: false }) +
         '<p class="note">Avec Ollama, le contenu des mails reste sur ta machine. Les autres moteurs l’envoient à leur fournisseur.</p>', { action: 'prepareAssistant', submit: 'Préparer' });
@@ -221,13 +223,35 @@ function openForm(action, id) {
     }
     case 'agent': {
       const data = items('agents').find(item => item.id === id) || {};
+      if (view.project.type === 'assistant') {
+        show(data.id ? 'Configurer ' + data.name : 'Ajouter une assistante', 'Elle lit tes mails et ton agenda par un script en bac à sable, et prépare des brouillons que tu envoies toi-même.',
+          field('name', 'Nom', data.name ?? 'Iris', { placeholder: 'Ex. Iris' }) +
+          select('cli', 'Moteur d’exécution', Object.entries(engines), data.cli) +
+          modelField('model', 'Modèle', data.model, 'cli', data.cli || 'claude', false) +
+          '<p class="note">Avec Ollama, le contenu de tes mails reste sur ta machine. Claude, Codex et Copilot l’envoient à leur fournisseur.</p>' +
+          area('instructions', 'Consignes', data.instructions, 'Ton, signature, règles de tri. Ex. Tutoie mes proches, vouvoie les clients. Signe « Corentin ». Les factures vont dans « à lire ».') +
+          advancedTimeout(data) + removeButton('Supprimer l’assistante', 'agent-remove', data.id), { action, id: data.id });
+        break;
+      }
+      if (!hasDev()) {
+        show(data.id ? 'Configurer ' + data.name : 'Ajouter un rédacteur', 'Il prépare des brouillons dans ta voix. Tu relis et tu publies toi-même.',
+          '<div class="form-grid">' + field('name', 'Nom', data.name ?? 'Léa', { placeholder: 'Ex. Léa' }) +
+          field('role', 'Rôle', data.role ?? 'Rédacteur', { placeholder: 'Ex. Rédacteur' }) + '</div>' +
+          select('cli', 'Moteur d’exécution', Object.entries(engines), data.cli) +
+          modelField('model', 'Modèle', data.model, 'cli', data.cli || 'claude', false) +
+          '<label class="check-field"><input name="codeMode" type="checkbox"' + (data.codeMode ? ' checked' : '') +
+          '> Code mode · rassemble l’activité utile par un script avant d’écrire, pour moins de tokens</label>' +
+          area('instructions', 'Consignes', data.instructions, 'Voix et sujets à éviter. Ex. Phrases courtes, à la première personne. Pas de jargon. Ne parle jamais des clients par leur nom.') +
+          advancedTimeout(data) + removeButton('Supprimer l’agent', 'agent-remove', data.id), { action, id: data.id });
+        break;
+      }
       show(data.id ? 'Configurer ' + data.name : 'Ajouter un agent', 'Définis son rôle, le CLI et les consignes à suivre.',
         '<div class="form-grid">' + field('name', 'Nom', data.name, { placeholder: 'Ex. Alex' }) +
         field('role', 'Rôle', data.role, { placeholder: 'Ex. Product Manager' }) + '</div>' +
         select('cli', 'Moteur d’exécution', Object.entries(engines), data.cli) +
         modelField('model', 'Modèle', data.model, 'cli', data.cli || 'claude', false) +
-        (view.project.type === 'assistant' || modulesOf(view.project).includes('communication') ? '<label class="check-field"><input name="codeMode" type="checkbox"' + (data.codeMode ? ' checked' : '') +
-        '> Code mode · l’agent lit les données par un script en bac à sable et ne reçoit que le résultat utile (assistant et communication)</label>' : '') +
+        (modulesOf(view.project).includes('communication') ? '<label class="check-field"><input name="codeMode" type="checkbox"' + (data.codeMode ? ' checked' : '') +
+        '> Code mode · l’agent lit les données par un script en bac à sable et ne reçoit que le résultat utile (communication)</label>' : '') +
         (hasDev() ? '<label class="check-field"><input name="agenticDevelopment" type="checkbox"' + (data.agenticDevelopment ? ' checked' : '') +
         '> Développement agentique · exploration, édition et tests en conteneur hors réseau</label>' +
         '<label class="check-field" data-workspace-development' + (['codex', 'claude'].includes(data.cli) ? '' : ' hidden') +
