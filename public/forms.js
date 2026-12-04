@@ -136,7 +136,7 @@ function openForm(action, id) {
     case 'prepare-assistant':
       show('Préparer mon assistant', view.project.accounts?.length ? 'Une assistante et ses trois routines : tri des mails, résumé du jour, relances.' : 'Une assistante prête à l’emploi. Ses routines s’activeront quand tu auras connecté ta messagerie.',
         select('cli', 'Moteur d’exécution', Object.entries(engines), 'claude') +
-        field('model', 'Modèle (facultatif, requis pour Ollama)', '', { required: false }) +
+        '<div id="team-model">' + modelField('model', 'Modèle facultatif', '', 'cli', 'claude', false) + '</div>' +
         '<p class="note">Avec Ollama, le contenu des mails reste sur ta machine. Les autres moteurs l’envoient à leur fournisseur.</p>', { action: 'prepareAssistant', submit: 'Préparer' });
       break;
     case 'prepare-team':

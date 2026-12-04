@@ -367,7 +367,7 @@ document.addEventListener('change', async event => {
     toggleManualPullNumber(pullForm, manual);
     if (manual) pullForm.elements.number.focus();
   }
-  if (view.activeForm?.action === 'prepareTeam' && event.target.name === 'cli') {
+  if (['prepareTeam', 'prepareAssistant'].includes(view.activeForm?.action) && event.target.name === 'cli') {
     if (event.target.value === 'ollama') void loadTeamModels();
     else {
       byId('team-model').innerHTML = modelField('model', 'Modèle facultatif', '', 'cli', event.target.value, false);
