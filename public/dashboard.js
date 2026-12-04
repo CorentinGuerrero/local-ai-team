@@ -334,7 +334,7 @@ function otherPage(notes) {
     case 'workflow':
       return workflowPage();
     case 'agents':
-      return heading('Agents', 'Choisis qui intervient sur ' + view.project.name + '.', '<div class="page-actions">' + (hasDev() && !isPreview ? button('Préparer mon équipe', 'prepare-team', 'users') : '') +
+      return heading(view.project.type === 'assistant' ? 'Assistante' : 'Agents', view.project.type === 'assistant' ? 'Son moteur, son ton et ses consignes.' : 'Choisis qui intervient sur ' + view.project.name + '.', '<div class="page-actions">' + (hasDev() && !isPreview ? button('Préparer mon équipe', 'prepare-team', 'users') : '') +
         (view.project.type === 'assistant' && !items('agents').length ? button('Préparer mon assistant', 'prepare-assistant', 'users', 'primary') : button('Ajouter un agent', 'agent', 'plus', 'primary')) + '</div>') +
         '<section class="panel standalone">' + agentRows(items('agents')) + '</section>' + (hasDev() ? '' : usagePanel());
     case 'repos':
@@ -347,7 +347,7 @@ function otherPage(notes) {
           button('Dissocier', 'repo-remove', '', 'secondary', repo.id) + '</div></div>').join('') + '</div>' :
           empty('branch', 'Aucun dépôt associé', 'Ajoute le chemin d’un dépôt Git déjà cloné sur ta machine.')) + '</section>';
     case 'schedules':
-      return heading('Planification', 'Choisis une heure fixe ou laisse la mission démarrer dès que l’agent est libre.', button('Planifier une mission', 'schedule', 'plus', 'primary')) +
+      return heading(view.project.type === 'assistant' ? 'Routines' : 'Planification', view.project.type === 'assistant' ? 'Ce que ton assistante fait d’elle-même : tri, résumé du jour, relances.' : 'Choisis une heure fixe ou laisse la mission démarrer dès que l’agent est libre.', button(view.project.type === 'assistant' ? 'Ajouter une routine' : 'Planifier une mission', 'schedule', 'plus', 'primary')) +
         '<section class="panel standalone">' + scheduleRows(items('schedules')) + '</section>';
     case 'inbox': {
       const options = [['pending', 'À examiner'], ['accepted', 'Retenues'], ['dismissed', 'Écartées']];

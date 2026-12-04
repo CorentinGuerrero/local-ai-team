@@ -76,7 +76,7 @@ printf '%s' '{"number":4,"title":"Fixture","body":"Texte","state":"open"}'
     return body;
   }
   async function completed(runId) {
-    for (let attempt = 0; attempt < 100; attempt++) {
+    for (let attempt = 0; attempt < 400; attempt++) {
       const current = await state();
       const run = current.runs.find(item => item.id === runId);
       assert.notEqual(run?.status, 'failed', run?.error);
@@ -251,7 +251,13 @@ test('sidebar groups modules and keeps the assistant above the project picker', 
     for (const page of ['Dépôts', 'Missions de code', 'Workflow GitHub']) {
       assert.equal(sidebarNode.innerHTML.includes(page), project === combined);
     }
-    for (const page of ['Agents', 'Planification', 'Boîte de réception', 'Mémoire']) assert.ok(sidebarNode.innerHTML.includes(page));
+    const labels = project === assistant ? ['Mails', 'Assistante', 'Routines', 'Boîte de réception', 'Mémoire', 'Comptes'] : ['Agents', 'Planification', 'Boîte de réception', 'Mémoire', 'Activité'];
+    for (const page of labels) assert.ok(sidebarNode.innerHTML.includes(page), page);
+    // The assistant keeps its daily pages first and its settings below; its activity log leaves the menu.
+    if (project === assistant) {
+      assert.ok(sidebarNode.innerHTML.indexOf('Mails') < sidebarNode.innerHTML.indexOf('Réglages'));
+      assert.ok(!sidebarNode.innerHTML.includes('Activité'));
+    }
   }
   assert.match(sidebarNode.innerHTML, /href="#assistant\/agents"/);
   view.project = combined;

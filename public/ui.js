@@ -40,11 +40,16 @@ const moduleLabels = { dev: 'Dev', communication: 'Communication', assistant: 'M
 const sharedPages = new Set(['overview', 'discussions', 'agents', 'schedules', 'inbox', 'memory', 'activity']);
 const modulesOf = project => project?.type === 'assistant' ? [] : project?.modules ?? ['dev'];
 const hasDev = () => modulesOf(view.project).includes('dev');
-const pageGroups = () => [
+const page = key => pages.find(([name]) => name === key);
+// The assistant shows what serves every day first, then its settings. Activity stays reachable by its link.
+const assistantGroups = () => [
+  ['', [page('overview'), ['mails', 'mail', 'Mails'], page('discussions'), page('inbox')].filter(Boolean)],
+  ['Réglages', [['agents', 'users', 'Assistante'], ['schedules', 'calendar', 'Routines'], page('memory'), ['accounts', 'key', 'Comptes']]],
+];
+const pageGroups = () => view.project?.type === 'assistant' ? assistantGroups() : [
   ['', pages.filter(([key]) => sharedPages.has(key) && (view.project || key === 'overview'))],
   ...(view.project && hasDev() ? [['Dev', pages.filter(([key]) => !sharedPages.has(key))]] : []),
   ...(view.project && modulesOf(view.project).includes('communication') ? [['Communication', [['communication', 'chat', 'Publications']]]] : []),
-  ...(view.project?.type === 'assistant' ? [['Mails et agenda', [['mails', 'mail', 'Mails'], ['accounts', 'key', 'Comptes']]]] : []),
 ];
 const workspaceRoute = key => view.project?.type === 'assistant' ? 'assistant/' + key : key;
 const workspaceById = id => view.state.projects.find(project => project.id === id) || (view.state.assistant?.id === id ? view.state.assistant : undefined);
