@@ -1,4 +1,4 @@
-import { button, chip, dateLabel, quotaNote, empty, esc, heading, icon, isPreview, items, jobAgent, filesPanel, memoryPanel, route, runLabels, section, taskLabels, view } from './ui.js';
+import { button, chip, dateLabel, quotaNote, empty, esc, heading, icon, isPreview, items, jobAgent, filesPanel, memoryPanel, prose, route, runLabels, section, taskLabels, view } from './ui.js';
 
 function taskRows(list, decisions = false) {
   if (!list.length) return empty('changes', 'Aucune mission de code', 'Confie une évolution à deux agents ou ouvre une revue sur une PR existante.');
@@ -66,13 +66,13 @@ function objectivePage(run) {
   return (goal.discussionId ? route(detailRoute('discussion', goal.discussionId), 'Revenir à la discussion') : route('objectives', 'Tous les objectifs')) + heading(run.title, goalState(run)[1],
     !isPreview && goalState(run)[0] === 'decision' ? button('Annuler l’objectif', 'goal-cancel', '', 'secondary', run.id) : '') +
     section('Brief', [run.agent, goal.developer, goal.reviewer].map(id => esc(jobAgent(id)?.name || 'Agent supprimé')).join(' → '),
-      '<div class="result">' + esc(run.instructions) + '</div>' + (goal.criterion ? '<p><strong>Critère de réussite</strong></p><p>' +
+      prose(run.instructions) + (goal.criterion ? '<p><strong>Critère de réussite</strong></p><p>' +
         esc(goal.criterion) + '</p>' : '')) +
     (run.memoryUsed ? memoryPanel(run.memoryUsed, 'Mémoire transmise au responsable') : goal.lessons?.length ? '<details class="panel applied-memory"><summary>Mémoire transmise au responsable</summary><ul>' +
       goal.lessons.map(text => '<li>' + esc(text) + '</li>').join('') + '</ul></details>' : '') +
     filesPanel(run.files) +
     (goal.plan ? section('Plan du responsable', goal.mode === 'draft' ? 'Livraison autorisée en PR brouillon' : 'Publication manuelle',
-      '<div class="result">' + esc(goal.plan) + '</div>' +
+      prose(goal.plan) +
       (goal.question ? '<p class="note">' + esc(goal.question) + '</p>' : '') + (goal.answer ? '<p>Décision · ' + esc(goal.answer) + '</p>' : '') +
       (!task && run.status === 'done' ? button('Examiner le plan', 'goal-approve', 'check', 'primary', run.id) : '')) : '') +
     (task ? section('Mission de livraison', 'Développement, tests et revue', taskRows([task])) : '') +
@@ -86,7 +86,7 @@ function objectivePage(run) {
     (goal.deliveries?.length ? section('Historique des livraisons', '',
       goal.deliveries.map(delivery => '<details class="issue-triage-row"><summary>' + esc(dateLabel(delivery.date) + ' · ' +
         (delivery.result === 'met' ? 'Critère atteint' : delivery.result === 'closed' ? 'PR fermée sans fusion' : 'Suite demandée')) + '</summary><p>' + esc(delivery.verification) + '</p>' +
-        '<div class="result">' + esc(delivery.plan) + '</div>' + route(detailRoute('mission', delivery.task), 'Voir la mission') + '</details>').join('')) : '') +
+        prose(delivery.plan) + route(detailRoute('mission', delivery.task), 'Voir la mission') + '</details>').join('')) : '') +
     (run.status === 'failed' ? section('Plan interrompu', esc(run.error), button('Reprendre', 'goal-retry', 'play', 'secondary', run.id)) : '');
 }
 
@@ -104,9 +104,9 @@ function discussionPage(first) {
   return route('discussions', 'Toutes les discussions') +
     heading(first.title, [agent?.name || 'Agent supprimé', agent?.role, repo?.name || (first.discussion.repo ? 'Dépôt dissocié' : 'Contexte du projet')].filter(Boolean).join(' · '), action) +
     '<section class="panel discussion"><ol class="discussion-turns" aria-label="Messages">' + [...turns].reverse().map(turn =>
-      '<li><article class="discussion-message user"><strong>Toi</strong><p>' + esc(turn.instructions) + '</p></article>' +
+      '<li><article class="discussion-message user"><strong>Toi</strong>' + prose(turn.instructions) + '</article>' +
       '<article class="discussion-message"><strong>' + esc(agent?.name || 'Agent') + '</strong>' +
-      (turn.discussion.reply ? '<p>' + esc(turn.discussion.reply) + '</p>' :
+      (turn.discussion.reply ? prose(turn.discussion.reply) :
         '<p role="status">' + esc(turn.error || (turn.status === 'queued' ? quotaNote(turn) || 'En attente de l’agent…' : 'Réponse en cours…')) + '</p>' +
         (agent && !busy && turn.id === turns[0].id && turn.status === 'failed'
           ? button('Réessayer', 'retry-analysis', 'play', 'secondary', turn.id) : '')) + memoryPanel(turn.memoryUsed) + '</article></li>').join('') + '</ol>' +
@@ -173,12 +173,12 @@ function taskDetail(task) {
     (task.status === 'queued' ? '<p>' + esc(quotaNote(task) || 'La mission démarrera quand les agents affectés seront disponibles.') + '</p>' +
       (task.waiting && !task.waiting.daily && !isPreview ? button('Reprendre maintenant', 'resume-engine', 'play', 'secondary', task.waiting.engine) : '') : '') +
     (task.automatic?.detail ? '<p class="note">' + esc(task.automatic.detail) + '</p>' : '') +
-    (task.summary ? '<p>' + esc(task.summary) + '</p>' : '') +
+    (task.summary ? prose(task.summary) : '') +
     (tests.length ? '<div><h3>' + (task.tests?.length ? 'Tests' : 'Tests du passage précédent') + '</h3>' + tests.map(test => '<details class="diff"><summary>' + esc(test.repo) + ' · ' +
       esc(test.infrastructure ? 'Bloqués' : { passed: 'Réussis', failed: 'Échec', skipped: 'À configurer' }[test.state]) +
       (test.state !== 'skipped' ? ' · ' + (test.mode === 'local' ? 'Sur cette machine' : 'Conteneur') : '') + '</summary><pre>' +
       esc([test.command, test.note, test.output].filter(Boolean).join('\n\n')) + '</pre></details>').join('') + '</div>' : '') +
-    (reviewComment ? '<div><h3>' + (task.review ? 'Revue du tech lead' : 'Revue du passage précédent') + '</h3><div class="result">' + esc(reviewComment) + '</div>' +
+    (reviewComment ? '<div><h3>' + (task.review ? 'Revue du tech lead' : 'Revue du passage précédent') + '</h3>' + prose(reviewComment) +
       (task.review?.comments?.length ? '<ul class="review-lines">' + task.review.comments.map(item => '<li><code>' + esc(item.path + ':' + item.line) + '</code> ' + esc(item.body) + '</li>').join('') + '</ul>' : '') +
       '</div>' : '') +
     comparisonTable(task) + memoryPanel(task.memoryUsed, 'Mémoire transmise aux agents') +

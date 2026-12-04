@@ -1,5 +1,5 @@
 import { detailRoute, discussionTurns } from './missions.js';
-import { api, button, byId, chip, dateLabel, filesPanel, memoryPanel, quotaNote, days, dialog, engines, esc, icon, isPreview, items, jobAgent, modelSuggestions, modes, removeButton, roleScripts, route, view } from './ui.js';
+import { api, button, byId, chip, dateLabel, filesPanel, memoryPanel, prose, quotaNote, days, dialog, engines, esc, icon, isPreview, items, jobAgent, modelSuggestions, modes, removeButton, roleScripts, route, view } from './ui.js';
 
 const field = (name, label, value = '', { placeholder = '', required = true, type = 'text' } = {}) =>
   '<label>' + label + '<input name="' + name + '" type="' + type + '" value="' + esc(value) + '" placeholder="' + esc(placeholder) + '"' + (required ? ' required' : '') + '></label>';
@@ -460,8 +460,8 @@ function detail(action, id) {
     const published = /^https:\/\/github\.com\//.test(draft.url || '');
     const openIssue = published ? '<a class="text-link" href="' + esc(draft.url) +
       '" target="_blank" rel="noreferrer">Ouvrir l’issue GitHub</a>' : '';
-    return '<div class="issue-triage-row"><details><summary>' + esc((draft.number ? draft.number + '. ' : '') + draft.title) + '</summary><p class="note">' + esc(draft.origin) + '</p><div class="result">' +
-      esc(draft.text) + '</div></details>' +
+    return '<div class="issue-triage-row"><details><summary>' + esc((draft.number ? draft.number + '. ' : '') + draft.title) + '</summary><p class="note">' + esc(draft.origin) + '</p>' +
+      prose(draft.text) + '</details>' +
       (draft.task ? route(detailRoute('mission', draft.task), 'Suivre la mission') :
         draft.state === 'sending' ? chip('Publication en cours') :
         draft.status === 'dismissed' ? chip('Écartée') + button('Remettre à examiner', 'draft-pending', '', 'secondary', draft.id) :
@@ -471,7 +471,7 @@ function detail(action, id) {
       (draft.reason ? '<p class="note">' + esc(draft.reason) + '</p>' : '') +
       (draft.error ? '<p class="form-error">' + esc(draft.error) + '</p>' : '') + '</div>';
   }).join('');
-  show(source.title, jobAgent(source.agent)?.name || 'Résultat de mission', (source.confidential ? '<p class="note">Constat de sécurité confidentiel · boîte de réception locale</p>' : '') + '<div class="result">' + esc(source.text) + '</div>' + memoryPanel(items('runs').find(run => run.id === source.run)?.memoryUsed) + filesPanel(items('runs').find(run => run.id === source.run)?.files) +
+  show(source.title, jobAgent(source.agent)?.name || 'Résultat de mission', (source.confidential ? '<p class="note">Constat de sécurité confidentiel · boîte de réception locale</p>' : '') + prose(source.text) + memoryPanel(items('runs').find(run => run.id === source.run)?.memoryUsed) + filesPanel(items('runs').find(run => run.id === source.run)?.files) +
     (draftRows ? '<section class="issue-triage" data-proposal="' + esc(id) + '"><h3>Propositions d’issues</h3>' + draftRows + '</section>' : '') +
     (created.length ? '<section class="issue-triage" data-proposal="' + esc(id) + '"><h3>Issues créées par l’agent</h3>' +
       '<p class="note">Les choix sont enregistrés dans Local AI Team. Les issues restent ouvertes sur GitHub.</p>' +
