@@ -333,7 +333,9 @@ const { startTask, compareTask, executeTask, sendTask, prepareGithubCorrection, 
   taskUpdate, memoryContext, mergeTrace, addJournal, addLessons, journalEntry, releaseRevisions, missionDir, revisionsDir, intakeDir, testDir,
 });
 const { dispatchObjective, sendIssue, taskFromIssue, launchingDrafts, launchDraft, criterionChecks, recordObjectiveResult, checkObjective, refreshOutcomes } = createObjectives({ getState, startTask, commit, belongs, now, required, scopedRepos, activeTask, drainQueue, nextQueueOrder, addJournal, journalEntry, testDir });
-const { launch, discussionTurns, discussionMessages, executeRun, issueDraft, recoverableProposals } = createAnalysisRuns({ notify, getState, commit, belongs, now, memory, missionDir, intakeDir, scopedRepos, drainQueue, nextQueueOrder, memoryContext, addJournal, addLessons, dispatchObjective });
+const { launch, discussionTurns, discussionMessages, executeRun, issueDraft, recoverableProposals } = createAnalysisRuns({ notify, getState, commit, belongs, now, memory, missionDir, intakeDir, scopedRepos, drainQueue, nextQueueOrder, memoryContext, addJournal, addLessons, dispatchObjective,
+  // Defined further down: read lazily when a run starts.
+  capabilitiesFor: (...args) => capabilitiesFor(...args) });
 const { automationPolls, automationAllowed, configureAutomation, pollAutomation } = createAutomation({
   getState, commit, belongs, now, clean, scopedRepos, activeTask, issueVersion, sendTask, taskFromIssue, journalEntry, releaseRevisions,
   async runCorrection(task, repo, access, feedback, claim) {

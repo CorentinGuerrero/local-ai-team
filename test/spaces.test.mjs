@@ -47,6 +47,7 @@ printf '%s' '{"number":4,"title":"Fixture","body":"Texte","state":"open"}'
     }
     const { prompt } = JSON.parse(options.body);
     if (prompt.startsWith('Sélectionne les fichiers')) return Response.json({ response: '{"files":[]}' });
+    if (prompt.startsWith('Code mode.')) return Response.json({ response: '```js\nconst { notes } = await api.memory.read();\nconsole.log("lu");\nreturn notes.trim();\n```' });
     contexts.push(JSON.parse(prompt.split('\n\n').at(-1)));
     const output = '## Proposition 1 : Résultat\nUn texte à valider.';
     return Response.json({ response: output });
@@ -176,6 +177,18 @@ printf '%s' '{"number":4,"title":"Fixture","body":"Texte","state":"open"}'
         await action('discussionDeliver', { id: thread, developer: agent, reviewer: agent }, 400);
         assert.ok(notifications.some(item => item.link.endsWith('/#inbox/' + project + '/' + result.id)));
         if (personal) {
+          // Code mode: the agent reads the API through a sandboxed script and receives only its result.
+          process.env.LOCAL_AI_TEAM_SANDBOX = 'process';
+          await action('agent', { id: agent, name: agentName, role: 'Spécialiste', cli: 'ollama', model: 'fixture', codeMode: 'on' });
+          await action('schedule', { title: 'Script ' + module, agent, day: 'available', active: 'on', proposalMode: 'on' });
+          const scripted = (await state()).runs.find(item => item.title === 'Script ' + module);
+          await completed(scripted.id);
+          const done = (await state()).runs.find(item => item.id === scripted.id);
+          assert.equal(done.script.calls, 1);
+          assert.deepEqual(done.script.logs, ['lu']);
+          assert.equal(done.script.backend, 'process');
+          assert.equal(contexts.at(-1).scriptResult, 'Notes pour assistant');
+          assert.equal(contexts.at(-1).projects, undefined);
           assert.ok(analysisContext.projects.some(item => item.name === 'Projet historique'));
           assert.throws(() => capabilitiesFor(project, agent, 'dev'), /désactivé/);
         } else {
@@ -212,7 +225,12 @@ test('sidebar groups modules and keeps the assistant above the project picker', 
   const dialogNode = { showModal() {} };
   globalThis.document = { getElementById: id => id === 'sidebar' ? sidebarNode : dialogNode };
   t.after(() => { delete globalThis.document; });
-  const { view } = await import('../public/ui.js');
+  const { scriptPanel, view } = await import('../public/ui.js');
+  const panel = scriptPanel({ code: 'return 1;', attempts: 2, calls: 3, durationMs: 1200, readChars: 40_000, resultChars: 400, backend: 'process', networkIsolated: false, logs: ['<b>'] });
+  assert.match(panel, /3 appel\(s\) à l’API · 1,2 s · lu 40\u202f000 car\. · transmis 400 car\. · ≈ 9\u202f900 tokens évités · 2 essais/);
+  assert.match(panel, /le réseau du script n’était pas coupé/);
+  assert.match(panel, /&lt;b&gt;/);
+  assert.match(scriptPanel({ code: 'x', attempts: 3, error: 'boum' }), /Échec après 3 essai\(s\)[\s\S]*boum/);
   const { sidebar, otherPage } = await import('../public/dashboard.js');
   const { openForm } = await import('../public/forms.js');
   const combined = { id: 'app', name: 'Mon projet', modules: ['dev', 'communication'] };

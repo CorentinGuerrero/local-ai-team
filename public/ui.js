@@ -118,6 +118,22 @@ function filesPanel(coverage) {
     (repo.read.length + repo.truncated.length ? '' : '<p class="note">Aucun contenu de fichier transmis.</p>')).join('') + '</details>';
 }
 
+// Shows the script an agent ran in code mode: what it read, what reached the model, and how it ran.
+function scriptPanel(script) {
+  if (!script) return '';
+  if (script.skipped) return '<p class="note">Code mode · l’agent n’a pas eu besoin de lire de données.</p>';
+  const saved = script.readChars > (script.resultChars || 0) ? Math.round((script.readChars - script.resultChars) / 4) : 0;
+  const facts = script.error ? ['Échec après ' + script.attempts + ' essai(s)'] : [
+    script.calls + ' appel(s) à l’API', (script.durationMs / 1000).toFixed(1).replace('.', ',') + ' s',
+    'lu ' + script.readChars.toLocaleString('fr-FR') + ' car.', 'transmis ' + script.resultChars.toLocaleString('fr-FR') + ' car.',
+    ...(saved ? ['≈ ' + saved.toLocaleString('fr-FR') + ' tokens évités'] : []), script.attempts > 1 ? script.attempts + ' essais' : ''];
+  return '<details class="panel applied-memory script-panel"><summary>Script exécuté · ' + esc(facts.filter(Boolean).join(' · ')) + '</summary>' +
+    (script.error ? '<p class="form-error">' + esc(script.error) + '</p>' : '') +
+    (script.backend === 'process' && !script.networkIsolated ? '<p class="note">Bac à sable sans conteneur : le réseau du script n’était pas coupé.</p>' : '') +
+    '<pre><code>' + esc(script.code) + '</code></pre>' +
+    (script.logs?.length ? '<h3>Journal du script</h3><pre>' + esc(script.logs.join('\n')) + '</pre>' : '') + '</details>';
+}
+
 // Writes a view. A navigation replaces the markup; a refresh after a state change morphs it, so
 // open <details>, focus, selection, scroll and anything typed in a field survive the update.
 const preservedAttributes = { DETAILS: ['open'], INPUT: ['value', 'checked'], TEXTAREA: ['value'], OPTION: ['selected'], SELECT: ['value'] };
@@ -159,4 +175,4 @@ function toast(message, error = false) {
   timer = setTimeout(() => { box.hidden = true; }, 4500);
 }
 
-export { api, avatar, button, byId, chip, filesPanel, memoryPanel, prose, paint, dateLabel, quotaNote, days, dialog, empty, engines, esc, heading, icon, isPreview, items, jobAgent, modelSuggestions, modes, pages, moduleLabels, modulesOf, hasDev, pageGroups, workspaceRoute, workspaceById, inboxItems, removeButton, responseBody, roleScripts, route, runLabels, section, taskLabels, testScripts, toast, view };
+export { api, avatar, button, byId, chip, filesPanel, scriptPanel, memoryPanel, prose, paint, dateLabel, quotaNote, days, dialog, empty, engines, esc, heading, icon, isPreview, items, jobAgent, modelSuggestions, modes, pages, moduleLabels, modulesOf, hasDev, pageGroups, workspaceRoute, workspaceById, inboxItems, removeButton, responseBody, roleScripts, route, runLabels, section, taskLabels, testScripts, toast, view };

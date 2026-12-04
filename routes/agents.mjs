@@ -48,7 +48,7 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
       const security = dev && role.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase() === 'securite';
       if (security && input.cli !== 'ollama') throw new Error('Sélectionne Ollama pour garder les preuves de sécurité en local.');
       const value = { project: projectId, name, role, cli: input.cli, model: modelName(input.model),
-        timeoutMinutes: timeout ? Number(timeout) : null, instructions: clean(input.instructions, 6000),
+        timeoutMinutes: timeout ? Number(timeout) : null, instructions: clean(input.instructions, 6000), codeMode: input.codeMode === 'on',
         ...(dev ? { security, repoIds, githubBacklog: input.githubBacklog === 'on',
           agenticDevelopment: input.agenticDevelopment === 'on',
           workspaceDevelopment: ['codex', 'claude'].includes(input.cli) && input.workspaceDevelopment === 'on',

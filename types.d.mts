@@ -59,6 +59,8 @@ export interface Agent {
   agenticDevelopment?: boolean;
   githubBacklog?: boolean;
   security?: boolean;
+  /** Outside Dev, reads data through a sandboxed script (code-mode.mjs). */
+  codeMode?: boolean;
   [key: string]: any;
 }
 
@@ -100,6 +102,20 @@ export interface Task {
   [key: string]: any;
 }
 
+export interface ScriptRecord {
+  code?: string;
+  attempts: number;
+  calls?: number;
+  durationMs?: number;
+  readChars?: number;
+  resultChars?: number;
+  backend?: 'container' | 'process';
+  networkIsolated?: boolean;
+  logs?: string[];
+  error?: string;
+  skipped?: boolean;
+}
+
 export interface Run {
   module?: WorkContext;
   id: string;
@@ -108,6 +124,7 @@ export interface Run {
   title: string;
   status: 'queued' | 'running' | 'done' | 'failed';
   date: string;
+  script?: ScriptRecord;
   [key: string]: any;
 }
 

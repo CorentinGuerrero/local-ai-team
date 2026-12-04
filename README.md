@@ -14,11 +14,11 @@ Chaque projet peut activer **Dev**, **Communication**, ou les deux dans ses rég
 
 | Contexte | Usage |
 | --- | --- |
-| Dev | Dépôts, missions de code, objectifs, discussions et workflow GitHub |
+| Dev | Dépôts, missions de code, objectifs, workflow GitHub, et discussions avec le contexte d’un dépôt |
 | Communication | Préparation de contenus à partir de l’activité de tous les dépôts du projet. Les brouillons de posts et notes de version auront leur propre page. |
 | Mon assistant | Espace personnel unique, accessible au-dessus des projets, avec ses agents, sa mémoire et ses planifications. Les connexions aux mails et agendas restent à venir. |
 
-Dev et Communication partagent les agents et la mémoire du projet. Les projets et l’assistant utilisent les mêmes mécanismes de planification, de quotas, de notification et de validation. La boîte de réception peut afficher le contexte actif, les propositions Dev, Communication ou Assistant, ou l’ensemble.
+Les discussions avec un agent sont disponibles partout. Hors Dev, elles s’appuient sur la mémoire et ne proposent pas de PR. Dev et Communication partagent les agents et la mémoire du projet. Les projets et l’assistant utilisent les mêmes mécanismes de planification, de quotas, de notification et de validation. La boîte de réception peut afficher le contexte actif, les propositions Dev, Communication ou Assistant, ou l’ensemble.
 
 ### API de capacités
 
@@ -31,7 +31,16 @@ Le service prépare une API interne par projet ou assistant et par agent via `ca
 | `journal` | Projets et assistant | `list()` lit les entrées récentes accessibles. |
 | `github` | Dev | `readIssue(repoId, number)` lit une issue. `proposeIssue({ repoId, title, text })` prépare un brouillon dans la boîte de réception. |
 
-Les lectures de GitHub respectent les restrictions de dépôts de l’agent. Toute demande d’écriture externe transmise à cette API crée une proposition. La validation humaine se fait dans la boîte de réception et déclenche la publication du brouillon GitHub. Cette API interne servira de base à l’exécution de scripts de l’issue #20.
+Les lectures de GitHub respectent les restrictions de dépôts de l’agent. Toute demande d’écriture externe transmise à cette API crée une proposition. La validation humaine se fait dans la boîte de réception et déclenche la publication du brouillon GitHub.
+
+### Code mode
+
+Dans l’assistant et le module Communication, un agent peut activer **Code mode** dans sa configuration. Au lieu de recevoir toutes les données dans son contexte, il écrit un court script JavaScript qui lit l’API de capacités, filtre et résume, puis renvoie seulement ce qui sert à la tâche. Pour trier 200 éléments, le modèle ne voit que les quelques lignes retenues. Le script s’exécute dans un bac à sable ([sandbox.mjs](sandbox.mjs)) :
+
+- **Conteneur** quand Docker ou Podman et une image Node sont disponibles : `--network=none`, système de fichiers en lecture seule, utilisateur sans droits, limites de mémoire et de processus. L’image par défaut est `node:22-alpine`, à charger avec `docker pull node:22-alpine`. `LOCAL_AI_TEAM_SANDBOX_IMAGE` en choisit une autre.
+- **Processus Node séparé** sinon, sous le modèle de permissions (aucun fichier, processus enfant, worker ni addon) avec un environnement vide. Node 24 ne sait pas couper le réseau d’un processus : ce mode reste désactivé sauf avec `LOCAL_AI_TEAM_SANDBOX=process`, et l’interface le signale sur chaque script. C’est le cas de l’image Docker du mode serveur, qui ne contient pas de moteur de conteneur.
+
+Le script ne parle qu’à l’API, par des lignes JSON sur stdin/stdout, et ne reçoit aucun secret. Il est arrêté au-delà de 30 secondes, 256 Mo, 200 appels à l’API ou 400 000 caractères de sortie. Son résultat est tronqué à 20 000 caractères. Une erreur repart vers l’agent, qui peut corriger le script deux fois. Les fonctions `propose…` créent des propositions à valider, et aucune fonction n’envoie ni ne publie. Le script, ses appels, sa durée, les caractères lus et transmis et une estimation des tokens évités sont affichés avec le résultat. `LOCAL_AI_TEAM_SANDBOX` accepte `auto` (défaut), `container`, `process` ou `off`. En Dev, les agents gardent leur fonctionnement actuel : Claude Code et Codex lisent et modifient déjà le code eux-mêmes.
 
 ### Architecture
 

@@ -2,6 +2,7 @@ import { isMerged } from './delivery.mjs';
 import { pendingItem } from './capabilities/inbox.mjs';
 import { isAssistant, workContext } from './project-modules.mjs';
 import { runSpaceAnalysis } from './space-analysis.mjs';
+import { gatherWithScript, scriptRecord } from './code-mode.mjs';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -11,7 +12,7 @@ import { checkoutBranch } from './git.mjs';
 import { openBacklogs, remoteGithub, scheduledGithubContext } from './github.mjs';
 import { analysisLessons, analysisProposals, limitAnalysisProposals, runAnalysis, runDiscussion, scheduledSnapshot } from './runner.mjs';
 
-export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceContext} */ { notify, getState, commit, belongs, now, memory, missionDir, intakeDir, scopedRepos, drainQueue, nextQueueOrder, memoryContext, addJournal, addLessons, dispatchObjective }) {
+export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceContext} */ { notify, getState, commit, belongs, now, memory, missionDir, intakeDir, scopedRepos, drainQueue, nextQueueOrder, memoryContext, addJournal, addLessons, capabilitiesFor, dispatchObjective }) {
   function analysisRepos(project, agent) {
     const repos = scopedRepos(project, agent);
     if (!project.sample && !repos.length) throw new Error('Associe au moins un dépôt Git local accessible à cet agent.');
@@ -129,9 +130,23 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
           .slice(0, 20).map(task => ({ title: task.title, status: task.status, date: task.date, merged: Boolean(isMerged(task)) })),
       } : undefined;
       let files;
+      // Code mode: outside Dev, an agent that opts in reads the API through a script and receives only its result.
+      let gathered;
+      if (!dev && !project.sample && agent.codeMode) {
+        try {
+          gathered = await gatherWithScript({ agent: selected, task: { title, brief }, context: { module, project: project.name, description: project.description },
+            capabilities: capabilitiesFor(project.id, agent.id, module) });
+        } catch (error) {
+          if (error.script) commit(next => { belongs(next.runs, id, run.project).script = error.script; });
+          throw error;
+        }
+        commit(next => { belongs(next.runs, id, run.project).script = scriptRecord(gathered); });
+      }
+      const scriptResult = gathered && !gathered.skipped ? gathered.text : undefined;
       const rawText = project.sample
         ? await new Promise(resolveText => setTimeout(() => resolveText('Exemple · Dans une mission réelle, ' + agent.name + ' synthétise ici ses observations, les fichiers examinés et les prochaines actions proposées.\n\nAjoute un projet et des dépôts Git locaux pour lancer une analyse réelle.'), 650))
-        : !dev ? await runSpaceAnalysis({ project, agent: selected, module, title, brief, memory, prior, scheduled, proposalLimit, activity, projects })
+        : !dev ? await runSpaceAnalysis({ project, agent: selected, module, title, brief, memory, prior, scheduled, proposalLimit,
+          ...(scriptResult === undefined ? { activity, projects } : { scriptResult }) })
         : await runAnalysis({ project, agent: selected, repos: planningRepos, title, instructions: brief, prior, memory,
           objective: run.objective, backlog, evidence, scheduled, security, delta: useDelta, proposalLimit, onCoverage: coverage => { files = coverage; } });
       const text = scheduled ? limitAnalysisProposals(rawText, Math.min(proposalLimit, remaining())) : rawText;
