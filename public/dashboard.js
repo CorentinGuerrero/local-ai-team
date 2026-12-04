@@ -42,7 +42,7 @@ function agentRows(list, compact = false) {
     '<div class="data-row"><button class="row-main" data-action="agent" data-id="' + esc(agent.id) + '">' +
     avatar(agent) + '<span class="row-text"><strong>' + esc(agent.name) + '</strong><small>' + esc([agent.role, agent.model].filter(Boolean).join(' · ')) +
     '</small></span>' + chip(engines[agent.cli], agent.cli) + (compact ? '' : icon('chevron')) + '</button>' +
-    (hasDev() && !isPreview ? button('Discuter', 'discussion-new', 'chat', 'secondary', agent.id) : '') + '</div>').join('') + '</div>';
+    (!isPreview ? button('Discuter', 'discussion-new', 'chat', 'secondary', agent.id) : '') + '</div>').join('') + '</div>';
 }
 
 function scheduleRows(list, compact = false) {
@@ -218,7 +218,7 @@ function otherPage(notes) {
   switch (view.page) {
     case 'discussions': {
       const threads = items('runs').filter(run => run.discussion?.id === run.id);
-      return heading('Discussions', 'Pose une question à l’équipe, puis transforme une décision en mission.', button('Nouvelle discussion', 'discussion-new', 'plus', 'primary')) +
+      return heading('Discussions', hasDev() ? 'Pose une question à l’équipe, puis transforme une décision en mission.' : 'Pose une question à un agent. Il répond en lecture seule et propose des actions à valider.', button('Nouvelle discussion', 'discussion-new', 'plus', 'primary')) +
         '<section class="panel">' + (threads.length ? '<div class="rows">' + threads.map(run => {
           const status = discussionTurns(run.id)[0].status;
           return '<a class="data-row interactive" href="#' + detailRoute('discussion', run.id) + '"><span class="tile mint">' + icon('chat') +

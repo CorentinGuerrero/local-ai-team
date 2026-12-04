@@ -20,7 +20,7 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
   }
   function launch(project, agent, title, instructions, schedule, slot, source, modelOverride, objective, auditRepo, discussion, requestedModule) {
     if (source?.confidential) throw new Error('Prépare une correction locale depuis ce constat confidentiel.');
-    const module = workContext(project, objective || auditRepo || discussion ? 'dev' : requestedModule ?? schedule?.module ?? source?.module);
+    const module = workContext(project, objective || auditRepo || discussion?.repo ? 'dev' : requestedModule ?? schedule?.module ?? source?.module);
     if (module === 'dev' && !objective && !auditRepo && !discussion) analysisRepos(project, agent);
     const id = randomUUID();
     commit(next => {
@@ -91,7 +91,7 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
         const messages = discussionMessages(turns);
         const evidence = repos[0] ? await discussionEvidence(repos[0], selected, messages) : undefined;
         const memory = await memoryContext(project.id, instructions, repos, evidence?.fichiers.map(file => file.path));
-        const reply = await runDiscussion({ agent: selected, project, memory, messages, evidence });
+        const reply = await runDiscussion({ agent: selected, project, memory, messages, evidence, module });
         commit(next => {
           const current = belongs(next.runs, id, project.id);
           current.status = 'done';

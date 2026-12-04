@@ -11,6 +11,7 @@ const select = (name, label, options, current, required = true) =>
 const agentSelect = current => select('agent', 'Agent', items('agents').map(agent => [agent.id, agent.name + ' · ' + agent.role]), current);
 const agentsForRepo = repo => items('agents').filter(agent => !agent.repoIds || agent.repoIds.includes(repo));
 function discussionRepoField(agent) {
+  if (!hasDev()) return '<input type="hidden" name="repo" value="">';
   const repos = items('repos').filter(repo => repo.path && (!agent.repoIds || agent.repoIds.includes(repo.id)));
   return select('repo', 'Contexte', [['', 'Projet et mémoire'], ...repos.map(repo => [repo.id, repo.name])], repos[0]?.id || '', false);
 }

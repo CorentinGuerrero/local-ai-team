@@ -1,5 +1,6 @@
 import { remoteGithub, ensureLabel, proposalLabel, publishIssue } from '../github.mjs';
 import { command } from '../process.mjs';
+import { hasDev } from '../project-modules.mjs';
 
 export function analysesActions({ clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, scopedRepos, launch, discussionTurns, discussionBusy, addJournal, sendIssue, recoverableProposals, issueDraft, launchingDrafts, launchDraft }) {
   return {
@@ -28,6 +29,7 @@ export function analysesActions({ clean, required, commit, belongs, getState, dr
       const member = first ? belongs(getState().agents, first.agent, projectId) : agent;
       if (!member) throw new Error('Choisis un agent disponible.');
       const repo = first ? first.discussion.repo : clean(input.repo);
+      if (repo && !hasDev(project)) throw new Error('Le contexte de dépôt requiert le module Dev.');
       if (repo && !scopedRepos(project, member).some(item => item.id === repo)) throw new Error('Ce dépôt est inaccessible à l’agent.');
       const message = required(input.message, 'Le message', 6000);
       const turn = launch(project, member, first?.title || clean(message.split('\n')[0]), message,

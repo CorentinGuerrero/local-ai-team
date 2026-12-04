@@ -136,7 +136,6 @@ function initialize() {
   commit(next => {
     for (const project of next.projects) {
       project.modules ??= isAssistant(project) ? [] : ['dev'];
-      delete project.space;
     }
     if (!next.projects.some(isAssistant)) next.projects.push({
       id: assistantId, type: 'assistant', modules: [], name: 'Mon assistant', sample: false,
@@ -363,7 +362,7 @@ const { automationPolls, automationAllowed, configureAutomation, pollAutomation 
 const capabilitiesFor = createCapabilities({ getState, commit, now, required, scopedRepos, projectNotes, notify });
 const { repo, repoRemove, repoTest, ...projects } = projectsActions({ serverMode: auth.serverMode, clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory: memory.clear, automationPolls, activeTask, tick });
 const { prepareTeam, ...agents } = agentsActions({ clean, required, commit, belongs, getState, drainQueue, now, activeTask, agentModels, modelName, tick, launch });
-const { retryAnalysis, decision, ...devAnalyses } = analysesActions({ clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, scopedRepos, launch, discussionTurns, discussionBusy, addJournal, sendIssue, recoverableProposals, issueDraft, launchingDrafts, launchDraft });
+const { retryAnalysis, decision, discussionSend, ...devAnalyses } = analysesActions({ clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, scopedRepos, launch, discussionTurns, discussionBusy, addJournal, sendIssue, recoverableProposals, issueDraft, launchingDrafts, launchDraft });
 const { memoryImport, lessonReview, ...memoryRoutes } = memoryActions({ clean, required, commit, belongs, getState, now, memoryPath, projectNotes, addJournal, reviewLessons });
 const devActions = {
   repo, repoRemove, repoTest, prepareTeam, memoryImport, lessonReview, ...devAnalyses,
@@ -371,7 +370,7 @@ const devActions = {
   ...automationActions({ commit, belongs, getState, automationPolls, configureAutomation, pollAutomation, automationAllowed, taskUpdate }),
 };
 const actions = {
-  ...projects, ...agents, ...memoryRoutes, retryAnalysis, decision,
+  ...projects, ...agents, ...memoryRoutes, retryAnalysis, decision, discussionSend,
   projectBudget({ input, projectId, project }) {
     const dailyCalls = dailyCallLimit(input.dailyCalls, project.budget?.dailyCalls);
     commit(next => { next.projects.find(item => item.id === projectId).budget = { dailyCalls }; });

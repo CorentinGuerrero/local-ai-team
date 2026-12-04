@@ -35,7 +35,7 @@ const pages = [
   ['memory', 'book', 'Mémoire'], ['activity', 'activity', 'Activité'],
 ];
 const moduleLabels = { dev: 'Dev', communication: 'Communication', assistant: 'Mon assistant' };
-const sharedPages = new Set(['overview', 'agents', 'schedules', 'inbox', 'memory', 'activity']);
+const sharedPages = new Set(['overview', 'discussions', 'agents', 'schedules', 'inbox', 'memory', 'activity']);
 const modulesOf = project => project?.type === 'assistant' ? [] : project?.modules ?? ['dev'];
 const hasDev = () => modulesOf(view.project).includes('dev');
 const pageGroups = () => [

@@ -39,7 +39,7 @@ function render() {
   }
   topbar();
   const [kind, projectId, detailId] = location.hash.slice(1).split('/');
-  if (hasDev() && ['objectif', 'mission', 'discussion'].includes(kind)) {
+  if (kind === 'discussion' || (hasDev() && ['objectif', 'mission'].includes(kind))) {
     const item = projectId === view.project.id && items(kind === 'mission' ? 'tasks' : 'runs').find(row => row.id === detailId);
     if (kind === 'mission' && item && !isPreview) renderResource('/api/task', { project: view.project.id, id: item.id }, taskDetail);
     else paint(byId('app'), kind === 'mission' && item ? taskDetail(item) : item?.objective ? objectivePage(item)

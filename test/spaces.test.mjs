@@ -160,12 +160,26 @@ printf '%s' '{"number":4,"title":"Fixture","body":"Texte","state":"open"}'
       assert.ok(notifications.some(item => item.title.includes('Mission ' + module)));
       if (!dev) {
         assert.equal(api.github, undefined);
+        const analysisContext = contexts.at(-1);
+        // Discussions belong to every context; a repository context stays a Dev feature.
+        await action('discussionSend', { agent, message: 'Bonjour', repo: 'legacy-a' }, 400);
+        const thread = (await action('discussionSend', { agent, message: 'Que prépares-tu ?' })).id;
+        let turn;
+        for (let attempt = 0; attempt < 100 && turn?.status !== 'done'; attempt++) {
+          await delay(20);
+          turn = (await state()).runs.find(item => item.id === thread);
+          assert.notEqual(turn?.status, 'failed', turn?.error);
+        }
+        assert.equal(turn.module, module);
+        assert.ok(turn.discussion.reply);
+        assert.equal(contexts.at(-1).module, module);
+        await action('discussionDeliver', { id: thread, developer: agent, reviewer: agent }, 400);
         assert.ok(notifications.some(item => item.link.endsWith('/#inbox/' + project + '/' + result.id)));
         if (personal) {
-          assert.ok(contexts.at(-1).projects.some(item => item.name === 'Projet historique'));
+          assert.ok(analysisContext.projects.some(item => item.name === 'Projet historique'));
           assert.throws(() => capabilitiesFor(project, agent, 'dev'), /désactivé/);
         } else {
-          assert.deepEqual(contexts.at(-1).activity.repositories, ['Appli', 'Site']);
+          assert.deepEqual(analysisContext.activity.repositories, ['Appli', 'Site']);
           await action('agent', { id: 'legacy-agent', name: 'Agent historique', role: 'Membre', cli: 'ollama', model: 'fixture' });
           await action('project', { id: project, name: 'Projet historique', modules: ['dev', 'communication'] });
           assert.deepEqual((await state()).agents.find(item => item.id === 'legacy-agent').repoIds, ['legacy-a']);
