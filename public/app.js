@@ -2,7 +2,9 @@ import { firstVisit, otherPage, overview, sidebar, topbar } from './dashboard.js
 import { area, detail, discussionRepoField, discussionTeamFields, field, loadPullRequests, modelField, modelOptions, openForm, select, show, toggleManualPullNumber } from './forms.js';
 import { memoryPage } from './memory-view.js';
 import { detailRoute, discussionDrafts, discussionPage, objectivePage, taskDetail } from './missions.js';
-import { api, byId, dialog, esc, heading, icon, isPreview, items, jobAgent, pages, paint, responseBody, roleScripts, route, testScripts, toast, view } from './ui.js';
+import { api, byId, dialog, esc, heading, icon, isPreview, items, jobAgent, pages, paint, pageGroups, workspaceRoute, workspaceById, hasDev, responseBody, roleScripts, route, testScripts, toast, view } from './ui.js';
+
+const projectKey = 'local-ai-team-project';
 
 let resourceRequest;
 function renderResource(path, params, display) {
@@ -27,6 +29,7 @@ function renderResource(path, params, display) {
 function render() {
   resourceRequest?.abort();
   resourceRequest = null;
+  if (!pageGroups().some(([, entries]) => entries.some(([key]) => key === view.page))) view.page = 'overview';
   sidebar();
   if (!view.project) {
     paint(byId('topbar'), '<div class="breadcrumbs"><button data-action="menu" class="icon-btn mobile-menu" aria-label="Ouvrir la navigation" aria-expanded="' + view.menuOpen + '">' + icon('menu') + '</button><strong>Projets</strong></div>');
@@ -36,7 +39,7 @@ function render() {
   }
   topbar();
   const [kind, projectId, detailId] = location.hash.slice(1).split('/');
-  if (['objectif', 'mission', 'discussion'].includes(kind)) {
+  if (kind === 'discussion' || (hasDev() && ['objectif', 'mission'].includes(kind))) {
     const item = projectId === view.project.id && items(kind === 'mission' ? 'tasks' : 'runs').find(row => row.id === detailId);
     if (kind === 'mission' && item && !isPreview) renderResource('/api/task', { project: view.project.id, id: item.id }, taskDetail);
     else paint(byId('app'), kind === 'mission' && item ? taskDetail(item) : item?.objective ? objectivePage(item)
@@ -50,9 +53,19 @@ function render() {
 }
 function syncProject() {
   const [kind, routeProject] = location.hash.slice(1).split('/');
-  const linked = ['objectif', 'mission', 'discussion', 'inbox'].includes(kind) && view.state.projects.find(item => item.id === routeProject);
-  if (linked) localStorage.setItem('local-ai-team-project', linked.id);
-  view.project = linked || view.state.projects.find(item => item.id === (localStorage.getItem('local-ai-team-project') || localStorage.getItem('atelier-project'))) || view.state.projects[0];
+  const linked = ['objectif', 'mission', 'discussion', 'inbox'].includes(kind) && workspaceById(routeProject);
+  if (linked && linked.type !== 'assistant') localStorage.setItem(projectKey, linked.id);
+  const previous = localStorage.getItem(projectKey) || localStorage.getItem('atelier-project');
+  view.project = linked || (kind === 'assistant' ? view.state.assistant :
+    view.state.projects.find(item => item.id === previous) || view.state.projects[0]);
+}
+function openLinkedProposal() {
+  const [kind, project, id] = location.hash.slice(1).split('/');
+  if (kind === 'inbox' && project === view.project?.id && id) detail('proposal', id);
+}
+function showWorkspace() {
+  history.replaceState(null, '', '#overview');
+  navigate();
 }
 async function refresh() {
   view.state = await api();
@@ -134,6 +147,41 @@ document.addEventListener('click', async event => {
       } finally {
         target.disabled = false;
       }
+    }
+    else if (action === 'post-copy') {
+      const post = items('posts').find(item => item.id === id);
+      await navigator.clipboard.writeText(post.final ?? ((post.hooks?.length ? post.hooks[post.hook ?? 0] + '\n\n' : '') + post.text));
+      toast('Texte copié.');
+    }
+    else if (['post-keep', 'post-dismiss', 'post-retry', 'post-hook'].includes(action)) {
+      target.disabled = true;
+      const operation = { 'post-keep': 'postKeep', 'post-dismiss': 'postDismiss', 'post-retry': 'postRetry', 'post-hook': 'postEdit' }[action];
+      await api({ action: operation, project: view.project.id, id, ...(action === 'post-hook' ? { hook: target.dataset.hook } : {}) });
+      await refresh();
+      if (action !== 'post-hook') toast({ postKeep: 'Brouillon gardé : il rejoint les exemples de voix.', postDismiss: 'Brouillon écarté.', postRetry: 'Rédaction relancée.' }[operation]);
+    }
+    else if (action === 'task-announce') {
+      target.disabled = true;
+      const result = await api({ action: 'taskAnnounce', project: view.project.id, id, announce: target.dataset.announce });
+      await refresh();
+      if (dialog.open) location.hash = detailRoute('mission', id);
+      toast(target.dataset.announce === 'off' ? 'Mission retirée des annonces.' : result.drafts ? 'PR fusionnée : un post et une note de version sont en rédaction.' : 'Mission à annoncer : les brouillons seront préparés quand sa PR sera fusionnée.');
+    }
+    else if (action === 'google-connect') {
+      target.disabled = true;
+      const { url } = await api({ action: 'googleConnect', project: view.project.id });
+      location.assign(url);
+    }
+    else if (action === 'google-disconnect') {
+      target.disabled = true;
+      const { revoked } = await api({ action: 'googleDisconnect', project: view.project.id, account: id });
+      await refresh();
+      toast(revoked ? 'Compte déconnecté, accès révoqué.' : 'Compte déconnecté. Vérifie la révocation dans ton compte Google.');
+    }
+    else if (action === 'mail-mark') {
+      target.disabled = true;
+      await api({ action: 'mailMark', project: view.project.id, message: id, [target.dataset.op]: target.dataset.value });
+      await refresh();
     }
     else if (action === 'close') dialog.close();
     else if (action === 'logout') await sessionRequest('/api/logout', {});
@@ -218,7 +266,7 @@ document.addEventListener('click', async event => {
       const result = await api({ action: action === 'schedule-now' ? 'scheduleNow' : 'taskRetry', id, project: view.project.id });
       if (dialog.open) dialog.close();
       await refresh();
-      if (action === 'schedule-now') location.hash = 'activity';
+      if (action === 'schedule-now') location.hash = workspaceRoute('activity');
       toast(missionToast(result.id, action === 'schedule-now' ? 'runs' : 'tasks'));
     }
     else if (action === 'lesson-accept' || action === 'lesson-dismiss') {
@@ -292,9 +340,10 @@ async function saveIssueDecision(control) {
     control.disabled = false;
   }
 }
-document.addEventListener('change', event => {
+document.addEventListener('change', async event => {
   if (view.activeForm?.action === 'agent' && event.target.name === 'cli') {
-    dialog.querySelector('[data-workspace-development]').hidden = !['codex', 'claude'].includes(event.target.value);
+    const development = dialog.querySelector('[data-workspace-development]');
+    if (development) development.hidden = !['codex', 'claude'].includes(event.target.value);
   }
   if (view.activeForm?.action === 'repoTest' && event.target.form?.id === 'action-form' && event.target.name === 'mode') {
     const local = event.target.value === 'local';
@@ -318,11 +367,22 @@ document.addEventListener('change', event => {
     toggleManualPullNumber(pullForm, manual);
     if (manual) pullForm.elements.number.focus();
   }
-  if (view.activeForm?.action === 'prepareTeam' && event.target.name === 'cli') {
+  if (['prepareTeam', 'prepareAssistant'].includes(view.activeForm?.action) && event.target.name === 'cli') {
     if (event.target.value === 'ollama') void loadTeamModels();
     else {
       byId('team-model').innerHTML = modelField('model', 'Modèle facultatif', '', 'cli', event.target.value, false);
       dialog.querySelector('button[type="submit"]').disabled = false;
+    }
+    return;
+  }
+  if (event.target.name === 'module-dev') {
+    const form = event.target.form;
+    const source = form.querySelector('[data-dev-source]');
+    if (source) {
+      source.hidden = !event.target.checked;
+      const hasSource = event.target.checked && form.elements.source.value !== 'none';
+      form.elements.sourcePath.required = hasSource;
+      form.elements.githubUrl.required = hasSource && form.elements.source.value === 'github';
     }
     return;
   }
@@ -340,7 +400,7 @@ document.addEventListener('change', event => {
       : 'Choisis un dépôt déjà cloné ou saisis son chemin absolu.';
   }
   if (event.target.name === 'day') {
-    dialog.querySelector('[data-fixed-time]').hidden = event.target.value === 'available';
+    dialog.querySelector('[data-fixed-time]').hidden = ['available', 'hourly'].includes(event.target.value);
   }
   if (event.target.name === 'issueSource') {
     dialog.querySelector('[data-workflow-label]').hidden = event.target.value === 'unassigned';
@@ -359,17 +419,29 @@ document.addEventListener('change', event => {
     dialog.querySelector('.repo-choices').hidden = event.target.value !== 'selected';
     return;
   }
+  if (event.target.dataset.mailProject) {
+    try {
+      await api({ action: 'mailMark', project: view.project.id, message: event.target.dataset.mailProject, linkProject: event.target.value });
+      await refresh();
+      toast('Conversation liée au projet.');
+    } catch (error) { toast(error.message, true); }
+    return;
+  }
+  if (event.target.id === 'inbox-scope') {
+    view.inboxScope = event.target.value;
+    render();
+    byId('inbox-scope')?.focus();
+    return;
+  }
   if (event.target.id !== 'project-switch') return;
   if (event.target.value === 'new') {
-    event.target.value = view.project?.id || '';
+    event.target.value = view.project?.type === 'assistant' ? '' : view.project?.id || '';
     openForm('project');
   } else {
-    localStorage.setItem('local-ai-team-project', event.target.value);
-    view.project = view.state.projects.find(item => item.id === event.target.value);
+    localStorage.setItem(projectKey, event.target.value);
     view.filter = 'pending';
-    view.menuOpen = false;
-    if (location.hash === '#overview' || !location.hash) render();
-    else location.hash = 'overview';
+    showWorkspace();
+    byId('project-switch')?.focus();
   }
 });
 document.addEventListener('input', event => {
@@ -389,8 +461,18 @@ document.addEventListener('submit', async event => {
   try {
     const { pullRequest, ...values } = Object.fromEntries(new FormData(form));
     if (config.kind === 'pull' && pullRequest && pullRequest !== 'manual') values.number = pullRequest;
+    if (config.action === 'project') {
+      values.modules = ['dev', 'communication'].filter(module => values['module-' + module] === 'on');
+      if (!values.modules.includes('dev')) values.source = 'none';
+    }
     const result = await api({ ...values, ...config, project: config.targetProject || view.project?.id });
-    if (config.action === 'project') localStorage.setItem('local-ai-team-project', result.id);
+    if (config.action === 'project') {
+      localStorage.setItem(projectKey, result.id);
+      if (!config.id) {
+        history.replaceState(null, '', '#overview');
+        view.page = 'overview';
+      }
+    }
     if (form.id === 'discussion-form' && discussionDrafts.get(config.id) === values.message) discussionDrafts.delete(config.id);
     if (dialog.open) dialog.close();
     await refresh();
@@ -403,11 +485,17 @@ document.addEventListener('submit', async event => {
     else if (config.action === 'draftDecision') detail('proposal', config.id);
     else if (config.action === 'taskCompare') toast(missionToast(result.id, 'tasks'));
     else if (config.action === 'objectiveApprove') location.hash = detailRoute('mission', result.id);
+    else if (config.action === 'postIdea') { location.hash = 'communication'; toast('Idée notée : le brouillon est en rédaction.'); }
+    else if (config.action === 'postRelease') toast('Release publiée sur GitHub.');
+    else if (config.action === 'prepareAssistant') {
+      location.hash = workspaceRoute(result.routines ? 'schedules' : 'accounts');
+      toast(result.routines ? 'Assistante et routines prêtes.' : 'Assistante prête. Connecte ta messagerie pour activer ses routines.');
+    }
     else if (config.action === 'prepareTeam') { location.hash = 'agents'; toast(result.added ? 'Équipe préparée.' : 'Les deux rôles sont déjà configurés.'); }
     else if (config.action === 'memoryImport') toast(result.message);
     else if (config.action === 'audit') { location.hash = 'activity'; toast('Analyse confiée à l’équipe.'); }
     else if (['run', 'task', 'taskIssue'].includes(config.action)) {
-      location.hash = config.action === 'run' ? 'activity' : 'changes';
+      location.hash = config.action === 'run' ? workspaceRoute('activity') : 'changes';
       toast(missionToast(result.id, config.action === 'run' ? 'runs' : 'tasks'));
     } else toast(({ decision: 'Proposition écartée.', cancelDecision: 'Annulation enregistrée.', taskPublish: 'Publication terminée.', publishIssue: 'Issue créée sur GitHub.',
       agentRemove: 'Agent supprimé.', lessonAdd: 'Leçon ajoutée à la mémoire.', scheduleRemove: 'Planification supprimée.', projectRemove: 'Projet supprimé.', repoRemove: 'Dépôt dissocié.' })[config.action] || 'Modifications enregistrées.');
@@ -430,15 +518,16 @@ function navigate() {
   else if (route.startsWith('discussion/')) view.page = 'discussions';
   else if (route.startsWith('mission/')) view.page = 'changes';
   else if (route.startsWith('inbox/')) { view.page = 'inbox'; view.filter = 'pending'; }
-  else view.page = pages.some(([key]) => key === route) ? route : 'overview';
+  else if (route === 'assistant' || route.startsWith('assistant/')) view.page = route.split('/')[1] || 'overview';
+  else view.page = route === 'communication' || pages.some(([key]) => key === route) ? route : 'overview';
   view.menuOpen = false;
-  if (view.state) { syncProject(); render(); }
+  if (view.state) { syncProject(); render(); openLinkedProposal(); }
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', navigate);
 navigate();
 // The event stream opens only once the state could be read, hence with a valid session.
-refresh().then(follow).catch(error => { if (!locked) byId('app').innerHTML = '<p class="loading">' + esc(error.message) + '</p>'; });
+refresh().then(() => { openLinkedProposal(); follow(); }).catch(error => { if (!locked) byId('app').innerHTML = '<p class="loading">' + esc(error.message) + '</p>'; });
 // The service announces each state change on /api/events. A change that arrives while a dialog
 // is open or the tab is hidden is applied as soon as the view can be redrawn.
 let stale = false;

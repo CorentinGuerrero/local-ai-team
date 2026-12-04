@@ -3,7 +3,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const sources = readdirSync('.').filter(file => file.endsWith('.mjs')).sort();
-for (const directory of ['public', 'routes', 'scripts', 'test']) {
+for (const directory of ['capabilities', 'public', 'routes', 'scripts', 'test']) {
   sources.push(...readdirSync(directory, { recursive: true, encoding: 'utf8' }).filter(file => /\.m?js$/.test(file)).sort().map(file => join(directory, file)));
 }
 for (const source of sources) {

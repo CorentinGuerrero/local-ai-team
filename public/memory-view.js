@@ -1,4 +1,4 @@
-import { button, chip, dateLabel, empty, engines, esc, heading, icon, isPreview, items, jobAgent, modes, route, section, view } from './ui.js';
+import { hasDev, button, chip, dateLabel, empty, engines, esc, heading, icon, isPreview, items, jobAgent, modes, route, section, view } from './ui.js';
 import { detailRoute } from './missions.js';
 
 const journalLabels = { analysis: ['Analyse', 'lilac'], decision: ['Décision', ''], issue: ['Issue', 'mint'], mission: ['Mission', 'lilac'], review: ['Revue', 'lilac'],
@@ -56,12 +56,12 @@ function memoryPage(notes) {
     (stale.length ? section('Leçons à revalider', 'Leurs fichiers ont beaucoup changé depuis leur validation. Les agents les reçoivent avec cet avertissement jusqu’à ta décision.', lessonRows(stale)) : '') +
     section('Leçons retenues', 'Les chiffres décrivent une corrélation entre les transmissions et les résultats des missions. Chaque mission compte une fois par leçon.',
       accepted.length ? lessonRows(accepted) : empty('book', 'Aucune leçon pour le moment', 'Valide celles des agents ou ajoute les tiennes.'),
-      '<div class="page-actions">' + (!isPreview && accepted.some(item => item.files?.length) ? button('Vérifier maintenant', 'lesson-review', 'clock', 'secondary') : '') +
+      '<div class="page-actions">' + (hasDev() && !isPreview && accepted.some(item => item.files?.length) ? button('Vérifier maintenant', 'lesson-review', 'clock', 'secondary') : '') +
         button('Ajouter', 'lesson-add', 'plus', 'secondary') + '</div>') +
     (replaced.length ? section('Leçons remplacées et fusionnées', 'Historique des leçons retirées de la transmission.', lessonRows(replaced)) : '') +
-    (!isPreview && !view.project.sample ? section('Partager la mémoire', 'Exporte les notes et les leçons retenues, puis versionne le fichier dans .local-ai-team/memoire.md. Une autre installation l’importe depuis le dépôt : les leçons y attendent une validation.',
+    (!isPreview && !view.project.sample ? section('Partager la mémoire', hasDev() ? 'Exporte les notes et les leçons retenues, puis versionne le fichier dans .local-ai-team/memoire.md. Une autre installation l’importe depuis le dépôt : les leçons y attendent une validation.' : 'Télécharge les notes et les leçons retenues au format Markdown.',
       '<div class="page-actions"><a class="btn secondary" href="/api/memory/export?project=' + encodeURIComponent(view.project.id) + '" download>' + icon('arrow') + 'Exporter</a>' +
-      (items('repos').some(repo => repo.path) ? button('Importer depuis un dépôt', 'memory-import', 'branch', 'secondary') : '') + '</div>') : '') +
+      (hasDev() && items('repos').some(repo => repo.path) ? button('Importer depuis un dépôt', 'memory-import', 'branch', 'secondary') : '') + '</div>') : '') +
     '<form class="panel memory" id="memory-form"><label for="memory-text">Notes partagées · Markdown</label><textarea id="memory-text" name="text" rows="12" maxlength="24000" placeholder="Contexte, architecture, glossaire, décisions de fond.">' +
     esc(notes) + '</textarea>' +
     '<div class="form-actions"><button class="btn primary" type="submit">' + icon('check') + 'Enregistrer</button></div></form>' +
@@ -74,10 +74,7 @@ function memoryPage(notes) {
       }).join('') + '</div>' : empty('activity', 'Le journal est vide', 'Les analyses, décisions, missions et publications s’y inscriront.'));
 }
 
-function workflowPage() {
-  const settings = view.project.autonomy;
-  const enabled = settings && settings.mode !== 'manual';
-  const poll = view.project.poll;
+function usagePanel() {
   const usage = view.project.modelUsage;
   const status = view.project.engineStatus || [];
   const reserved = view.project.budget?.dailyCalls;
@@ -93,10 +90,17 @@ function workflowPage() {
     esc([jobAgent(model.agent)?.name, engines[model.engine] || model.engine, model.model].filter(Boolean).join(' · ')) + '</strong><small>' +
     esc(model.missions + ' mission' + (model.missions > 1 ? 's' : '') + ' · ' + model.mergedWithoutRetry + ' fusionnée' + (model.mergedWithoutRetry > 1 ? 's' : '') + ' au premier passage') +
     '</small></span></div>').join('');
-  const usagePanel = status.length ? section('Abonnements et quotas',
+  return status.length ? section('Abonnements et quotas',
     (reserved ? 'Part réservée à ce projet : ' + reserved + ' appels par jour, ' + (usage?.today ?? 0) + ' utilisés aujourd’hui.' : 'Les missions utilisent tes abonnements, sans part réservée.') +
       ' Quand un CLI atteint sa limite, son moteur se met en pause jusqu’au reset.',
-    '<div class="rows">' + engineRows + '</div>' + (qualityRows ? '<h3 class="panel-subheading">Livraison par agent</h3><div class="rows">' + qualityRows + '</div>' : '')) : '';
+    '<div class="rows">' + engineRows + '</div>' + (qualityRows ? '<h3 class="panel-subheading">Livraison par agent</h3><div class="rows">' + qualityRows + '</div>' : ''),
+    hasDev() ? '' : button('Plafond quotidien', 'project-budget', 'edit')) : '';
+}
+
+function workflowPage() {
+  const settings = view.project.autonomy;
+  const enabled = settings && settings.mode !== 'manual';
+  const poll = view.project.poll;
   return heading('Workflow GitHub', 'Définis jusqu’où l’équipe peut aller après la prise en charge d’une issue.') +
     (view.project.sample ? '<section class="panel standalone">' + empty('branch', 'Configure un projet réel', isPreview ?
       'Lance le service local avec npm start pour activer ce workflow.' : 'Associe un clone GitHub pour activer ce workflow.') +
@@ -110,7 +114,7 @@ function workflowPage() {
         '<div><dt>Dernier contrôle</dt><dd>' + esc(poll ? poll.detail + ' · ' + dateLabel(poll.date) : 'En attente') + '</dd></div></dl>' +
         (!view.project.sample ? '<div class="page-actions">' + button('Configurer', 'autonomy', 'edit', 'primary') +
           (enabled ? button(settings.paused ? 'Reprendre' : 'Mettre en pause', 'workflow-pause', 'clock') +
-            (!settings.paused ? button('Vérifier maintenant', 'workflow-now', 'play') : '') : '') + '</div>' : '') + '</div>') + usagePanel;
+            (!settings.paused ? button('Vérifier maintenant', 'workflow-now', 'play') : '') : '') + '</div>' : '') + '</div>') + usagePanel();
 }
 
-export { memoryPage, workflowPage };
+export { memoryPage, usagePanel, workflowPage };

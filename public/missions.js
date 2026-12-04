@@ -1,4 +1,4 @@
-import { button, chip, dateLabel, quotaNote, empty, esc, heading, icon, isPreview, items, jobAgent, filesPanel, memoryPanel, prose, route, runLabels, section, taskLabels, view } from './ui.js';
+import { button, chip, hasDev, modulesOf, dateLabel, quotaNote, empty, esc, heading, icon, isPreview, items, jobAgent, filesPanel, memoryPanel, prose, route, runLabels, section, taskLabels, view } from './ui.js';
 
 function taskRows(list, decisions = false) {
   if (!list.length) return empty('changes', 'Aucune mission de code', 'Confie une évolution à deux agents ou ouvre une revue sur une PR existante.');
@@ -100,9 +100,9 @@ function discussionPage(first) {
   const goal = items('runs').find(run => run.objective?.discussionId === first.id);
   const busy = discussionBusy(turns);
   const action = goal ? route(detailRoute('objectif', goal.id), 'Suivre la livraison')
-    : agent && !busy && turns.some(turn => turn.status === 'done') ? button('Préparer une PR', 'discussion-deliver', 'branch', 'primary', first.id) : '';
+    : hasDev() && agent && !busy && turns.some(turn => turn.status === 'done') ? button('Préparer une PR', 'discussion-deliver', 'branch', 'primary', first.id) : '';
   return route('discussions', 'Toutes les discussions') +
-    heading(first.title, [agent?.name || 'Agent supprimé', agent?.role, repo?.name || (first.discussion.repo ? 'Dépôt dissocié' : 'Contexte du projet')].filter(Boolean).join(' · '), action) +
+    heading(first.title, [agent?.name || 'Agent supprimé', agent?.role, repo?.name || (first.discussion.repo ? 'Dépôt dissocié' : view.project.type === 'assistant' ? 'Mon assistant' : 'Contexte du projet')].filter(Boolean).join(' · '), action) +
     '<section class="panel discussion"><ol class="discussion-turns" aria-label="Messages">' + [...turns].reverse().map(turn =>
       '<li><article class="discussion-message user"><strong>Toi</strong>' + prose(turn.instructions) + '</article>' +
       '<article class="discussion-message"><strong>' + esc(agent?.name || 'Agent') + '</strong>' +
@@ -190,6 +190,8 @@ function taskDetail(task) {
     (view.project.sample ? '<p class="note">Mission d’exemple · publication simulée dans l’aperçu.</p>' : '') +
     '<div class="form-actions wrap">' +
     (!isPreview && !task.objectiveId && taskState(task)[0] === 'decision' ? button('Annuler la mission', 'task-cancel', '', 'secondary', id) : '') +
+    (!isPreview && task.kind === 'code' && modulesOf(view.project).includes('communication') ? '<button class="btn secondary" type="button" data-action="task-announce" data-id="' + esc(id) + '" data-announce="' + (task.announce ? 'off' : 'on') + '">' +
+      (task.announced ? 'Annonce préparée' : task.announce ? 'Ne plus annoncer' : 'À annoncer') + '</button>' : '') +
     (retry ? button(task.retryTests ? 'Relancer les tests' : task.status === 'changes' ? 'Renvoyer au développeur' : 'Relancer', 'task-retry', 'play', 'secondary', id) : '') +
     (!isPreview && task.canCompare ? button('Comparer avec une autre équipe', 'task-compare', 'users', 'secondary', id) : '') +
     (retryWorkflow ? button('Revérifier le workflow', 'workflow-retry', 'clock', 'secondary', id) : '') +

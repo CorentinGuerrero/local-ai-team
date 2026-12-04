@@ -1,5 +1,5 @@
 import { detailRoute, discussionTurns } from './missions.js';
-import { api, button, byId, chip, dateLabel, filesPanel, memoryPanel, prose, quotaNote, days, dialog, engines, esc, icon, isPreview, items, jobAgent, modelSuggestions, modes, removeButton, roleScripts, route, view } from './ui.js';
+import { api, button, byId, chip, dateLabel, filesPanel, scriptPanel, memoryPanel, prose, quotaNote, days, dialog, engines, esc, icon, isPreview, items, jobAgent, modelSuggestions, modes, removeButton, roleScripts, route, hasDev, moduleLabels, modulesOf, view } from './ui.js';
 
 const field = (name, label, value = '', { placeholder = '', required = true, type = 'text' } = {}) =>
   '<label>' + label + '<input name="' + name + '" type="' + type + '" value="' + esc(value) + '" placeholder="' + esc(placeholder) + '"' + (required ? ' required' : '') + '></label>';
@@ -11,6 +11,7 @@ const select = (name, label, options, current, required = true) =>
 const agentSelect = current => select('agent', 'Agent', items('agents').map(agent => [agent.id, agent.name + ' · ' + agent.role]), current);
 const agentsForRepo = repo => items('agents').filter(agent => !agent.repoIds || agent.repoIds.includes(repo));
 function discussionRepoField(agent) {
+  if (!hasDev()) return '<input type="hidden" name="repo" value="">';
   const repos = items('repos').filter(repo => repo.path && (!agent.repoIds || agent.repoIds.includes(repo.id)));
   return select('repo', 'Contexte', [['', 'Projet et mémoire'], ...repos.map(repo => [repo.id, repo.name])], repos[0]?.id || '', false);
 }
@@ -41,6 +42,15 @@ function show(title, subtitle, body, form = null) {
       '</button></div></form>' : '<div class="dialog-content">' + body + '</div>');
   if (!dialog.open) dialog.showModal();
 }
+function moduleField(current) {
+  const options = modulesOf(view.project);
+  if (options.length === 1 && (!current || options.includes(current))) return '';
+  if (!options.length) return '';
+  return select('module', 'Module', options.map(module => [module, moduleLabels[module]]), current);
+}
+
+const advancedTimeout = data => '<details class="advanced"><summary>Options avancées</summary>' +
+  field('timeoutMinutes', 'Délai maximal par appel au moteur · minutes', data.timeoutMinutes || '', { required: false, type: 'number', placeholder: '5' }) + '</details>';
 function openForm(action, id) {
   if ((action === 'run' || action === 'schedule') && !items('agents').length) {
     show('Ajoute un premier agent', 'Une mission doit être confiée à un agent.', button('Configurer un agent', 'agent', 'plus', 'primary'));
@@ -86,6 +96,49 @@ function openForm(action, id) {
         { action: 'discussionDeliver', id, submit: 'Confier la livraison' });
       break;
     }
+    case 'post-idea':
+      show('Noter une idée', 'Un agent prépare un brouillon dans ta voix. Tu le relis avant toute publication.',
+        select('format', 'Format', [['post', 'Post LinkedIn'], ['long', 'Newsletter ou billet'], ['release', 'Note de version']], 'post') +
+        area('idea', 'Idée', '', 'Ex. Parler de la mémoire d’équipe : ce que les agents retiennent d’une mission à l’autre') +
+        (items('agents').length ? select('agent', 'Agent', [['', 'Choisi automatiquement'], ...items('agents').map(agent => [agent.id, agent.name + ' · ' + agent.role])], '', false) : ''),
+        { action: 'postIdea', submit: 'Préparer le brouillon' });
+      break;
+    case 'post-edit': {
+      const post = items('posts').find(item => item.id === id);
+      if (!post) break;
+      const text = post.final ?? ((post.hooks?.length ? post.hooks[post.hook ?? 0] + '\n\n' : '') + post.text);
+      show('Modifier le brouillon', 'Ta version corrigée sert d’exemple de voix aux brouillons suivants.',
+        area('text', 'Texte', text, '') + '<p class="note">Évite les tirets cadratins et les formules creuses : ils sont signalés.</p>', { action: 'postEdit', id });
+      break;
+    }
+    case 'post-published':
+      show('Marquer comme publié', 'Le lien est facultatif.', field('url', 'Lien de la publication', '', { required: false, placeholder: 'https://…' }), { action: 'postPublished', id, submit: 'Marquer publié' });
+      break;
+    case 'post-release':
+      show('Publier la release GitHub', 'La note gardée devient une release du dépôt. Le tag est créé sur la branche par défaut s’il n’existe pas.',
+        field('tag', 'Tag', '', { placeholder: 'v1.4.0' }), { action: 'postRelease', id, submit: 'Publier la release' });
+      break;
+    case 'google-client': {
+      const google = view.project.google || {};
+      show('Client OAuth Google', 'Le secret est chiffré sur ta machine ou ton serveur.',
+        field('clientId', 'Client ID', google.clientId, { placeholder: '…apps.googleusercontent.com' }) +
+        field('clientSecret', 'Secret du client', '', { type: 'password', required: !google.configured, placeholder: google.configured ? 'Inchangé si vide' : '' }) +
+        '<p class="note">URI de redirection à déclarer dans Google Cloud : <code>' + esc(google.redirectUri) + '</code></p>', { action: 'googleClient' });
+      break;
+    }
+    case 'assistant-privacy': {
+      const rules = view.project.confidential || {};
+      show('Confidentialité', 'Ces mails ne sont jamais lus par les agents.',
+        area('addresses', 'Adresses', (rules.addresses || []).join('\n'), 'Une adresse par ligne') +
+        area('domains', 'Domaines', (rules.domains || []).join('\n'), 'Ex. banque.fr'), { action: 'assistantPrivacy' });
+      break;
+    }
+    case 'prepare-assistant':
+      show('Préparer mon assistant', view.project.accounts?.length ? 'Une assistante et ses trois routines : tri des mails, résumé du jour, relances.' : 'Une assistante prête à l’emploi. Ses routines s’activeront quand tu auras connecté ta messagerie.',
+        select('cli', 'Moteur d’exécution', Object.entries(engines), 'claude') +
+        '<div id="team-model">' + modelField('model', 'Modèle facultatif', '', 'cli', 'claude', false) + '</div>' +
+        '<p class="note">Avec Ollama, le contenu des mails reste sur ta machine. Les autres moteurs l’envoient à leur fournisseur.</p>', { action: 'prepareAssistant', submit: 'Préparer' });
+      break;
     case 'prepare-team':
       show('Préparer mon équipe', 'Un court message teste le moteur avant la création des rôles manquants. Les agents existants sont conservés.',
         select('cli', 'Moteur', Object.entries(engines), 'codex') +
@@ -152,41 +205,75 @@ function openForm(action, id) {
     case 'project':
     case 'edit-project': {
       const data = action === 'edit-project' ? view.project : {};
-      show(data.id ? 'Modifier le projet' : 'Nouveau projet', 'Un projet peut regrouper plusieurs dépôts et agents.',
+      if (data.type === 'assistant') return;
+      const modules = modulesOf(data);
+      show(data.id ? 'Réglages du projet' : 'Nouveau projet', '',
         field('name', 'Nom du projet', data.name, { placeholder: 'Ex. Running Coach' }) +
         area('description', 'Description', data.description, 'Quel est le but du projet ?') +
-        (!data.id && !isPreview ? select('source', 'Dépôt initial', [['local', 'Dossier Git existant'], ['github', 'Cloner depuis GitHub'], ['none', 'Ajouter un dépôt plus tard']], 'local') +
+        '<fieldset class="project-modules"><legend>Modules</legend>' +
+        ['dev', 'communication'].map(module => '<label class="check-field"><input type="checkbox" name="module-' + module + '"' +
+          (modules.includes(module) ? ' checked' : '') + '> ' + moduleLabels[module] + '</label>').join('') + '</fieldset>' +
+        (!data.id && !isPreview ? '<div data-dev-source>' + select('source', 'Dépôt initial', [['local', 'Dossier Git existant'], ['github', 'Cloner depuis GitHub'], ['none', 'Ajouter un dépôt plus tard']], 'local') +
           '<div data-github-source hidden>' + field('githubUrl', 'URL GitHub', '', { required: false, placeholder: 'https://github.com/organisation/depot' }) + '</div>' +
           '<div data-source-path>' + field('sourcePath', 'Chemin du dossier Git', '', { placeholder: '/Users/…/mon-depot' }) +
           (view.state.serverMode ? '' : '<button class="btn secondary" type="button" data-action="browse-folder">Choisir un dossier sur macOS</button>') +
-          '<p class="note" data-source-hint>Choisis un dépôt déjà cloné ou saisis son chemin absolu.</p></div>' : '') +
+          '<p class="note" data-source-hint>Choisis un dépôt déjà cloné ou saisis son chemin absolu.</p></div></div>' : '') +
         removeButton('Supprimer le projet', 'project-remove', data.id), { action: 'project', id: data.id });
       break;
     }
     case 'agent': {
       const data = items('agents').find(item => item.id === id) || {};
+      if (view.project.type === 'assistant') {
+        show(data.id ? 'Configurer ' + data.name : 'Ajouter une assistante', 'Elle lit tes mails et ton agenda par un script en bac à sable, et prépare des brouillons que tu envoies toi-même.',
+          field('name', 'Nom', data.name ?? 'Iris', { placeholder: 'Ex. Iris' }) +
+          select('cli', 'Moteur d’exécution', Object.entries(engines), data.cli) +
+          modelField('model', 'Modèle', data.model, 'cli', data.cli || 'claude', false) +
+          '<p class="note">Avec Ollama, le contenu de tes mails reste sur ta machine. Claude, Codex et Copilot l’envoient à leur fournisseur.</p>' +
+          area('instructions', 'Consignes', data.instructions, 'Ton, signature, règles de tri. Ex. Tutoie mes proches, vouvoie les clients. Signe « Corentin ». Les factures vont dans « à lire ».') +
+          advancedTimeout(data) + removeButton('Supprimer l’assistante', 'agent-remove', data.id), { action, id: data.id });
+        break;
+      }
+      if (!hasDev()) {
+        show(data.id ? 'Configurer ' + data.name : 'Ajouter un rédacteur', 'Il prépare des brouillons dans ta voix. Tu relis et tu publies toi-même.',
+          '<div class="form-grid">' + field('name', 'Nom', data.name ?? 'Léa', { placeholder: 'Ex. Léa' }) +
+          field('role', 'Rôle', data.role ?? 'Rédacteur', { placeholder: 'Ex. Rédacteur' }) + '</div>' +
+          select('cli', 'Moteur d’exécution', Object.entries(engines), data.cli) +
+          modelField('model', 'Modèle', data.model, 'cli', data.cli || 'claude', false) +
+          '<label class="check-field"><input name="codeMode" type="checkbox"' + (data.codeMode ? ' checked' : '') +
+          '> Code mode · rassemble l’activité utile par un script avant d’écrire, pour moins de tokens</label>' +
+          area('instructions', 'Consignes', data.instructions, 'Voix et sujets à éviter. Ex. Phrases courtes, à la première personne. Pas de jargon. Ne parle jamais des clients par leur nom.') +
+          advancedTimeout(data) + removeButton('Supprimer l’agent', 'agent-remove', data.id), { action, id: data.id });
+        break;
+      }
       show(data.id ? 'Configurer ' + data.name : 'Ajouter un agent', 'Définis son rôle, le CLI et les consignes à suivre.',
         '<div class="form-grid">' + field('name', 'Nom', data.name, { placeholder: 'Ex. Alex' }) +
         field('role', 'Rôle', data.role, { placeholder: 'Ex. Product Manager' }) + '</div>' +
         select('cli', 'Moteur d’exécution', Object.entries(engines), data.cli) +
         modelField('model', 'Modèle', data.model, 'cli', data.cli || 'claude', false) +
-        '<label class="check-field"><input name="agenticDevelopment" type="checkbox"' + (data.agenticDevelopment ? ' checked' : '') +
+        (modulesOf(view.project).includes('communication') ? '<label class="check-field"><input name="codeMode" type="checkbox"' + (data.codeMode ? ' checked' : '') +
+        '> Code mode · l’agent lit les données par un script en bac à sable et ne reçoit que le résultat utile (communication)</label>' : '') +
+        (hasDev() ? '<label class="check-field"><input name="agenticDevelopment" type="checkbox"' + (data.agenticDevelopment ? ' checked' : '') +
         '> Développement agentique · exploration, édition et tests en conteneur hors réseau</label>' +
         '<label class="check-field" data-workspace-development' + (['codex', 'claude'].includes(data.cli) ? '' : ' hidden') +
         '><input name="workspaceDevelopment" type="checkbox"' + (data.workspaceDevelopment ? ' checked' : '') +
-        '> Développement dans une copie Git (mission à un seul dépôt)</label>' +
-        '<div class="template-row">' + select('roleTemplate', 'Script de départ', [['', 'Choisir un rôle'], ...Object.entries(roleScripts).map(([key, script]) => [key, script.role])], '', false) +
-        '<button class="btn secondary" type="button" data-action="apply-agent-template">Utiliser ce script</button></div>' +
+        '> Développement dans une copie Git (mission à un seul dépôt)</label>' : '') +
+        (hasDev() ? '<div class="template-row">' + select('roleTemplate', 'Script de départ', [['', 'Choisir un rôle'], ...Object.entries(roleScripts).map(([key, script]) => [key, script.role])], '', false) +
+        '<button class="btn secondary" type="button" data-action="apply-agent-template">Utiliser ce script</button></div>' : '') +
         area('instructions', 'Instructions', data.instructions, 'Explique à l’agent ce qu’il doit rechercher et restituer.') +
         field('timeoutMinutes', 'Délai maximal par appel au CLI · minutes', data.timeoutMinutes || '', { required: false, type: 'number', placeholder: '5' }) +
-        '<label class="check-field"><input name="githubBacklog" type="checkbox"' + (data.githubBacklog ? ' checked' : '') + '> Inclure les issues GitHub ouvertes dans ses analyses</label>' +
-        '<label class="check-field"><input name="createIssues" type="checkbox"' + (data.createIssues ? ' checked' : '') + '> Préparer jusqu’à trois propositions d’issues par analyse. Tu choisis lesquelles publier sur GitHub.</label>' +
+        (hasDev() ? '<label class="check-field"><input name="githubBacklog" type="checkbox"' + (data.githubBacklog ? ' checked' : '') + '> Inclure les issues GitHub ouvertes dans ses analyses</label>' +
+        '<label class="check-field"><input name="createIssues" type="checkbox"' + (data.createIssues ? ' checked' : '') + '> Préparer jusqu’à trois propositions d’issues par analyse. Tu choisis lesquelles publier sur GitHub.</label>' : '') +
         (items('repos').length ? select('repoScope', 'Dépôts accessibles', [['all', 'Tous les dépôts du projet'], ['selected', 'Une sélection de dépôts']], data.repoIds ? 'selected' : 'all') +
           '<div class="repo-choices"' + (data.repoIds ? '' : ' hidden') + '>' + items('repos').map(repo => '<label class="check-field"><input type="checkbox" name="repo:' + esc(repo.id) + '"' +
             (data.repoIds?.includes(repo.id) ? ' checked' : '') + '> ' + esc(repo.name) + '</label>').join('') + '</div>' : '') +
         removeButton('Supprimer l’agent', 'agent-remove', data.id), { action, id: data.id });
       break;
     }
+    case 'project-budget':
+      show('Plafond quotidien', 'Nombre maximal d’appels aux moteurs avec quota pour ce projet.',
+        field('dailyCalls', 'Appels par jour', view.project.budget?.dailyCalls ?? '', { type: 'number', required: false, placeholder: 'Sans limite' }),
+        { action: 'projectBudget' });
+      break;
     case 'repo':
       show('Ajouter un dépôt', 'L’analyse utilise un aperçu des fichiers et commits suivis par Git.',
         field('name', 'Nom du dépôt', '', { placeholder: 'organisation / dépôt' }) +
@@ -235,15 +322,15 @@ function openForm(action, id) {
       const data = items('schedules').find(item => item.id === id) || {};
       const day = data.day ?? 'available';
       const proposalMode = data.proposalMode === undefined ? 'auto' : data.proposalMode ? 'on' : 'off';
-      const choices = [['available', 'Dès que l’agent est disponible'], ['daily', 'Tous les jours'], ...[1, 2, 3, 4, 5, 6, 0].map(index => [index, days[index]])];
-      show(data.id ? 'Modifier la mission planifiée' : 'Planifier une mission', 'Planifie une analyse. Pour développer des issues automatiquement, utilise le Workflow GitHub.',
+      const choices = [['available', 'Dès que l’agent est disponible'], ['hourly', 'Toutes les heures'], ['daily', 'Tous les jours'], ...[1, 2, 3, 4, 5, 6, 0].map(index => [index, days[index]])];
+      show(data.id ? 'Modifier la mission planifiée' : 'Planifier une mission', hasDev() ? 'Planifie une analyse. Pour développer des issues automatiquement, utilise le Workflow GitHub.' : 'Le résultat sera soumis à validation dans la boîte de réception.',
         field('title', 'Mission', data.title, { placeholder: 'Ex. Explorer de nouvelles fonctionnalités' }) +
-        agentSelect(data.agent) + modelField('model', 'Modèle pour cette planification', data.model, 'agent', data.agent || items('agents')[0]?.id) +
+        moduleField(data.id ? data.module ?? 'dev' : undefined) + agentSelect(data.agent) + modelField('model', 'Modèle pour cette planification', data.model, 'agent', data.agent || items('agents')[0]?.id) +
         select('day', 'Déclenchement', choices, day) +
         select('proposalMode', 'Mode propositions', [['auto', 'Selon le rôle de l’agent'], ['on', 'Activé'], ['off', 'Désactivé']], proposalMode) +
         field('proposalLimit', 'Propositions maximum par passage', data.proposalLimit ?? 3, { type: 'number' }) +
         field('pendingLimit', 'Propositions en attente maximum pour cet agent', data.pendingLimit ?? 9, { type: 'number' }) +
-        '<div data-fixed-time' + (day === 'available' ? ' hidden' : '') + '>' +
+        '<div data-fixed-time' + (['available', 'hourly'].includes(day) ? ' hidden' : '') + '>' +
         field('time', 'Heure · Europe/Paris', data.time ?? '09:00', { type: 'time', required: false }) + '</div>' +
         area('instructions', 'Consignes', data.instructions, 'Que doit livrer l’agent ?') +
         '<label class="check-field"><input name="active" type="checkbox"' + (data.active !== false ? ' checked' : '') + '> Activer cette planification</label>' +
@@ -254,9 +341,10 @@ function openForm(action, id) {
     case 'run': {
       const source = items('inbox').find(item => item.id === id);
       const lead = items('agents').find(item => /tech lead/i.test(item.role));
-      show('Lancer une mission', view.project.sample ? 'Cette exécution utilise les données d’exemple.' : 'Le CLI analyse un aperçu Git et les notes du projet. Le résultat arrive dans ta boîte de réception.',
-        field('title', 'Mission', source ? 'Approfondir · ' + source.title : '', { placeholder: 'Ex. Examiner les prochaines évolutions' }) +
-        agentSelect(source ? lead?.id : undefined) + modelField('model', 'Modèle pour cette mission', '', 'agent', (source ? lead?.id : null) || items('agents')[0]?.id) +
+      const context = hasDev() ? 'Le CLI analyse un aperçu Git et les notes du projet.' : 'L’agent utilise les consignes et la mémoire du projet.';
+      show('Lancer une mission', view.project.sample ? 'Cette exécution utilise les données d’exemple.' : context + ' Le résultat arrive dans ta boîte de réception.',
+        field('title', 'Mission', source ? 'Approfondir · ' + source.title : '', { placeholder: hasDev() ? 'Ex. Examiner les prochaines évolutions' : 'Ex. Préparer un brouillon' }) +
+        moduleField(source?.module) + agentSelect(source ? lead?.id : undefined) + modelField('model', 'Modèle pour cette mission', '', 'agent', (source ? lead?.id : null) || items('agents')[0]?.id) +
         area('instructions', 'Consignes', '', 'Précise le résultat attendu.'),
         { action, source: source?.id, submit: 'Lancer' });
       break;
@@ -448,14 +536,14 @@ function detail(action, id) {
     const result = items('inbox').find(item => item.run === id);
     if (result) return detail('proposal', result.id);
     const status = source.skipped || (source.status === 'queued' ? quotaNote(source) || 'La mission démarrera quand l’agent sera disponible.' : 'L’agent travaille sur la mission. Le résultat apparaîtra dans la boîte de réception.');
-    show(source.title, dateLabel(source.date), '<div class="result">' + esc(source.error || status) + '</div>' + filesPanel(source.files) +
+    show(source.title, dateLabel(source.date), '<div class="result">' + esc(source.error || status) + '</div>' + scriptPanel(source.script) + filesPanel(source.files) +
       (source.status === 'failed' && !isPreview ? '<p class="note">Le brief est conservé. Vérifie le moteur de l’agent, puis relance l’analyse.</p>' +
         button('Configurer l’agent', 'agent', 'users', 'secondary', source.agent) + button('Reprendre', 'retry-analysis', 'play', 'primary', source.id) : ''));
     return;
   }
   const created = (source.createdIssues || []).filter(issue => /^https:\/\/github\.com\//.test(issue.url || ''));
-  const drafts = source.issueDrafts || [];
-  const canRecover = !view.project.sample && source.recoverableProposals?.length && items('repos').some(repo => repo.path);
+  const drafts = hasDev() ? source.issueDrafts || [] : [];
+  const canRecover = hasDev() && !view.project.sample && source.recoverableProposals?.length && items('repos').some(repo => repo.path);
   const draftRows = drafts.map(draft => {
     const published = /^https:\/\/github\.com\//.test(draft.url || '');
     const openIssue = published ? '<a class="text-link" href="' + esc(draft.url) +
@@ -471,7 +559,7 @@ function detail(action, id) {
       (draft.reason ? '<p class="note">' + esc(draft.reason) + '</p>' : '') +
       (draft.error ? '<p class="form-error">' + esc(draft.error) + '</p>' : '') + '</div>';
   }).join('');
-  show(source.title, jobAgent(source.agent)?.name || 'Résultat de mission', (source.confidential ? '<p class="note">Constat de sécurité confidentiel · boîte de réception locale</p>' : '') + prose(source.text) + memoryPanel(items('runs').find(run => run.id === source.run)?.memoryUsed) + filesPanel(items('runs').find(run => run.id === source.run)?.files) +
+  show(source.title, jobAgent(source.agent)?.name || 'Résultat de mission', (source.confidential ? '<p class="note">Constat de sécurité confidentiel · boîte de réception locale</p>' : '') + prose(source.text) + memoryPanel(items('runs').find(run => run.id === source.run)?.memoryUsed) + filesPanel(items('runs').find(run => run.id === source.run)?.files) + scriptPanel(items('runs').find(run => run.id === source.run)?.script) +
     (draftRows ? '<section class="issue-triage" data-proposal="' + esc(id) + '"><h3>Propositions d’issues</h3>' + draftRows + '</section>' : '') +
     (created.length ? '<section class="issue-triage" data-proposal="' + esc(id) + '"><h3>Issues créées par l’agent</h3>' +
       '<p class="note">Les choix sont enregistrés dans Local AI Team. Les issues restent ouvertes sur GitHub.</p>' +
@@ -487,10 +575,10 @@ function detail(action, id) {
     (/^https:\/\/github\.com\//.test(source.issue?.url || '') ? '<a class="text-link issue-link" href="' +
       esc(source.issue.url) + '" target="_blank" rel="noreferrer">Ouvrir l’issue GitHub' + icon('arrow') + '</a>' : '') +
     '<div class="form-actions wrap">' + (source.status === 'pending' ? button(created.length || drafts.length ? 'Écarter l’analyse' : 'Écarter', 'dismiss', '', 'secondary', id) +
-    button(created.length || drafts.length ? 'Retenir l’analyse' : 'Retenir', 'check', 'secondary', id) : '') + (source.confidential ? '' : button('Confier à un agent', 'run', 'play', 'secondary', id)) +
-    (!source.confidential && !created.length && !drafts.length && source.status === 'accepted' && !view.project.sample && !['sending', 'done'].includes(source.issue?.state) && items('repos').some(repo => repo.path) ?
+    button(created.length || drafts.length ? 'Retenir l’analyse' : 'Retenir', 'check', 'secondary', id) : '') + (source.confidential || (source.module === 'dev' && !hasDev()) ? '' : button('Confier à un agent', 'run', 'play', 'secondary', id)) +
+    (hasDev() && !source.confidential && !created.length && !drafts.length && source.status === 'accepted' && !view.project.sample && !['sending', 'done'].includes(source.issue?.state) && items('repos').some(repo => repo.path) ?
       button(source.issue ? 'Reprendre l’issue' : 'Créer une issue', 'issue', 'branch', 'secondary', id) : '') +
-    button(source.confidential ? 'Préparer une correction confidentielle' : 'Passer au développement', 'task-code', 'changes', 'primary', id) + '</div>');
+    (hasDev() ? button(source.confidential ? 'Préparer une correction confidentielle' : 'Passer au développement', 'task-code', 'changes', 'primary', id) : '') + '</div>');
 }
 
 export { area, detail, discussionRepoField, discussionTeamFields, field, loadPullRequests, modelField, modelOptions, openForm, select, show, toggleManualPullNumber };

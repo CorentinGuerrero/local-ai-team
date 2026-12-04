@@ -8,6 +8,75 @@ Local AI Team coordonne des agents configurables pour analyser tes dépôts Git,
 
 Local AI Team est un service Node.js qui tourne sur ta machine. Son interface web, servie sur `127.0.0.1:4317`, envoie ses demandes à `server.mjs`. Le serveur confie les analyses et missions aux agents (Claude Code, Codex, GitHub Copilot ou Ollama), applique leurs propositions dans des copies Git isolées, lance les tests dans un conteneur sans réseau, puis fait relire le résultat avant toute publication sur GitHub.
 
+### Modules de projet et assistant personnel
+
+Chaque projet peut activer **Dev**, **Communication**, ou les deux dans ses réglages. Au premier démarrage après la mise à jour, les projets existants reçoivent le module Dev avec leurs dépôts, agents et missions. La désactivation de Dev suspend les missions de code en attente et permet de les reprendre en réactivant le module.
+
+| Contexte | Usage |
+| --- | --- |
+| Dev | Dépôts, missions de code, objectifs, workflow GitHub, et discussions avec le contexte d’un dépôt |
+| Communication | Brouillons de posts LinkedIn, notes de version et billets, à partir des livraisons du projet et de tes idées, dans ta voix. |
+| Mon assistant | Espace personnel unique, accessible au-dessus des projets : tri des mails, brouillons de réponse, résumé du jour et relances, à partir de ton compte Google. |
+
+Les discussions avec un agent sont disponibles partout. Hors Dev, elles s’appuient sur la mémoire et ne proposent pas de PR. Dev et Communication partagent les agents et la mémoire du projet. Les projets et l’assistant utilisent les mêmes mécanismes de planification, de quotas, de notification et de validation. La boîte de réception peut afficher le contexte actif, les propositions Dev, Communication ou Assistant, ou l’ensemble.
+
+### API de capacités
+
+Le service prépare une API interne par projet ou assistant et par agent via `capabilitiesFor(projectId, agentId, module?)`. Le module explicite doit être actif sur le projet. Par défaut, le service choisit Dev lorsqu’il est actif, Communication pour les projets Communication seuls, et le contexte personnel pour l’assistant. Le contrat est défini dans [capabilities/capabilities.d.ts](capabilities/capabilities.d.ts) et vérifié par `npm run typecheck`.
+
+| Module de l’API | Disponible dans | Opérations |
+| --- | --- | --- |
+| `memory` | Projets et assistant | `read()` renvoie les notes et les leçons retenues accessibles à l’agent. |
+| `inbox` | Projets et assistant | `list()` lit les éléments accessibles. `propose({ title, text })` dépose une proposition en attente. |
+| `journal` | Projets et assistant | `list()` lit les entrées récentes accessibles. |
+| `github` | Dev | `readIssue(repoId, number)` lit une issue. `proposeIssue({ repoId, title, text })` prépare un brouillon dans la boîte de réception. |
+| `mail` | Assistant, compte connecté | `search`, `read`, `thread`, `label` (étiquette locale), `draft` et `draftReply` (brouillons Gmail), `followUps()`. Aucune fonction d’envoi. |
+| `calendar` | Assistant, compte connecté | `events`, `availability`. `proposeEvent` dépose un lien de création à valider. |
+| `posts` | Communication | `list`, `examples` (textes validés), `check` (tics d’écriture), `formats`. `proposeDraft({ format, idea })` lance un brouillon à relire. Aucune fonction de publication. |
+| `graph` | Assistant, compte connecté | `contact(email)`, `neighbors(entité, { limit, since })`. `proposeLink` dépose un lien à valider. |
+
+Les lectures de GitHub respectent les restrictions de dépôts de l’agent. Toute demande d’écriture externe transmise à cette API crée une proposition. La validation humaine se fait dans la boîte de réception et déclenche la publication du brouillon GitHub.
+
+### Mon assistant : mails et agenda
+
+L’assistant trie tes mails, prépare des brouillons de réponse, résume ta journée et te rappelle les relances. **Il n’envoie rien** : les brouillons arrivent dans Gmail, où tu les relis et les envoies. Gmail est le seul fournisseur de la v1. Le module `mail` reste indépendant de Gmail, pour accueillir IMAP plus tard.
+
+**Connecter Google.** Local AI Team étant auto-hébergé, tu utilises ton propre client OAuth :
+
+1. Dans [Google Cloud Console](https://console.cloud.google.com/), crée un projet, puis active **Gmail API** et **Google Calendar API**.
+2. Configure l’**écran de consentement OAuth** (type Externe). Ajoute ton adresse comme utilisateur de test.
+3. Crée un **ID client OAuth** de type *Application Web*. Déclare comme URI de redirection `http://127.0.0.1:4317/oauth/google/callback` en local, ou `LOCAL_AI_TEAM_PUBLIC_URL` suivi de `/oauth/google/callback` en mode serveur.
+4. Dans **Mon assistant › Comptes**, renseigne le Client ID et le secret (ou `LOCAL_AI_TEAM_GOOGLE_CLIENT_ID` et `LOCAL_AI_TEAM_GOOGLE_CLIENT_SECRET`), puis clique sur **Connecter Google**.
+
+Les autorisations demandées sont `gmail.readonly`, `gmail.compose` (brouillons) et `calendar.readonly`. Gmail fait partie des API « restreintes » de Google : une application non vérifiée affiche un avertissement au consentement et reste limitée à 100 utilisateurs, ce qui suffit pour un usage personnel. En statut « Testing », Google retire l’accès au bout de 7 jours : publie l’application depuis l’écran de consentement pour garder la connexion. Ces règles dépendent de Google : vérifie-les dans sa documentation.
+
+**Routines.** Une fois le compte connecté, **Préparer mon assistant** ajoute une assistante en code mode et trois planifications : **Tri des mails** toutes les heures (à traiter, à lire, sans action, avec un brouillon pour chaque mail à traiter), **Résumé du jour** à 8 h (agenda, mails importants, relances) et **Relances** à 9 h. Chaque passage dépose une synthèse dans la boîte de réception. Dans **Mails**, marque un mail « Attendre une réponse » : sans réponse après le délai, une relance est préparée. Tu peux aussi y lier une conversation à un projet ou la rendre confidentielle.
+
+**Graphe des contacts.** L’assistant tient un graphe léger dans `assistant.sqlite` : personnes, organisations (domaine des adresses professionnelles), conversations, événements et projets. Il est rempli à partir des seules données structurées : en-têtes des mails, participants de l’agenda et tes marquages. Aucun LLM n’en extrait d’entités. Avant de répondre, un script peut appeler `graph.contact(expéditeur)` pour joindre les derniers échanges et le projet lié, sans charger toute la boîte. Un lien proposé par un agent n’existe qu’après validation.
+
+**Confidentialité.** Le contenu des mails n’est jamais stocké par Local AI Team : il est lu chez Google quand un agent en a besoin. Il part ensuite vers le moteur de l’agent : Claude, Codex ou Copilot l’envoient à leur fournisseur, alors qu’un agent Ollama garde tout sur ta machine. Les adresses et domaines déclarés dans **Comptes › Confidentialité**, et les conversations marquées confidentielles, sont exclus du traitement.
+
+### Communication : posts et notes de version
+
+Le module Communication prépare des brouillons. **Il ne publie rien sur LinkedIn** : tu relis, tu ajustes, tu copies et tu publies toi-même.
+
+- **Livraisons.** Dans un projet qui a Dev et Communication, ouvre une mission de code et clique sur **À annoncer**. Une fois sa PR fusionnée, un post et une note de version sont rédigés et déposés dans la boîte de réception.
+- **Idées.** **Noter une idée** dans la page Communication produit un brouillon : post LinkedIn avec trois accroches, newsletter ou billet, ou note de version.
+- **Voix.** Un brouillon gardé, corrigé ou non, rejoint les exemples de voix du projet. Les quatre derniers servent aux brouillons suivants, les textes corrigés en priorité. Les consignes de l’agent rédacteur (rôle « Rédactrice », « Communication »…, sinon le premier agent du projet) complètent le ton.
+- **Tics d’écriture.** Chaque brouillon est vérifié : tirets cadratins et formules creuses (« dans un monde où », « game changer »…) sont signalés avant la relecture.
+- **Publication.** La page Communication classe les brouillons par statut (à relire, gardés, publiés), avec **Copier** et un lien vers LinkedIn. Une note de version gardée peut devenir une **release GitHub**, créée seulement après validation.
+
+Avec le code mode, l’agent rassemble d’abord la matière utile (journal, mémoire, exemples) par un script, puis rédige à partir de ce résumé.
+
+### Code mode
+
+Dans l’assistant et le module Communication, un agent peut activer **Code mode** dans sa configuration. Au lieu de recevoir toutes les données dans son contexte, il écrit un court script JavaScript qui lit l’API de capacités, filtre et résume, puis renvoie seulement ce qui sert à la tâche. Pour trier 200 éléments, le modèle ne voit que les quelques lignes retenues. Le script s’exécute dans un bac à sable ([sandbox.mjs](sandbox.mjs)) :
+
+- **Conteneur** quand Docker ou Podman et une image Node sont disponibles : `--network=none`, système de fichiers en lecture seule, utilisateur sans droits, limites de mémoire et de processus. L’image par défaut est `node:22-alpine`, à charger avec `docker pull node:22-alpine`. `LOCAL_AI_TEAM_SANDBOX_IMAGE` en choisit une autre.
+- **Processus Node séparé** sinon, sous le modèle de permissions (aucun fichier, processus enfant, worker ni addon) avec un environnement vide. Node 24 ne sait pas couper le réseau d’un processus : ce mode reste désactivé sauf avec `LOCAL_AI_TEAM_SANDBOX=process`, et l’interface le signale sur chaque script. C’est le cas de l’image Docker du mode serveur, qui ne contient pas de moteur de conteneur.
+
+Le script ne parle qu’à l’API, par des lignes JSON sur stdin/stdout, et ne reçoit aucun secret. Il est arrêté au-delà de 30 secondes, 256 Mo, 200 appels à l’API ou 400 000 caractères de sortie. Son résultat est tronqué à 20 000 caractères. Une erreur repart vers l’agent, qui peut corriger le script deux fois. Les fonctions `propose…` créent des propositions à valider, et aucune fonction n’envoie ni ne publie. Le script, ses appels, sa durée, les caractères lus et transmis et une estimation des tokens évités sont affichés avec le résultat. `LOCAL_AI_TEAM_SANDBOX` accepte `auto` (défaut), `container`, `process` ou `off`. En Dev, les agents gardent leur fonctionnement actuel : Claude Code et Codex lisent et modifient déjà le code eux-mêmes.
+
 ### Architecture
 
 ```mermaid

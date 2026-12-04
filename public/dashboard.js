@@ -1,17 +1,26 @@
-import { memoryPage, workflowPage } from './memory-view.js';
+import { memoryPage, usagePanel, workflowPage } from './memory-view.js';
 import { cancellableRow, detailRoute, discussionTurns, goalRows, goalState, taskRows, taskState } from './missions.js';
-import { avatar, button, byId, chip, dateLabel, days, empty, engines, esc, heading, icon, isPreview, items, jobAgent, pages, paint, route, runLabels, section, view } from './ui.js';
+import { avatar, button, byId, chip, dateLabel, days, empty, engines, esc, heading, icon, isPreview, items, jobAgent, inboxItems, hasDev, moduleLabels, modulesOf, pageGroups, workspaceById, workspaceRoute, paint, route, runLabels, section, view } from './ui.js';
 
 function sidebar() {
-  const count = items('inbox').filter(item => item.status === 'pending').length;
+  const count = inboxItems().filter(item => item.status === 'pending').length;
   const lessons = items('lessons').filter(item => item.status === 'pending').length;
+  const personal = view.project?.type === 'assistant';
+  const navigation = pageGroups().map(([label, entries]) => '<div class="workspace-nav-group">' +
+    (label ? '<div class="nav-label">' + label + '</div>' : '') + '<nav aria-label="' + (label || 'Espace de travail') + '">' +
+    entries.map(([key, glyph, name]) =>
+      '<a href="#' + workspaceRoute(key) + '" ' + (view.page === key ? 'aria-current="page" ' : '') + '>' + icon(glyph) +
+      '<span>' + name + '</span>' + (key === 'inbox' && count ? '<b>' + count + '</b>' : '') +
+      (key === 'memory' && lessons ? '<b>' + lessons + '</b>' : '') + '</a>').join('') + '</nav></div>').join('');
   paint(byId('sidebar'), '<div class="brand"><span class="brand-icon">' + icon('layers') + '</span><span><strong>Local AI Team<span class="brand-dot">.</span></strong></span></div>' +
-    '<div class="project-picker"><span class="tile project-mark">' + icon('folder') + '</span><label for="project-switch"><small>Projet actif</small><select id="project-switch" aria-label="Projet actif">' +
-    (!view.project ? '<option value="" selected>Aucun projet</option>' : '') +
+    (view.state.assistant ? '<a class="assistant-link" href="#assistant"' + (personal ? ' aria-current="location"' : '') + '>' +
+      '<span class="tile lilac">' + icon('chat') + '</span><strong>Mon assistant</strong>' + icon('chevron') + '</a>' : '') +
+    '<div class="project-menu"><label class="nav-label" for="project-switch">Projets</label>' +
+    '<div class="project-picker"><span class="tile project-mark">' + icon('folder') + '</span><select id="project-switch">' +
+    (personal || !view.project ? '<option value="" selected>' + (view.state.projects.length ? 'Choisir un projet' : 'Aucun projet') + '</option>' : '') +
     view.state.projects.map(item => '<option value="' + esc(item.id) + '"' + (item.id === view.project?.id ? ' selected' : '') + '>' + esc(item.name) + '</option>').join('') +
-    '<option value="new">＋ Nouveau projet</option></select></label>' + icon('down') + '</div>' +
-    (view.project ? '<div class="nav-label">ESPACE DE TRAVAIL</div><nav aria-label="Espace de travail">' + pages.map(([key, glyph, name]) =>
-      '<a href="#' + key + '" ' + (view.page === key ? 'aria-current="page" ' : '') + '>' + icon(glyph) + '<span>' + name + '</span>' + (key === 'inbox' && count ? '<b>' + count + '</b>' : '') + (key === 'memory' && lessons ? '<b>' + lessons + '</b>' : '') + '</a>').join('') + '</nav>' : '') +
+    '<option value="new">＋ Nouveau projet</option></select>' + icon('down') + '</div></div>' +
+    (view.project ? '<div class="workspace-nav">' + navigation + '</div>' : '') +
     '<div class="sidebar-footer"><span class="online-dot"></span><div><strong>' +
     (isPreview ? 'Aperçu hors ligne' : view.state.serverMode ? 'Serveur protégé' : 'Service local actif') + '</strong><small>Europe/Paris</small></div>' +
     (view.state.serverMode ? '<button class="btn secondary logout" type="button" data-action="logout">Déconnexion</button>' : '') + '</div>');
@@ -19,9 +28,12 @@ function sidebar() {
 }
 
 function topbar() {
+  const personal = view.project.type === 'assistant';
   paint(byId('topbar'),
-    '<div class="breadcrumbs"><button data-action="menu" class="icon-btn mobile-menu" aria-label="Ouvrir la navigation" aria-expanded="' + view.menuOpen + '">' + icon('menu') + '</button><span>Projets</span>' + icon('chevron') + '<strong>' + esc(view.project.name) + '</strong></div>' +
-    '<div class="top-actions">' + (view.project.sample ? chip('Projet d’exemple', 'sample') : '') + '<button class="icon-btn" data-action="edit-project" aria-label="Modifier le projet" title="Modifier le projet">' + icon('edit') + '</button></div>');
+    '<div class="breadcrumbs"><button data-action="menu" class="icon-btn mobile-menu" aria-label="Ouvrir la navigation" aria-expanded="' + view.menuOpen + '">' + icon('menu') + '</button>' +
+    (personal ? '' : '<span>Projets</span>' + icon('chevron')) + '<strong>' + esc(view.project.name) + '</strong></div>' +
+    '<div class="top-actions">' + (view.project.sample ? chip('Projet d’exemple', 'sample') : '') +
+    (personal ? '' : '<button class="icon-btn" data-action="edit-project" aria-label="Réglages du projet" title="Réglages du projet">' + icon('edit') + '</button>') + '</div>');
 }
 
 function agentRows(list, compact = false) {
@@ -38,15 +50,17 @@ function scheduleRows(list, compact = false) {
   return '<div class="rows">' + list.map(item => {
     const agent = jobAgent(item.agent);
     const day = item.day === 'daily' ? 'Tous les jours' : days[Number(item.day)];
-    const schedule = item.day === 'available' ? 'Dès que disponible' : day + ' · ' + item.time;
+    const schedule = item.day === 'available' ? 'Dès que disponible' : item.day === 'hourly' ? 'Toutes les heures' : day + ' · ' + item.time;
+    const module = item.module ?? 'dev';
+    const enabled = view.project.type === 'assistant' || modulesOf(view.project).includes(module);
     const run = item.day === 'available' ? items('runs').find(run => run.scheduleId === item.id) : null;
     const stateLabel = run && run.status !== 'canceled' && (run.status !== 'queued' || item.active) ? runLabels[run.status] : null;
     return '<div class="data-row"><button class="row-main" data-action="schedule" data-id="' + esc(item.id) + '"><span class="tile lilac">' +
       icon('calendar') + '</span><span class="row-text"><strong>' + esc(item.title) + '</strong><small>' +
-      esc([schedule, agent?.name, item.model || agent?.model].filter(Boolean).join(' · ')) + '</small></span></button>' +
-      '<button class="icon-btn schedule-run" type="button" data-action="schedule-now" data-id="' + esc(item.id) + '" aria-label="Lancer maintenant · ' + esc(item.title) + '" title="Lancer maintenant">' + icon('play') + '</button>' +
-      (stateLabel ? chip(stateLabel[0], stateLabel[1]) : '') +
-      (compact ? (stateLabel ? '' : chip(item.active ? 'Actif' : 'En pause', item.active ? 'green' : '')) :
+      esc([view.project.type !== 'assistant' ? moduleLabels[module] : '', schedule, agent?.name, item.model || agent?.model].filter(Boolean).join(' · ')) + '</small></span></button>' +
+      (!enabled ? chip('Module désactivé') : '<button class="icon-btn schedule-run" type="button" data-action="schedule-now" data-id="' + esc(item.id) + '" aria-label="Lancer maintenant · ' + esc(item.title) + '" title="Lancer maintenant">' + icon('play') + '</button>') +
+      (enabled && stateLabel ? chip(stateLabel[0], stateLabel[1]) : '') +
+      (!enabled ? '' : compact ? (stateLabel ? '' : chip(item.active ? 'Actif' : 'En pause', item.active ? 'green' : '')) :
       '<button class="switch" type="button" role="switch" aria-checked="' + item.active + '" aria-label="' + esc(item.title) + '" data-action="toggle" data-id="' + esc(item.id) + '"><span></span></button>') + '</div>';
   }).join('') + '</div>';
 }
@@ -71,6 +85,9 @@ function studioCover(title, description, action) {
     '<div class="studio-art" aria-hidden="true"><div class="studio-orbit"></div><div class="crew">' +
     faceStyles.map(style => '<span class="pod">' + robot(style) + '</span>').join('') + '</div></div></section>';
 }
+const assistantIntro = 'Trie tes mails, prépare tes réponses et tes relances avec tes agents. Tu relis et tu envoies depuis ta messagerie.';
+const communicationIntro = 'Brouillons de posts, notes de version et billets, écrits à partir de l’activité du projet et de tes idées. Tu relis, tu ajustes, tu publies.';
+
 function firstVisit() {
   return studioCover('Monte ton équipe IA.', 'Crée un projet, associe ton dépôt et confie une première mission à tes agents.',
     button('Créer mon projet', 'project', 'plus', 'primary')) +
@@ -105,6 +122,9 @@ function teamDeck() {
 }
 
 function overview() {
+  if (view.project.type === 'assistant') return studioCover('Mon assistant', assistantIntro, !items('agents').length ? button('Préparer mon assistant', 'prepare-assistant', 'users', 'primary')
+    : view.project.accounts?.length ? route('mails', 'Voir mes mails') : route('accounts', 'Connecter ma messagerie'));
+  if (!hasDev()) return studioCover(view.project.name, view.project.description, route('communication', 'Ouvrir Communication'));
   const goals = items('runs').filter(run => run.objective);
   const grouped = { decision: [], active: [], delivered: [] };
   for (const goal of goals) grouped[goalState(goal)[0]]?.push(goal);
@@ -138,7 +158,7 @@ function overview() {
 }
 function decisionPortfolio() {
   const decisions = [];
-  for (const other of view.state.projects.filter(item => item.id !== view.project.id && !item.sample)) {
+  for (const other of view.state.projects.filter(item => item.id !== view.project.id && !item.sample && (item.modules ?? ['dev']).includes('dev'))) {
     const goals = view.state.runs.filter(run => run.project === other.id && run.objective);
     const tasks = view.state.tasks.filter(task => task.project === other.id && !task.objectiveId);
     for (const [kind, entries] of [['objectif', goals], ['mission', tasks]]) {
@@ -195,11 +215,101 @@ function deliveryMetrics() {
       '</span><strong>' + esc(value) + '</strong></div>').join('') + '</div>',
     button('Actualiser les fusions', 'refresh-deliveries', '', 'secondary'));
 }
+const postFormats = { post: 'Post LinkedIn', release: 'Note de version', long: 'Newsletter ou billet' };
+const postText = post => post.final ?? ((post.hooks?.length ? post.hooks[post.hook ?? 0] + '\n\n' : '') + (post.text || ''));
+function postCard(post) {
+  const review = post.status === 'review';
+  const kept = post.status === 'kept';
+  const hooks = review && post.hooks?.length && !post.edited ? '<div class="post-hooks" role="group" aria-label="Accroches">' + post.hooks.map((hook, index) =>
+    '<button type="button" class="post-hook" data-action="post-hook" data-id="' + esc(post.id) + '" data-hook="' + index + '" aria-pressed="' + ((post.hook ?? 0) === index) + '">' +
+    esc(hook) + '</button>').join('') + '</div>' : '';
+  const body = hooks ? post.text : postText(post);
+  return '<article class="panel standalone post-card"><div class="panel-heading"><div><h2>' + esc(post.title) + '</h2><p>' + esc(postFormats[post.format]) +
+    (post.source?.kind === 'delivery' ? ' · livraison « ' + esc(post.source.title) + ' »' : post.idea ? ' · idée : ' + esc(post.idea.slice(0, 80)) : '') +
+    (post.edited ? ' · corrigé' : '') + '</p></div>' + (post.status === 'published' ? chip('Publié', 'green') : kept ? chip('Gardé', 'mint') : chip('À relire', 'neutral')) + '</div>' +
+    hooks + prose(body) +
+    (post.warnings?.length ? '<p class="form-error">Tics d’écriture à revoir : ' + esc(post.warnings.map(({ tic, count }) => tic + (count > 1 ? ' ×' + count : '')).join(', ')) + '</p>' : '') +
+    (post.url ? '<p><a class="text-link" href="' + esc(post.url) + '" target="_blank" rel="noreferrer">Voir la publication' + icon('arrow') + '</a></p>' : '') +
+    '<div class="form-actions wrap">' + button('Copier', 'post-copy', '', 'secondary', post.id) +
+    (post.format !== 'release' && post.status !== 'published' ? '<a class="btn secondary" href="https://www.linkedin.com/feed/?shareActive=true" target="_blank" rel="noreferrer">Ouvrir LinkedIn</a>' : '') +
+    (review || kept ? button('Modifier', 'post-edit', 'edit', 'secondary', post.id) : '') +
+    (review ? button('Écarter', 'post-dismiss', '', 'secondary', post.id) + button('Garder', 'post-keep', 'check', 'primary', post.id) : '') +
+    (kept && post.format === 'release' ? button('Publier la release GitHub', 'post-release', 'branch', 'primary', post.id) : '') +
+    (kept && post.format !== 'release' ? button('Marquer publié', 'post-published', 'check', 'primary', post.id) : '') + '</div></article>';
+}
+function communicationPage() {
+  const posts = items('posts');
+  const by = (...statuses) => posts.filter(post => statuses.includes(post.status));
+  const writing = by('drafting', 'failed');
+  const group = (title, list) => list.length ? '<h2 class="section-title">' + esc(title) + ' · ' + list.length + '</h2>' + list.map(postCard).join('') : '';
+  return heading('Communication', communicationIntro, isPreview ? '' : button('Noter une idée', 'post-idea', 'plus', 'primary')) +
+    (writing.length ? '<section class="panel standalone"><div class="rows">' + writing.map(post => '<div class="data-row"><span class="tile lilac">' + icon('chat') +
+      '</span><span class="row-text"><strong>' + esc(post.idea || post.source?.title || postFormats[post.format]) + '</strong><small>' + esc(postFormats[post.format]) +
+      (post.error ? ' · ' + esc(post.error) : ' · rédaction en cours') + '</small></span>' +
+      (post.status === 'failed' ? button('Relancer', 'post-retry', 'play', 'secondary', post.id) + button('Écarter', 'post-dismiss', '', 'secondary', post.id) : chip('En rédaction', 'neutral')) +
+      '</div>').join('') + '</div></section>' : '') +
+    (posts.some(post => post.status !== 'dismissed') ? group('À relire', by('review')) + group('Gardés', by('kept')) + group('Publiés', by('published')) :
+      '<section class="panel standalone">' + empty('chat', 'Aucun brouillon pour l’instant', hasDev()
+        ? 'Note une idée, ou marque une mission « À annoncer » : une fois sa PR fusionnée, un post et une note de version sont préparés.'
+        : 'Note une idée : un agent prépare un brouillon avec trois accroches.') + '</section>') +
+    '<p class="note">Rien n’est publié automatiquement. Copie le texte vers LinkedIn ou une autre plateforme. Une note de version gardée peut devenir une release GitHub. Les textes gardés servent d’exemples de voix aux brouillons suivants.</p>';
+}
+const googleSteps = ['Dans Google Cloud Console, crée un projet et active les API Gmail et Google Calendar.',
+  'Configure l’écran de consentement OAuth (type Externe), puis ajoute ton adresse comme utilisateur de test.',
+  'Crée un identifiant « ID client OAuth » de type Application Web, avec l’URI de redirection ci-dessous.',
+  'Renseigne ici le Client ID et le secret, puis connecte ton compte.'];
+function accountsPage() {
+  const { google = {}, accounts = [], connection, confidential = {} } = view.project;
+  const connected = accounts.length > 0;
+  const setup = '<section class="panel standalone"><div class="panel-heading"><h2>Client OAuth Google</h2>' +
+    (google.fromEnv ? chip('Variables d’environnement', 'neutral') : button(google.configured ? 'Modifier le client' : 'Renseigner le client', 'google-client', 'key', google.configured ? 'secondary' : 'primary')) + '</div>' +
+    '<p class="note">Local AI Team est auto-hébergé : il se connecte avec ton propre client Google. Les mails restent sur ta machine ou ton serveur.</p>' +
+    '<ol class="steps">' + googleSteps.map(step => '<li>' + esc(step) + '</li>').join('') + '</ol>' +
+    '<p>URI de redirection à déclarer : <code>' + esc(google.redirectUri) + '</code></p>' +
+    '<p class="note">Gmail fait partie des API « restreintes » de Google : une application non vérifiée affiche un avertissement au consentement, ce qui est normal pour un usage personnel. ' +
+    'En statut « Testing », Google retire l’accès au bout de 7 jours : publie l’application (bouton « Publier » de l’écran de consentement) pour garder la connexion.</p></section>';
+  const list = '<section class="panel standalone"><div class="panel-heading"><h2>Comptes connectés</h2>' +
+    (google.configured ? button(connected ? 'Changer de compte' : 'Connecter Google', 'google-connect', 'mail', connected ? 'secondary' : 'primary') : '') + '</div>' +
+    (connection?.error ? '<p class="form-error">' + esc(connection.error) + '</p>' : '') +
+    (connected ? '<div class="rows">' + accounts.map(account => '<div class="data-row"><span class="tile mint">' + icon('mail') + '</span><span class="row-text"><strong>' +
+      esc(account.email) + '</strong><small>' + (account.error ? esc(account.error) : 'Connecté le ' + esc(dateLabel(account.connected)) + ' · lecture des mails et de l’agenda, brouillons') +
+      '</small></span>' + (account.error ? chip('À reconnecter', 'amber') : chip('Actif', 'green')) + button('Déconnecter', 'google-disconnect', '', 'secondary', account.id) + '</div>').join('') + '</div>'
+      : empty('mail', 'Aucun compte connecté', google.configured ? 'Connecte ton compte Google pour que l’assistant trie tes mails et prépare tes journées.' : 'Renseigne d’abord ton client OAuth Google.')) +
+    '<p class="note">Aucun mail n’est envoyé par Local AI Team : l’assistant prépare des brouillons, que tu relis et envoies depuis Gmail.</p></section>';
+  const routines = view.state.schedules.some(item => item.project === view.project.id && item.routine);
+  const team = connected && !routines ? '<section class="panel standalone"><div class="panel-heading"><h2>Routines de l’assistant</h2>' +
+    button('Activer les routines', 'prepare-assistant', 'users', 'primary') + '</div><p>Trois planifications : tri des mails toutes les heures, résumé du jour à 8 h et relances à 9 h. Tu peux ensuite les modifier dans Planification.</p></section>' : '';
+  const privacy = '<section class="panel standalone"><div class="panel-heading"><h2>Confidentialité</h2>' + button('Modifier', 'assistant-privacy', 'key') + '</div>' +
+    '<p>Les mails de ces adresses et domaines, et les conversations marquées confidentielles dans Mails, sont exclus du traitement par les agents.</p>' +
+    '<p class="note">' + esc([...(confidential.addresses || []), ...(confidential.domains || []).map(domain => '@' + domain)].join(', ') || 'Aucune règle pour l’instant.') + '</p>' +
+    '<p class="note">Le contenu des mails lus par un agent part vers le moteur de cet agent (Claude, Codex, Copilot). Un agent Ollama garde tout sur ta machine.</p></section>';
+  return heading('Comptes', 'Connecte ta messagerie et ton agenda.') + list + team + setup + privacy;
+}
+function mailsPage() {
+  const { accounts = [], mails = [] } = view.project;
+  if (!accounts.length) return heading('Mails', 'Les mails lus par l’assistant, ses étiquettes et tes relances.') +
+    '<section class="panel standalone">' + empty('mail', 'Aucun compte connecté', 'Connecte ton compte Google pour commencer.') + '<p>' + route('accounts', 'Ouvrir Comptes') + '</p></section>';
+  const projects = view.state.projects.filter(project => !project.sample);
+  const tone = { 'à traiter': 'amber', 'à lire': 'neutral', 'sans action': 'green' };
+  return heading('Mails', 'Les mails lus par l’assistant. Marque ceux qui attendent une réponse : il proposera une relance.') +
+    '<section class="panel standalone">' + (mails.length ? '<div class="rows">' + mails.map(mail => '<div class="data-row mail-row"><span class="tile mint">' + icon('mail') +
+      '</span><span class="row-text"><strong>' + esc(mail.subject || '(sans objet)') + '</strong><small>' + esc(mail.from) + ' · ' + esc(dateLabel(mail.date)) +
+      (mail.waitingUntil ? ' · relance le ' + esc(dateLabel(mail.waitingUntil)) : '') + '</small></span>' +
+      (mail.confidential ? chip('Confidentiel', 'neutral') : mail.label ? chip(mail.label, tone[mail.label]) : '') +
+      '<div class="page-actions">' +
+      '<button class="btn secondary" type="button" data-action="mail-mark" data-op="waitDays" data-value="' + (mail.waitingUntil ? 0 : 3) + '" data-id="' + esc(mail.id) + '">' +
+      (mail.waitingUntil ? 'Ne plus attendre' : 'Attendre une réponse') + '</button>' +
+      '<button class="btn secondary" type="button" data-action="mail-mark" data-op="confidential" data-value="' + (mail.confidential ? 'off' : 'on') + '" data-id="' + esc(mail.id) + '">' +
+      (mail.confidential ? 'Rendre accessible' : 'Confidentiel') + '</button>' +
+      (projects.length ? '<select class="mail-project" data-mail-project="' + esc(mail.id) + '" aria-label="Lier à un projet"><option value="">Lier à un projet</option>' +
+        projects.map(project => '<option value="' + esc(project.id) + '">' + esc(project.name) + '</option>').join('') + '</select>' : '') +
+      '</div></div>').join('') + '</div>' : empty('mail', 'Aucun mail lu pour l’instant', 'Les mails apparaissent ici dès que l’assistant les a lus, par exemple au prochain tri.')) + '</section>';
+}
 function otherPage(notes) {
   switch (view.page) {
     case 'discussions': {
       const threads = items('runs').filter(run => run.discussion?.id === run.id);
-      return heading('Discussions', 'Pose une question à l’équipe, puis transforme une décision en mission.', button('Nouvelle discussion', 'discussion-new', 'plus', 'primary')) +
+      return heading('Discussions', hasDev() ? 'Pose une question à l’équipe, puis transforme une décision en mission.' : 'Pose une question à un agent. Il répond en lecture seule et propose des actions à valider.', button('Nouvelle discussion', 'discussion-new', 'plus', 'primary')) +
         '<section class="panel">' + (threads.length ? '<div class="rows">' + threads.map(run => {
           const status = discussionTurns(run.id)[0].status;
           return '<a class="data-row interactive" href="#' + detailRoute('discussion', run.id) + '"><span class="tile mint">' + icon('chat') +
@@ -215,12 +325,18 @@ function otherPage(notes) {
       return heading('Missions de code', 'Suis tes changements, les retours de revue et les publications GitHub.', '<div class="page-actions">' +
         button('Relire une PR', 'task-pull', 'branch') + button('Depuis une issue', 'task-issue', 'inbox') + button('Nouvelle mission', 'task-code', 'plus', 'primary') + '</div>') +
         '<section class="panel standalone">' + taskRows(items('tasks')) + '</section>';
+    case 'communication':
+      return communicationPage();
+    case 'accounts':
+      return accountsPage();
+    case 'mails':
+      return mailsPage();
     case 'workflow':
       return workflowPage();
     case 'agents':
-      return heading('Agents', 'Choisis qui intervient sur ' + view.project.name + '.', '<div class="page-actions">' + (!isPreview ? button('Préparer mon équipe', 'prepare-team', 'users') : '') +
-        button('Ajouter un agent', 'agent', 'plus', 'primary') + '</div>') +
-        '<section class="panel standalone">' + agentRows(items('agents')) + '</section>';
+      return heading(view.project.type === 'assistant' ? 'Assistante' : 'Agents', view.project.type === 'assistant' ? 'Son moteur, son ton et ses consignes.' : 'Choisis qui intervient sur ' + view.project.name + '.', '<div class="page-actions">' + (hasDev() && !isPreview ? button('Préparer mon équipe', 'prepare-team', 'users') : '') +
+        (view.project.type === 'assistant' && !items('agents').length ? button('Préparer mon assistant', 'prepare-assistant', 'users', 'primary') : button('Ajouter un agent', 'agent', 'plus', 'primary')) + '</div>') +
+        '<section class="panel standalone">' + agentRows(items('agents')) + '</section>' + (hasDev() ? '' : usagePanel());
     case 'repos':
       return heading('Dépôts', 'Associe les clones Git locaux que les agents peuvent consulter.', button('Ajouter un dépôt', 'repo', 'plus', 'primary')) +
         '<section class="panel standalone">' + (items('repos').length ? '<div class="rows">' + items('repos').map(repo =>
@@ -231,18 +347,24 @@ function otherPage(notes) {
           button('Dissocier', 'repo-remove', '', 'secondary', repo.id) + '</div></div>').join('') + '</div>' :
           empty('branch', 'Aucun dépôt associé', 'Ajoute le chemin d’un dépôt Git déjà cloné sur ta machine.')) + '</section>';
     case 'schedules':
-      return heading('Planification', 'Choisis une heure fixe ou laisse la mission démarrer dès que l’agent est libre.', button('Planifier une mission', 'schedule', 'plus', 'primary')) +
+      return heading(view.project.type === 'assistant' ? 'Routines' : 'Planification', view.project.type === 'assistant' ? 'Ce que ton assistante fait d’elle-même : tri, résumé du jour, relances.' : 'Choisis une heure fixe ou laisse la mission démarrer dès que l’agent est libre.', button(view.project.type === 'assistant' ? 'Ajouter une routine' : 'Planifier une mission', 'schedule', 'plus', 'primary')) +
         '<section class="panel standalone">' + scheduleRows(items('schedules')) + '</section>';
     case 'inbox': {
       const options = [['pending', 'À examiner'], ['accepted', 'Retenues'], ['dismissed', 'Écartées']];
-      const visible = items('inbox').filter(item => item.status === view.filter);
-      return heading('Boîte de réception', 'Consulte les propositions et décide lesquelles approfondir.') +
-        savedProposals() +
+      const inbox = inboxItems();
+      const visible = inbox.filter(item => item.status === view.filter);
+      const personal = view.project.type === 'assistant';
+      const scopes = [['project', personal ? 'Mon assistant' : 'Projet actif'],
+        ...Object.entries(moduleLabels).filter(([key]) => !personal || key !== 'assistant'), ['all', 'Tout afficher']];
+      const activeScope = personal && view.inboxScope === 'assistant' ? 'project' : view.inboxScope;
+      const scope = '<label class="inbox-scope">Afficher <select id="inbox-scope">' + scopes.map(([key, label]) =>
+        '<option value="' + key + '"' + (key === activeScope ? ' selected' : '') + '>' + label + '</option>').join('') + '</select></label>';
+      return heading('Boîte de réception', 'Consulte les propositions et décide lesquelles approfondir.', scope) +
+        savedProposals(inbox) +
         '<div class="tabs" aria-label="Filtrer les propositions">' + options.map(([key, label]) => '<button data-action="filter" data-id="' + key +
-          '" aria-pressed="' + (key === view.filter) + '">' + label + ' <span>' + items('inbox').filter(item => item.status === key).length + '</span></button>').join('') + '</div>' +
-        '<section class="panel standalone">' + (visible.length ? '<div class="rows">' + visible.map(item => '<button class="data-row interactive" data-action="proposal" data-id="' +
-          esc(item.id) + '">' + avatar(jobAgent(item.agent)) + '<span class="row-text"><strong>' + esc(item.title) + '</strong><small>' +
-          esc(jobAgent(item.agent)?.name || 'Agent') + '</small></span>' + icon('chevron') + '</button>').join('') + '</div>' :
+          '" aria-pressed="' + (key === view.filter) + '">' + label + ' <span>' + inbox.filter(item => item.status === key).length + '</span></button>').join('') + '</div>' +
+        '<section class="panel standalone">' + (visible.length ? '<div class="rows">' + visible.map(item =>
+          inboxRow(item, item.title, jobAgent(item.agent)?.name || 'Agent')).join('') + '</div>' :
           empty('inbox', 'Aucune proposition ici', 'Le contenu s’affichera ici dès qu’une proposition aura ce statut.')) + '</section>';
     }
     case 'memory':
@@ -253,12 +375,22 @@ function otherPage(notes) {
   }
 }
 
-function savedProposals() {
-  const saved = items('inbox').flatMap(item => (item.issueDrafts || []).filter(draft => draft.status === 'saved')
-    .map(draft => '<button class="data-row interactive" data-action="proposal" data-id="' + esc(item.id) + '">' +
-      '<span class="row-text"><strong>' + esc(draft.title) + '</strong><small>' + esc(draft.origin) +
-      '</small></span>' + icon('chevron') + '</button>'));
+function inboxRow(item, title, subtitle) {
+  const project = workspaceById(item.project);
+  const local = item.project === view.project.id;
+  const tag = local ? 'button' : 'a';
+  const target = local ? 'data-action="proposal" data-id="' + esc(item.id) + '"' :
+    'href="#inbox/' + encodeURIComponent(item.project) + '/' + encodeURIComponent(item.id) + '"';
+  return '<' + tag + ' class="data-row interactive" ' + target + '>' + avatar(jobAgent(item.agent)) +
+    '<span class="row-text"><strong>' + esc(title) + '</strong><small>' +
+    esc([subtitle, view.inboxScope !== 'project' ? project?.name : ''].filter(Boolean).join(' · ')) +
+    '</small></span>' + icon('chevron') + '</' + tag + '>';
+}
+
+function savedProposals(inbox) {
+  const saved = inbox.flatMap(item => (item.issueDrafts || []).filter(draft => draft.status === 'saved')
+    .map(draft => inboxRow(item, draft.title, draft.origin)));
   return saved.length ? section('Gardées pour plus tard', '', '<div class="rows">' + saved.join('') + '</div>') : '';
 }
 
-export { firstVisit, otherPage, overview, sidebar, topbar };
+export { accountsPage, communicationPage, firstVisit, mailsPage, otherPage, overview, sidebar, topbar };

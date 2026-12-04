@@ -1,0 +1,47 @@
+import { moduleEnabled } from '../project-modules.mjs';
+
+export function communicationActions({ communication, commit, belongs, getState, clean, required }) {
+  const only = project => {
+    if (!moduleEnabled(project, 'communication')) throw new Error('Active le module Communication sur ce projet.');
+  };
+  return {
+    postIdea({ input, project, reply }) {
+      only(project);
+      const id = communication.create(project, { format: input.format, idea: required(input.idea, 'L’idée', 4000), source: { kind: 'idea' },
+        agent: clean(input.agent) || undefined });
+      return reply(200, { id });
+    },
+    postEdit({ input, project }) {
+      only(project);
+      communication.edit(project.id, { id: clean(input.id), hook: input.hook, text: input.text });
+    },
+    postKeep({ input, project }) {
+      only(project);
+      if (input.text !== undefined || input.hook !== undefined) communication.edit(project.id, { id: clean(input.id), hook: input.hook, text: input.text });
+      communication.keep(project.id, clean(input.id));
+    },
+    postDismiss({ input, project }) { only(project); communication.dismiss(project.id, clean(input.id)); },
+    postRetry({ input, project }) { only(project); communication.retry(project, clean(input.id)); },
+    postPublished({ input, project }) {
+      only(project);
+      const url = clean(input.url, 500);
+      if (url && !/^https:\/\/\S+$/.test(url)) throw new Error('Indique un lien https.');
+      communication.published(project.id, clean(input.id), url);
+    },
+    async postRelease({ input, project, reply }) {
+      only(project);
+      return reply(200, { url: await communication.release(project.id, clean(input.id), clean(input.tag, 60)) });
+    },
+    /** Marks a mission as worth announcing; once its PRs are merged, drafts are prepared. */
+    taskAnnounce({ input, project, projectId, id, reply }) {
+      only(project);
+      commit(next => {
+        const task = belongs(next.tasks, id, projectId);
+        if (!task || task.kind === 'pull') throw new Error('Mission introuvable.');
+        task.announce = input.announce !== 'off';
+      });
+      const drafts = communication.announce(projectId);
+      return reply(200, { drafts: drafts.length, merged: Boolean(getState().tasks.find(task => task.id === id)?.announced) });
+    },
+  };
+}

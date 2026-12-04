@@ -6,6 +6,8 @@ const paths = {
   users: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2m2-7a5 5 0 0 1 4 5v2M16 5a3 3 0 0 1 0 6"/>',
   branch: '<circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><path d="M6 8v8m12-8c0 5-5 5-12 5"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-13 5h2m4 0h2"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9m-3 3 3 3m-6 0 2 2"/>',
   inbox: '<path d="M4 4h16l2 11v4a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-4L4 4Zm-2 11h6l2 3h4l2-3h6"/>',
   book: '<path d="M12 6v14m0-13C9 4 5 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-2-1-6-1-9 2Z"/>',
   chat: '<path d="M20 15a3 3 0 0 1-3 3H9l-5 3V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3Z M8 8h8m-8 5h6"/>',
@@ -34,6 +36,28 @@ const pages = [
   ['schedules', 'calendar', 'Planification'], ['inbox', 'inbox', 'Boîte de réception'],
   ['memory', 'book', 'Mémoire'], ['activity', 'activity', 'Activité'],
 ];
+const moduleLabels = { dev: 'Dev', communication: 'Communication', assistant: 'Mon assistant' };
+const sharedPages = new Set(['overview', 'discussions', 'agents', 'schedules', 'inbox', 'memory', 'activity']);
+const modulesOf = project => project?.type === 'assistant' ? [] : project?.modules ?? ['dev'];
+const hasDev = () => modulesOf(view.project).includes('dev');
+const page = key => pages.find(([name]) => name === key);
+// The assistant shows what serves every day first, then its settings. Activity stays reachable by its link.
+const assistantGroups = () => [
+  ['', [page('overview'), ['mails', 'mail', 'Mails'], page('discussions'), page('inbox')].filter(Boolean)],
+  ['Réglages', [['agents', 'users', 'Assistante'], ['schedules', 'calendar', 'Routines'], page('memory'), ['accounts', 'key', 'Comptes']]],
+];
+const pageGroups = () => view.project?.type === 'assistant' ? assistantGroups() : [
+  ['', pages.filter(([key]) => sharedPages.has(key) && (view.project || key === 'overview'))],
+  ...(view.project && hasDev() ? [['Dev', pages.filter(([key]) => !sharedPages.has(key))]] : []),
+  ...(view.project && modulesOf(view.project).includes('communication') ? [['Communication', [['communication', 'chat', 'Publications']]]] : []),
+];
+const workspaceRoute = key => view.project?.type === 'assistant' ? 'assistant/' + key : key;
+const workspaceById = id => view.state.projects.find(project => project.id === id) || (view.state.assistant?.id === id ? view.state.assistant : undefined);
+const inboxItems = () => {
+  if (view.inboxScope === 'project') return items('inbox');
+  if (view.inboxScope === 'all') return view.state.inbox;
+  return view.state.inbox.filter(item => (item.module ?? 'dev') === view.inboxScope);
+};
 const engines = { claude: 'Claude Code', codex: 'Codex', copilot: 'Copilot', ollama: 'Ollama · local' };
 const modelSuggestions = { claude: ['sonnet', 'opus', 'haiku'], ollama: ['qwen3-coder:30b'], copilot: ['auto', 'gpt-5.4'] };
 const taskLabels = { queued: ['En attente', 'peach'], building: ['Développement', 'lilac'], testing: ['Tests en cours', 'lilac'], reviewing: ['En revue', 'lilac'], ready: ['À valider', 'green'], changes: ['Corrections demandées', 'peach'], failed: ['Échec', 'rose'], canceled: ['Annulée', ''] };
@@ -57,7 +81,7 @@ const days = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Sa
 const dateLabel = date => new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Paris' }).format(new Date(date));
 const quotaNote = item => item?.waiting?.daily ? 'Plafond quotidien du projet atteint. Reprise automatique le ' + dateLabel(item.waiting.until) + '.' : item?.waiting ?'Quota ' + (engines[item.waiting.engine] || item.waiting.engine) + ' atteint. Reprise automatique vers ' + dateLabel(item.waiting.until) + '.' : '';
 const byId = id => document.getElementById(id);
-const view = { state: null, project: null, page: 'overview', filter: 'pending', menuOpen: false, activeForm: null };
+const view = { state: null, project: null, inboxScope: 'project', page: 'overview', filter: 'pending', menuOpen: false, activeForm: null };
 let timer;
 const dialog = byId('dialog');
 const items = key => view.state[key].filter(item => item.project === view.project?.id);
@@ -67,7 +91,7 @@ const avatar = (agent, extra = '') => '<span class="avatar ' + (agent?.cli || 'n
 const chip = (text, style = '') => '<span class="chip ' + style + '">' + esc(text) + '</span>';
 const button = (label, action, glyph, style = 'secondary', id = '') =>
   '<button class="btn ' + style + '" data-action="' + action + '" data-id="' + esc(id) + '">' + (glyph ? icon(glyph) : '') + esc(label) + '</button>';
-const route = (key, label) => '<a class="text-link" href="#' + key + '">' + esc(label) + icon('arrow') + '</a>';
+const route = (key, label) => '<a class="text-link" href="#' + workspaceRoute(key) + '">' + esc(label) + icon('arrow') + '</a>';
 const empty = (glyph, title, text) => '<div class="empty"><span class="tile lilac">' + icon(glyph) + '</span><strong>' + esc(title) + '</strong><p>' + esc(text) + '</p></div>';
 const removeButton = (label, action, id) => id ? '<div class="danger-zone"><button class="btn secondary danger" type="button" data-action="' + action + '" data-id="' + esc(id) + '">' + esc(label) + '</button></div>' : '';
 const section = (title, subtitle, content, head = '') => '<section class="panel"><div class="panel-heading"><div><h2>' + title + '</h2><p>' + subtitle + '</p></div>' + head + '</div>' + content + '</section>';
@@ -100,6 +124,23 @@ function filesPanel(coverage) {
     (repo.excludedMore ? '<p class="note">Autres fichiers écartés : ' + esc(String(repo.excludedMore)) + '</p>' : '') +
     (repo.unlisted ? '<p class="note">Chemins non proposés à la sélection : ' + esc(String(repo.unlisted)) + '</p>' : '') +
     (repo.read.length + repo.truncated.length ? '' : '<p class="note">Aucun contenu de fichier transmis.</p>')).join('') + '</details>';
+}
+
+// Shows the script an agent ran in code mode: what it read, what reached the model, and how it ran.
+function scriptPanel(script) {
+  if (!script) return '';
+  if (script.unavailable) return '<p class="note">Code mode indisponible sur cette machine : l’agent a travaillé sans script. ' + esc(script.unavailable) + '</p>';
+  if (script.skipped) return '<p class="note">Code mode · l’agent n’a pas eu besoin de lire de données.</p>';
+  const saved = script.readChars > (script.resultChars || 0) ? Math.round((script.readChars - script.resultChars) / 4) : 0;
+  const facts = script.error ? ['Échec après ' + script.attempts + ' essai(s)'] : [
+    script.calls + ' appel(s) à l’API', (script.durationMs / 1000).toFixed(1).replace('.', ',') + ' s',
+    'lu ' + script.readChars.toLocaleString('fr-FR') + ' car.', 'transmis ' + script.resultChars.toLocaleString('fr-FR') + ' car.',
+    ...(saved ? ['≈ ' + saved.toLocaleString('fr-FR') + ' tokens évités'] : []), script.attempts > 1 ? script.attempts + ' essais' : ''];
+  return '<details class="panel applied-memory script-panel"><summary>Script exécuté · ' + esc(facts.filter(Boolean).join(' · ')) + '</summary>' +
+    (script.error ? '<p class="form-error">' + esc(script.error) + '</p>' : '') +
+    (script.backend === 'process' && !script.networkIsolated ? '<p class="note">Bac à sable sans conteneur : le réseau du script n’était pas coupé.</p>' : '') +
+    '<pre><code>' + esc(script.code) + '</code></pre>' +
+    (script.logs?.length ? '<h3>Journal du script</h3><pre>' + esc(script.logs.join('\n')) + '</pre>' : '') + '</details>';
 }
 
 // Writes a view. A navigation replaces the markup; a refresh after a state change morphs it, so
@@ -143,4 +184,4 @@ function toast(message, error = false) {
   timer = setTimeout(() => { box.hidden = true; }, 4500);
 }
 
-export { api, avatar, button, byId, chip, filesPanel, memoryPanel, prose, paint, dateLabel, quotaNote, days, dialog, empty, engines, esc, heading, icon, isPreview, items, jobAgent, modelSuggestions, modes, pages, removeButton, responseBody, roleScripts, route, runLabels, section, taskLabels, testScripts, toast, view };
+export { api, avatar, button, byId, chip, filesPanel, scriptPanel, memoryPanel, prose, paint, dateLabel, quotaNote, days, dialog, empty, engines, esc, heading, icon, isPreview, items, jobAgent, modelSuggestions, modes, pages, moduleLabels, modulesOf, hasDev, pageGroups, workspaceRoute, workspaceById, inboxItems, removeButton, responseBody, roleScripts, route, runLabels, section, taskLabels, testScripts, toast, view };

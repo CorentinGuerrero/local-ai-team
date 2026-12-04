@@ -1,4 +1,10 @@
-import { dailyBlock, engineStatus, quotaBlock, usageSummary, withUsage } from './usage.mjs';
+import { createCapabilities } from './capabilities/index.mjs';
+import { createAssistant } from './assistant.mjs';
+import { assistantActions } from './routes/assistant.mjs';
+import { createCommunication } from './communication.mjs';
+import { communicationActions } from './routes/communication.mjs';
+import { assistantId, hasDev, isAssistant, moduleEnabled } from './project-modules.mjs';
+import { dailyBlock, dailyCallLimit, engineStatus, quotaBlock, usageSummary, withUsage } from './usage.mjs';
 import { produce } from './draft.mjs';
 import { splitHistory } from './history.mjs';
 import { projectsActions } from './routes/projects.mjs';
@@ -132,9 +138,16 @@ function releaseRevisions(patches = []) {
 function initialize() {
   state = store.load();
   commit(next => {
+    for (const project of next.projects) {
+      project.modules ??= isAssistant(project) ? [] : ['dev'];
+    }
+    if (!next.projects.some(isAssistant)) next.projects.push({
+      id: assistantId, type: 'assistant', modules: [], name: 'Mon assistant', sample: false,
+    });
     next.tasks ||= [];
     next.journal ||= [];
     next.lessons ||= [];
+    next.posts ||= [];
     for (const run of next.runs.filter(run => run.status === 'running')) {
       run.status = run.objective || run.discussion ? 'queued' : 'failed';
       run.error = 'Exécution interrompue par l’arrêt du service.';
@@ -201,11 +214,13 @@ async function codexModels() {
   }
 }
 function scopedRepos(project, agent) {
+  if (!hasDev(project)) return [];
   return state.repos.filter(repo => repo.project === project.id && (repo.path || project.sample) && (!agent.repoIds || agent.repoIds.includes(repo.id)));
 }
 const dateFormat = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' });
 function scheduleSlot({ day, time }, clock = new Date()) {
   const parts = Object.fromEntries(dateFormat.formatToParts(clock).map(part => [part.type, part.value]));
+  if (day === 'hourly') return parts.year + '-' + parts.month + '-' + parts.day + 'T' + parts.hour + ':00';
   const calendar = new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)));
   const elapsed = day === 'daily' ? 0 : (calendar.getUTCDay() - Number(day) + 7) % 7;
   const wait = elapsed === 0 && parts.hour + ':' + parts.minute < time;
@@ -227,6 +242,8 @@ function drainQueue() {
   ].sort((a, b) => a.item.order - b.item.order);
   const blocked = new Set(reservations);
   for (const job of ordered) {
+    const project = state.projects.find(item => item.id === job.item.project);
+    if (!moduleEnabled(project, job.run ? job.item.module ?? 'dev' : 'dev')) continue;
     if (job.run && job.item.scheduleId && !job.item.manualScheduleRun && !job.item.waiting && !belongs(state.schedules, job.item.scheduleId, job.item.project)?.active) continue;
     // An engine at its subscription quota keeps its jobs queued; tick() retries after the reset.
     if (job.ids.some(id => quotaBlock(state, belongs(state.agents, id, job.item.project)?.cli))) continue;
@@ -283,13 +300,14 @@ const activeTask = task => ['queued', 'building', 'testing', 'reviewing'].includ
 const issueVersion = issue => createHash('sha256').update(JSON.stringify([issue.title, issue.body])).digest('hex');
 
 function tick(clock) {
+  for (const project of state.projects) if (moduleEnabled(project, 'communication')) communication.announce(project.id);
   for (const schedule of state.schedules.filter(item => item.active)) {
     const slot = schedule.day === 'available' ? 'available' : scheduleSlot(schedule, clock);
     if (schedule.lastSlot === slot || (slot !== 'available' && slot <= localStamp(schedule.changed))) continue;
     if (state.runs.some(run => run.scheduleId === schedule.id && run.status === 'queued')) continue;
     const project = state.projects.find(item => item.id === schedule.project);
     const agent = belongs(state.agents, schedule.agent, schedule.project);
-    if (!project || !agent) continue;
+    if (!project || !agent || !moduleEnabled(project, schedule.module ?? 'dev')) continue;
     try {
       launch(project, agent, schedule.title, schedule.instructions, schedule, slot);
     } catch (error) {
@@ -297,7 +315,7 @@ function tick(clock) {
         const saved = next.schedules.find(item => item.id === schedule.id);
         saved.lastSlot = slot;
         if (slot === 'available') saved.active = false;
-        next.runs.unshift({ id: randomUUID(), project: project.id, agent: agent.id, title: schedule.title, date: now(), scheduleId: schedule.id,
+        next.runs.unshift({ id: randomUUID(), project: project.id, agent: agent.id, title: schedule.title, date: now(), scheduleId: schedule.id, module: schedule.module,
           trigger: slot === 'available' ? 'À la disponibilité' : 'Planifié', status: 'failed', error: error.message });
       });
     }
@@ -322,7 +340,9 @@ const { startTask, compareTask, executeTask, sendTask, prepareGithubCorrection, 
   taskUpdate, memoryContext, mergeTrace, addJournal, addLessons, journalEntry, releaseRevisions, missionDir, revisionsDir, intakeDir, testDir,
 });
 const { dispatchObjective, sendIssue, taskFromIssue, launchingDrafts, launchDraft, criterionChecks, recordObjectiveResult, checkObjective, refreshOutcomes } = createObjectives({ getState, startTask, commit, belongs, now, required, scopedRepos, activeTask, drainQueue, nextQueueOrder, addJournal, journalEntry, testDir });
-const { launch, discussionTurns, discussionMessages, executeRun, issueDraft, recoverableProposals } = createAnalysisRuns({ notify, getState, commit, belongs, now, memory, missionDir, intakeDir, scopedRepos, drainQueue, nextQueueOrder, memoryContext, addJournal, addLessons, dispatchObjective });
+const { launch, discussionTurns, discussionMessages, executeRun, issueDraft, recoverableProposals } = createAnalysisRuns({ notify, getState, commit, belongs, now, memory, missionDir, intakeDir, scopedRepos, drainQueue, nextQueueOrder, memoryContext, addJournal, addLessons, dispatchObjective,
+  // Defined further down: read lazily when a run starts.
+  capabilitiesFor: (...args) => capabilitiesFor(...args) });
 const { automationPolls, automationAllowed, configureAutomation, pollAutomation } = createAutomation({
   getState, commit, belongs, now, clean, scopedRepos, activeTask, issueVersion, sendTask, taskFromIssue, journalEntry, releaseRevisions,
   async runCorrection(task, repo, access, feedback, claim) {
@@ -348,13 +368,35 @@ const { automationPolls, automationAllowed, configureAutomation, pollAutomation 
     }
   },
 });
-const actions = {
-  ...projectsActions({ serverMode: auth.serverMode, clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory: memory.clear, automationPolls, activeTask }),
-  ...agentsActions({ clean, required, commit, belongs, getState, drainQueue, now, activeTask, agentModels, modelName, tick, launch }),
-  ...analysesActions({ clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, scopedRepos, launch, discussionTurns, discussionBusy, addJournal, sendIssue, recoverableProposals, issueDraft, launchingDrafts, launchDraft }),
+// Google returns to this address after consent: it must be declared as is in the OAuth client.
+const assistant = createAssistant({ directory: data, getState, now,
+  redirectUri: (auth.serverMode ? auth.publicUrl : 'http://127.0.0.1:' + port) + '/oauth/google/callback',
+  journal: entry => commit(next => addJournal(next, assistantId, { kind: 'assistant', ...entry })) });
+const capabilitiesFor = createCapabilities({ getState, commit, now, required, scopedRepos, projectNotes, notify, assistant,
+  communication: () => ({ create: communication.create, voiceExamples: communication.voiceExamples }) });
+const communication = createCommunication({ getState, commit, now, notify, addJournal, capabilitiesFor });
+// Decisions taken in the inbox on proposals that have their own effect: graph links, post drafts.
+function onDecision(item, status, next) {
+  if (item.kind === 'graph.link' && status === 'accepted') assistant.applyProposal(item);
+  if (item.kind === 'post.draft') communication.decide(next, item, status);
+}
+const { repo, repoRemove, repoTest, ...projects } = projectsActions({ serverMode: auth.serverMode, clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory: memory.clear, automationPolls, activeTask, tick });
+const { prepareTeam, ...agents } = agentsActions({ clean, required, commit, belongs, getState, drainQueue, now, activeTask, agentModels, modelName, tick, launch });
+const { retryAnalysis, decision, discussionSend, ...devAnalyses } = analysesActions({ clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, scopedRepos, launch, discussionTurns, discussionBusy, addJournal, sendIssue, recoverableProposals, issueDraft, launchingDrafts, launchDraft, onDecision });
+const { memoryImport, lessonReview, ...memoryRoutes } = memoryActions({ clean, required, commit, belongs, getState, now, memoryPath, projectNotes, addJournal, reviewLessons });
+const devActions = {
+  repo, repoRemove, repoTest, prepareTeam, memoryImport, lessonReview, ...devAnalyses,
   ...missionsActions({ addressReview, requestReview, clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, releaseRevisions, now, automationPolls, activeTask, scopedRepos, launch, discussionTurns, discussionBusy, discussionMessages, dispatchObjective, addJournal, criterionChecks, checkObjective, recordObjectiveResult, refreshOutcomes, startTask, compareTask, taskFromIssue, sendTask }),
   ...automationActions({ commit, belongs, getState, automationPolls, configureAutomation, pollAutomation, automationAllowed, taskUpdate }),
-  ...memoryActions({ clean, required, commit, belongs, getState, now, memoryPath, projectNotes, addJournal, reviewLessons }),
+};
+const actions = {
+  ...projects, ...agents, ...memoryRoutes, retryAnalysis, decision, discussionSend,
+  ...assistantActions({ assistant, commit, getState, now, tick }),
+  ...communicationActions({ communication, commit, belongs, getState, clean, required }),
+  projectBudget({ input, projectId, project }) {
+    const dailyCalls = dailyCallLimit(input.dailyCalls, project.budget?.dailyCalls);
+    commit(next => { next.projects.find(item => item.id === projectId).budget = { dailyCalls }; });
+  },
   // Lifts a quota pause early, for instance after a plan upgrade or an earlier reset.
   resumeEngine({ input }) {
     if (!Object.hasOwn(state.engineQuota || {}, input.engine)) throw new Error('Ce moteur n’est pas en pause.');
@@ -413,6 +455,13 @@ const server = createServer(async (req, res) => {
       res.setHeader('Set-Cookie', result.cookie);
       return reply(200, { ok: true });
     }
+    // Return of the Google consent. Only a state created by "Connecter Google", single-use and valid 10 minutes, is accepted.
+    if (req.method === 'GET' && endpoint === '/oauth/google/callback') {
+      const params = new URL(req.url, 'http://localhost').searchParams;
+      await assistant.completeGoogle(params).then(() => assistant.connectionResult(null), error => assistant.connectionResult(error.message));
+      res.writeHead(302, { Location: '/#assistant/accounts', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+      return res.end();
+    }
     // Every other API route requires access in server mode.
     let access;
     if (endpoint.startsWith('/api/')) {
@@ -442,9 +491,10 @@ const server = createServer(async (req, res) => {
       const journal = state.projects.flatMap(({ id }) => state.journal.filter(entry => entry.project === id).slice(0, 60));
       const { usage = [], ...snapshot } = state;
       const calls = [...store.usageHistory(), ...usage];
-      const projects = state.projects.map(project => ({ ...project, engineStatus: engineStatus({ ...state, usage: calls }, project.id), modelUsage: usageSummary(
+      const workspaces = state.projects.map(project => ({ ...project, engineStatus: engineStatus({ ...state, usage: calls }, project.id), modelUsage: usageSummary(
         calls.filter(entry => entry.project === project.id), state.tasks.filter(task => task.project === project.id)) }));
-      return reply(200, { ...snapshot, projects, inbox, journal, tasks: state.tasks.map(taskSummary), metrics,
+      const personal = workspaces.find(isAssistant);
+      return reply(200, { ...snapshot, projects: workspaces.filter(project => !isAssistant(project)), assistant: personal && { ...personal, ...assistant.summary() }, inbox, journal, tasks: state.tasks.map(taskSummary), metrics,
         lessonOutcomes: Object.fromEntries(lessonOutcomes(state.tasks)), lessonDuplicates: lessonDuplicates(state.lessons),
         codexModels: models, onboardingVersion: 1, ...(auth.serverMode ? { serverMode: true } : {}) });
     }
@@ -461,7 +511,7 @@ const server = createServer(async (req, res) => {
     }
     // Read endpoints for the MCP server (mcp-server.mjs), which runs in agent sessions outside the browser.
     if (req.method === 'GET' && endpoint === '/api/projects') {
-      return reply(200, { projects: state.projects.filter(project => !project.sample).map(({ id, name, description }) => ({ id, name, description,
+      return reply(200, { projects: state.projects.filter(project => !project.sample && !isAssistant(project)).map(({ id, name, description, modules }) => ({ id, name, description, modules,
         repos: state.repos.filter(repo => repo.project === id).map(({ id: repo, name: repoName, path }) => ({ id: repo, name: repoName, path })) })) });
     }
     if (req.method === 'GET' && endpoint === '/api/memory/context') {
@@ -502,11 +552,14 @@ const server = createServer(async (req, res) => {
     const input = JSON.parse(body);
     const project = state.projects.find(item => item.id === input.project);
     const id = clean(input.id) || randomUUID();
-    if (!Object.hasOwn(actions, input.action)) throw new Error('Action inconnue.');
+    const devAction = Object.hasOwn(devActions, input.action);
+    if (!devAction && !Object.hasOwn(actions, input.action)) throw new Error('Action inconnue.');
     if (!project && !['project', 'chooseFolder'].includes(input.action)) throw new Error('Projet introuvable.');
     const projectId = project?.id;
     const agent = project && belongs(state.agents, input.agent, projectId);
-    const result = await actions[input.action]({ input, reply, project, projectId, id, agent });
+    if (devAction && !hasDev(project)) throw new Error('Cette action requiert le module Dev.');
+    const handlers = devAction ? devActions : actions;
+    const result = await handlers[input.action]({ input, reply, project, projectId, id, agent });
     return result ?? reply(200, { ok: true });
   } catch (error) {
     return reply(400, { error: error.message });
@@ -522,6 +575,7 @@ if (isMain) {
     setInterval(tick, 15_000).unref();
     const poll = () => {
       for (const project of state.projects) {
+        if (!hasDev(project)) continue;
         void pollAutomation(project.id);
         void refreshOutcomes(project.id);
         void reviewLessons(project.id).catch(() => {});
@@ -533,4 +587,4 @@ if (isMain) {
 } else {
   initialize();
 }
-export { server, scheduleSlot, tick, pollAutomation };
+export { server, scheduleSlot, tick, pollAutomation, capabilitiesFor };

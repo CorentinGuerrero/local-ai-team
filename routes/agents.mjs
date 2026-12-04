@@ -1,3 +1,4 @@
+import { hasDev, workContext, isAssistant } from '../project-modules.mjs';
 import { randomUUID } from 'node:crypto';
 import { runPrompt } from '../runner.mjs';
 
@@ -32,23 +33,29 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
       });
       return reply(200, { added });
     },
-    agent({ input, projectId, id }) {
+    agent({ input, project, projectId, id }) {
+      const dev = hasDev(project);
       const name = required(input.name, 'Le nom de l’agent');
-      const role = required(input.role, 'Le rôle');
+      // The assistant form only asks for a name, an engine and instructions: the rest is fixed here.
+      const personal = isAssistant(project);
+      const role = personal ? clean(input.role, 120) || belongs(getState().agents, id, projectId)?.role || 'Assistante personnelle' : required(input.role, 'Le rôle');
       if (!Object.hasOwn(agentModels, input.cli)) throw new Error('CLI inconnu.');
-      const repoIds = input.repoScope === 'selected'
+      const repoIds = dev && input.repoScope === 'selected'
         ? Object.keys(input).filter(key => key.startsWith('repo:') && input[key] === 'on').map(key => key.slice(5)).filter(repoId => belongs(getState().repos, repoId, projectId))
         : null;
       if (repoIds && !repoIds.length) throw new Error('Sélectionne au moins un dépôt.');
-      const timeout = clean(input.timeoutMinutes, 3);
+      const timeout = input.timeoutMinutes === undefined && id ? String(belongs(getState().agents, id, projectId)?.timeoutMinutes || '') : clean(input.timeoutMinutes, 3);
       if (timeout && !/^([1-9]|[1-5]\d|60)$/.test(timeout)) throw new Error('Le délai doit être compris entre 1 et 60 minutes.');
       if (input.cli === 'ollama' && !modelName(input.model)) throw new Error('Indique un modèle Ollama installé.');
-      const security = role.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase() === 'securite';
+      const security = dev && role.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase() === 'securite';
       if (security && input.cli !== 'ollama') throw new Error('Sélectionne Ollama pour garder les preuves de sécurité en local.');
-      const value = { security, project: projectId, name, role, cli: input.cli, model: modelName(input.model), repoIds, githubBacklog: input.githubBacklog === 'on',
-        agenticDevelopment: input.agenticDevelopment === 'on',
-        workspaceDevelopment: ['codex', 'claude'].includes(input.cli) && input.workspaceDevelopment === 'on',
-        timeoutMinutes: timeout ? Number(timeout) : null, createIssues: !security && input.createIssues === 'on', instructions: clean(input.instructions, 6000) };
+      const value = { project: projectId, name, role, cli: input.cli, model: modelName(input.model),
+        timeoutMinutes: timeout ? Number(timeout) : null, instructions: clean(input.instructions, 6000), codeMode: personal || input.codeMode === 'on',
+        ...(dev ? { security, repoIds, githubBacklog: input.githubBacklog === 'on',
+          agenticDevelopment: input.agenticDevelopment === 'on',
+          workspaceDevelopment: ['codex', 'claude'].includes(input.cli) && input.workspaceDevelopment === 'on',
+          createIssues: !security && input.createIssues === 'on' } : {}) };
+
       commit(next => {
         const existing = belongs(next.agents, id, projectId);
         if (existing) Object.assign(existing, value);
@@ -70,9 +77,10 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
         next.agents = next.agents.filter(item => item.project !== projectId || item.id !== id);
       });
     },
-    schedule({ input, projectId, id, agent }) {
+    schedule({ input, project, projectId, id, agent }) {
       if (!agent) throw new Error('Sélectionne un agent.');
-      if (input.day !== 'available' && (!/^(daily|[0-6])$/.test(input.day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time))) throw new Error('Horaire invalide.');
+      const hourly = input.day === 'hourly';
+      if (input.day !== 'available' && !hourly && (!/^(daily|[0-6])$/.test(input.day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time))) throw new Error('Horaire invalide.');
       const limit = (value, fallback, maximum) => {
         const number = value == null || value === '' ? fallback : Number(value);
         if (!Number.isInteger(number) || number < 1 || number > maximum) throw new Error('Renseigne des limites entre 1 et ' + maximum + '.');
@@ -81,12 +89,14 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
       const proposalLimit = limit(input.proposalLimit, 3, 10);
       const pendingLimit = limit(input.pendingLimit, 9, 100);
       const proposalMode = input.proposalMode === 'on' ? true : input.proposalMode === 'off' ? false : undefined;
-      const value = { proposalMode, proposalLimit, pendingLimit, project: projectId, agent: agent.id, model: modelName(input.model), title: required(input.title, 'Le titre'), instructions: clean(input.instructions, 6000), day: input.day,
-        time: input.day === 'available' ? null : input.time, active: input.active === 'on', changed: now(), lastSlot: null };
+      const existingSchedule = belongs(getState().schedules, id, projectId);
+      const module = workContext(project, input.module ?? (existingSchedule ? existingSchedule.module ?? 'dev' : undefined));
+      const value = { module, proposalMode, proposalLimit, pendingLimit, project: projectId, agent: agent.id, model: modelName(input.model), title: required(input.title, 'Le titre'), instructions: clean(input.instructions, 6000), day: input.day,
+        time: input.day === 'available' || hourly ? null : input.time, active: input.active === 'on', changed: now(), lastSlot: null };
       commit(next => {
         const existing = belongs(next.schedules, id, projectId);
         if (existing) {
-          if (existing.agent !== agent.id) delete existing.analysisCursor;
+          if (existing.agent !== agent.id || (existing.module ?? 'dev') !== module) delete existing.analysisCursor;
           Object.assign(existing, value);
           for (const run of next.runs.filter(run => run.scheduleId === id && run.status === 'queued')) {
             run.status = 'canceled';
@@ -100,6 +110,7 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
     scheduleNow({ reply, project, projectId, id }) {
       const schedule = belongs(getState().schedules, id, projectId);
       if (!schedule) throw new Error('Planification introuvable.');
+      workContext(project, schedule.module ?? 'dev');
       const scheduledAgent = belongs(getState().agents, schedule.agent, projectId);
       if (!scheduledAgent) throw new Error('Agent de la planification introuvable.');
       const pending = getState().runs.find(run => run.scheduleId === id && run.status === 'queued');
@@ -135,7 +146,7 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
     },
     run({ input, reply, project, projectId, agent }) {
       if (!agent) throw new Error('Sélectionne un agent.');
-      return reply(200, { id: launch(project, agent, required(input.title, 'Le titre'), clean(input.instructions, 6000), null, null, belongs(getState().inbox, input.source, projectId), modelName(input.model)) });
+      return reply(200, { id: launch(project, agent, required(input.title, 'Le titre'), clean(input.instructions, 6000), null, null, belongs(getState().inbox, input.source, projectId), modelName(input.model), null, null, null, input.module) });
     },
   };
 }

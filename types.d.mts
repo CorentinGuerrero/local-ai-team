@@ -2,6 +2,9 @@
 // (`@param {import('./types').Task} task`). Fields not listed yet stay allowed
 // through the index signatures, so the types can be tightened gradually.
 
+export type ProjectModule = 'dev' | 'communication';
+export type WorkContext = ProjectModule | 'assistant';
+
 export type Engine = 'claude' | 'codex' | 'copilot' | 'ollama';
 
 export interface CommandOptions {
@@ -16,6 +19,8 @@ export interface CommandOptions {
 
 export interface Project {
   id: string;
+  type?: 'assistant';
+  modules: ProjectModule[];
   name: string;
   description?: string;
   sample?: boolean;
@@ -54,6 +59,8 @@ export interface Agent {
   agenticDevelopment?: boolean;
   githubBacklog?: boolean;
   security?: boolean;
+  /** Outside Dev, reads data through a sandboxed script (code-mode.mjs). */
+  codeMode?: boolean;
   [key: string]: any;
 }
 
@@ -95,13 +102,30 @@ export interface Task {
   [key: string]: any;
 }
 
+export interface ScriptRecord {
+  code?: string;
+  attempts: number;
+  calls?: number;
+  durationMs?: number;
+  readChars?: number;
+  resultChars?: number;
+  backend?: 'container' | 'process';
+  networkIsolated?: boolean;
+  logs?: string[];
+  error?: string;
+  skipped?: boolean;
+  unavailable?: string;
+}
+
 export interface Run {
+  module?: WorkContext;
   id: string;
   project: string;
   agent: string;
   title: string;
   status: 'queued' | 'running' | 'done' | 'failed';
   date: string;
+  script?: ScriptRecord;
   [key: string]: any;
 }
 

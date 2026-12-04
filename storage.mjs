@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const initialCollections = ['projects', 'repos', 'agents', 'schedules', 'runs', 'inbox', 'tasks'];
-const collections = [...initialCollections, 'journal', 'lessons', 'usage'];
+const collections = [...initialCollections, 'journal', 'lessons', 'usage', 'posts'];
 
 // Preserve existing positions on appends and prepends, including journal entries.
 function positionsFor(previous) {

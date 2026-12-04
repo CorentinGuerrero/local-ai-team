@@ -12,5 +12,5 @@
     "noImplicitAny": false,
     "skipLibCheck": true
   },
-  "include": ["*.mjs", "*.d.mts", "routes/*.mjs", "scripts/*.mjs"]
+  "include": ["*.mjs", "*.d.mts", "routes/*.mjs", "capabilities/*.mjs", "capabilities/*.d.ts", "scripts/*.mjs"]
 }

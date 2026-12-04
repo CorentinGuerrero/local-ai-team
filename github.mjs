@@ -161,6 +161,12 @@ export async function publishIssue(proposal, pending, labels = []) {
   return result.html_url;
 }
 
+/** Creates a GitHub release; the tag is created on the default branch when it does not exist yet. */
+export async function createRelease(origin, { tag, name, body }) {
+  const result = await githubJson('repos/' + origin + '/releases', { input: { tag_name: tag, name, body } });
+  return result.html_url;
+}
+
 export async function publishReview(task, approvedComment) {
   const { endpoint, sha } = task.pull;
   const marker = '<!-- atelier:' + task.id + ':' + sha + ' -->';

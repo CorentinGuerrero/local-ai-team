@@ -194,3 +194,12 @@ export function quotaBlock(state, engine, clock = Date.now()) {
   const blocked = state.engineQuota?.[engine];
   return blocked && Date.parse(blocked.until) > clock ? blocked : null;
 }
+
+
+export function dailyCallLimit(value, previous) {
+  if (value === undefined) return previous ?? null;
+  if (value === '') return null;
+  const number = Number(value);
+  if (!Number.isSafeInteger(number) || number < 1 || number > 10_000) throw new Error('Indique un budget entre 1 et 10 000 appels ou laisse le champ vide.');
+  return number;
+}
