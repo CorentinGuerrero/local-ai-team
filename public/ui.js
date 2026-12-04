@@ -1,4 +1,5 @@
 import { Idiomorph } from './vendor/idiomorph.js';
+import { markdown } from './markdown.js';
 const paths = {
   layers: '<path d="m12 3 9 5-9 5-9-5 9-5Z M3 12l9 5 9-5M3 16l9 5 9-5"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -25,6 +26,8 @@ const paths = {
 };
 const isPreview = false;
 const icon = name => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths[name] + '</svg>';
+// Agent text (results, plans, reviews, replies) is rendered as Markdown; logs and diffs stay monospace.
+const prose = text => '<div class="prose">' + markdown(text) + '</div>';
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const pages = [
   ['overview', 'grid', 'Accueil'], ...(!isPreview ? [['discussions', 'chat', 'Discussions']] : []), ['objectives', 'layers', 'Objectifs'], ['changes', 'changes', 'Missions de code'], ['workflow', 'activity', 'Workflow GitHub'], ['agents', 'users', 'Agents'], ['repos', 'branch', 'Dépôts'],
@@ -140,4 +143,4 @@ function toast(message, error = false) {
   timer = setTimeout(() => { box.hidden = true; }, 4500);
 }
 
-export { api, avatar, button, byId, chip, filesPanel, memoryPanel, paint, dateLabel, quotaNote, days, dialog, empty, engines, esc, heading, icon, isPreview, items, jobAgent, modelSuggestions, modes, pages, removeButton, responseBody, roleScripts, route, runLabels, section, taskLabels, testScripts, toast, view };
+export { api, avatar, button, byId, chip, filesPanel, memoryPanel, prose, paint, dateLabel, quotaNote, days, dialog, empty, engines, esc, heading, icon, isPreview, items, jobAgent, modelSuggestions, modes, pages, removeButton, responseBody, roleScripts, route, runLabels, section, taskLabels, testScripts, toast, view };

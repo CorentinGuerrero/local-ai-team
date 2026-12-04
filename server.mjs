@@ -308,7 +308,7 @@ const staticFiles = {
   '/': ['index.html', 'text/html'],
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
   '/style.css': ['style.css', 'text/css'],
-  ...Object.fromEntries(['app', 'ui', 'dashboard', 'missions', 'forms', 'memory-view'].map(name =>
+  ...Object.fromEntries(['app', 'ui', 'markdown', 'dashboard', 'missions', 'forms', 'memory-view'].map(name =>
     ['/' + name + '.js', [name + '.js', 'text/javascript']])),
   '/vendor/idiomorph.js': ['vendor/idiomorph.js', 'text/javascript'],
 };
