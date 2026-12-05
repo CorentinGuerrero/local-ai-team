@@ -27,6 +27,9 @@ test('the language pitfalls follow the changed files, and the correction sheet j
   assert.deepEqual(languagePitfalls(['src/app.tsx', 'lib/util.mjs', 'api/views.py', 'README.md']).map(line => line.split(' : ')[0].trim()),
     ['- JavaScript et TypeScript', '- Python']);
   assert.deepEqual(languagePitfalls(['README.md', 'Dockerfile']), []);
+  // Across a whole repository, only the languages with the most files are kept.
+  assert.deepEqual(languagePitfalls(['a.py', 'b.py', 'c.go', 'd.js', 'e.js', 'f.py'], 2).map(line => line.split(' : ')[0].trim()),
+    ['- Python', '- JavaScript et TypeScript']);
   const lead = { skills: ['pieges-du-langage'] };
   assert.match(skillPrompt(lead, 'review', { files: ['main.go'] }), /- Pièges du langage : .*\n  - Go : erreur ignorée avec _/);
   assert.doesNotMatch(skillPrompt(lead, 'review', { files: ['main.go'] }), /Python|Rust/);
@@ -59,12 +62,16 @@ test('a developer with a skill receives it when choosing files and when proposin
     return Response.json({ response: JSON.stringify(answer) });
   });
   const task = { title: 'Gérer une liste absente', instructions: '' };
-  const result = await develop(task, [repo], { cli: 'ollama', model: 'fixture', skills: ['tests-et-cas-limites', 'securite'] });
+  const result = await develop(task, [repo], { cli: 'ollama', model: 'fixture', skills: ['tests-et-cas-limites', 'eviter-pieges-du-langage', 'securite'] });
   assert.deepEqual(result.changes.map(change => change.path).sort(), ['index.mjs', 'index.test.mjs']);
   assert.equal(prompts.length, 2);
   assert.match(prompts[0], /Sélectionne aussi les fichiers de test à lire ou à créer/);
   assert.ok(prompts.every(prompt => prompt.includes('- Tests et cas limites : ')));
   assert.ok(prompts.every(prompt => !prompt.includes('Motifs de sécurité')), 'Une fiche de revue ne va pas au développement.');
+  // The pitfalls follow the files read: none while choosing them, those of JavaScript when writing index.mjs.
+  assert.doesNotMatch(prompts[0], /Pièges du langage/);
+  assert.match(prompts[1], /- Pièges du langage : Évite en écrivant .*\n  - JavaScript et TypeScript : /);
+  assert.doesNotMatch(prompts[1], /  - Python : /);
 
   assert.ok(prompts.every(prompt => !prompt.includes('Correction ciblée')));
 

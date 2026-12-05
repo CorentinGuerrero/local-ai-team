@@ -7,7 +7,8 @@
 
 /**
  * `correction` sheets go to the developer only when it takes a proposal back after a review, failed tests or CI.
- * @typedef {{ id: string, label: string, step: 'develop' | 'correction' | 'review', summary: string, text: string }} Skill
+ * `languages` sheets are followed by the pitfalls of the languages found in the given files, and left out without any.
+ * @typedef {{ id: string, label: string, step: 'develop' | 'correction' | 'review', summary: string, text: string, languages?: boolean }} Skill
  */
 
 // The language pitfalls the tech lead checks, chosen from the extensions of the changed files. The generic
@@ -45,6 +46,11 @@ export const agentSkills = [
       'Pour corriger un bug, écris d’abord le test qui le reproduit. Pense aux cas limites qui s’appliquent : valeur vide, null ou absente, bornes, ' +
       'caractères spéciaux, échec réseau, fichier ou base, opérations concurrentes. Fais des assertions précises, et des tests indépendants de l’ordre, de l’heure et du réseau. ' +
       'Ne teste pas le code que la mission ne touche pas : le diff reste petit.',
+  },
+  {
+    id: 'eviter-pieges-du-langage', step: 'develop', label: 'Pièges du langage', languages: true,
+    summary: 'Évite les pièges propres aux langages du code : JS et TS, Python, Go, Rust, Java.',
+    text: 'Évite en écrivant les pièges propres au langage du code que tu modifies.',
   },
   {
     id: 'correction-ciblee', step: 'correction', label: 'Correction ciblée',
@@ -86,7 +92,7 @@ export const agentSkills = [
       'chemin de fichier fourni de l’extérieur sans contrôle de ../ ; route ou action sans contrôle d’accès ; mot de passe comparé en clair ; secret ou donnée personnelle écrit dans les journaux.',
   },
   {
-    id: 'pieges-du-langage', step: 'review', label: 'Pièges du langage',
+    id: 'pieges-du-langage', step: 'review', label: 'Pièges du langage', languages: true,
     summary: 'Vérifie les pièges propres aux langages modifiés : JS et TS, Python, Go, Rust, Java.',
     text: 'Vérifie aussi les pièges propres au langage des fichiers modifiés.',
   },
@@ -97,20 +103,24 @@ export function chosenSkills(input) {
   return agentSkills.filter(skill => input['skill:' + skill.id] === 'on').map(skill => skill.id);
 }
 
-/** The language pitfalls for the changed files, one line per language found. */
-export function languagePitfalls(files = []) {
-  return languageSheets.filter(sheet => files.some(file => sheet.match.test(file))).map(sheet => '  - ' + sheet.name + ' : ' + sheet.text);
+/**
+ * The language pitfalls for the given files, one line per language found. With `limit`, only the languages
+ * with the most files are kept: a whole repository can mix many of them.
+ */
+export function languagePitfalls(files = [], limit = Infinity) {
+  return languageSheets.map(sheet => ({ sheet, count: files.filter(file => sheet.match.test(file)).length })).filter(item => item.count)
+    .sort((a, b) => b.count - a.count).slice(0, limit).map(({ sheet }) => '  - ' + sheet.name + ' : ' + sheet.text);
 }
 
 /**
- * The prompt section with the agent's skills for one or several steps, or an empty string. For a review, `files` are the
- * changed paths: the language pitfalls are given only for the languages they contain.
+ * The prompt section with the agent's skills for one or several steps, or an empty string. `files` are the paths the
+ * language pitfalls are chosen from: changed files for a review, files read or the repository for a development.
  */
-export function skillPrompt(agent, step, { files = [] } = {}) {
+export function skillPrompt(agent, step, { files = [], limit = Infinity } = {}) {
   const steps = [step].flat();
   const lines = agentSkills.filter(skill => steps.includes(skill.step) && agent?.skills?.includes(skill.id)).flatMap(skill => {
-    if (skill.id !== 'pieges-du-langage') return ['- ' + skill.label + ' : ' + skill.text];
-    const pitfalls = languagePitfalls(files);
+    if (!skill.languages) return ['- ' + skill.label + ' : ' + skill.text];
+    const pitfalls = languagePitfalls(files, limit);
     return pitfalls.length ? ['- ' + skill.label + ' : ' + skill.text, ...pitfalls] : [];
   });
   return lines.length ? 'Méthode à appliquer :\n' + lines.join('\n') : '';

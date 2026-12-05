@@ -227,6 +227,7 @@ Dans la fenêtre d’un agent, coche ses **compétences** : de courtes fiches de
 | Étape | Compétence | Ce que l’agent fait en plus |
 | --- | --- | --- |
 | Développement | Tests et cas limites | Ajoute un test pour chaque comportement changé, écrit d’abord le test qui reproduit un bug, pense aux valeurs vides, aux bornes et aux échecs. |
+| Développement | Pièges du langage | Évite les pièges propres aux langages du code : ceux des fichiers lus, ou les deux langages principaux du dépôt quand l’agent explore lui-même. |
 | Correction | Correction ciblée | Seulement quand la mission revient après une revue, des tests ou une CI en échec : corrige la cause par le plus petit changement, traite chaque remarque et ne modifie pas un test pour le faire passer. |
 | Revue | Revue sans bruit | Ne garde que les remarques dont il peut citer la ligne et décrire la panne, et ignore les faux positifs courants. Une revue sans remarque est valable. |
 | Revue | Erreurs silencieuses | Cherche les `catch` vides, les erreurs changées en liste vide et les valeurs par défaut qui masquent une panne. |
