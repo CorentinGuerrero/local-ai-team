@@ -16,7 +16,7 @@ const maxCheckWait = 20 * 60_000;
 
 export function createMissions(/** @type {import('./types.mjs').ServiceContext} */ { getState, commit, belongs, now, clean, required, modelName, scopedRepos, activeTask,
   issueVersion, nextQueueOrder, drainQueue, taskUpdate, memoryContext, mergeTrace, addJournal, addLessons, journalEntry, releaseRevisions,
-  missionDir, revisionsDir, intakeDir, testDir }) {
+  missionDir, revisionsDir, intakeDir, testDir, reserveReviewer = async () => true, releaseReviewer = () => {} }) {
   // Keeps on the task what memory its agents received, across development steps and review.
   function recordMemory(id, context) {
     commit(next => {
@@ -418,8 +418,17 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
     const previousApproval = checkpoint && task.retryTests && task.review?.verdict === 'ready' ? task.review : null;
     // A review received before a restart is published without asking the tech lead again.
     const saved = run.from === 'publish' && resumeReview ? task.pendingReview : null;
-    if (!previousApproval) taskUpdate(task.id, { status: 'reviewing' });
-    const result = previousApproval || saved || await review({ ...brief, tests, memory: await relatedMemory(changedFiles(patches)) }, lead, patches);
+    let result = previousApproval || saved;
+    if (!result) {
+      // In the workflow, the tech lead is reserved only now: it may be reviewing another developer's mission.
+      if (!await reserveReviewer(task, canceled, () => taskUpdate(task.id, { awaitingReview: true }))) return false;
+      try {
+        taskUpdate(task.id, { status: 'reviewing', awaitingReview: null });
+        result = await review({ ...brief, tests, memory: await relatedMemory(changedFiles(patches)) }, lead, patches);
+      } finally {
+        releaseReviewer(task);
+      }
+    }
     if (canceled()) return false;
     taskUpdate(task.id, { step: 'publish', pendingReview: result });
     Object.assign(run, { pullFirst, opened, previousApproval, result });
