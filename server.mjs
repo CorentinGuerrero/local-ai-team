@@ -1,5 +1,6 @@
 import { createCapabilities } from './capabilities/index.mjs';
 import { createAssistant } from './assistant.mjs';
+import { skillCatalog } from './skills.mjs';
 import { assistantActions } from './routes/assistant.mjs';
 import { createCommunication } from './communication.mjs';
 import { communicationActions } from './routes/communication.mjs';
@@ -496,7 +497,7 @@ const server = createServer(async (req, res) => {
       const personal = workspaces.find(isAssistant);
       return reply(200, { ...snapshot, projects: workspaces.filter(project => !isAssistant(project)), assistant: personal && { ...personal, ...assistant.summary() }, inbox, journal, tasks: state.tasks.map(taskSummary), metrics,
         lessonOutcomes: Object.fromEntries(lessonOutcomes(state.tasks)), lessonDuplicates: lessonDuplicates(state.lessons),
-        codexModels: models, onboardingVersion: 1, ...(auth.serverMode ? { serverMode: true } : {}) });
+        codexModels: models, skills: skillCatalog, onboardingVersion: 1, ...(auth.serverMode ? { serverMode: true } : {}) });
     }
     if (req.method === 'GET' && endpoint === '/api/task') {
       const params = new URL(req.url, 'http://localhost').searchParams;

@@ -57,6 +57,8 @@ export interface Agent {
   timeoutMinutes?: number;
   createIssues?: boolean;
   agenticDevelopment?: boolean;
+  /** Skill ids from skills.mjs, added to its prompt at the development or review step. */
+  skills?: string[];
   githubBacklog?: boolean;
   security?: boolean;
   /** Outside Dev, reads data through a sandboxed script (code-mode.mjs). */

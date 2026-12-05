@@ -10,6 +10,20 @@ const select = (name, label, options, current, required = true) =>
     (String(current) === String(value) ? ' selected' : '') + '>' + esc(text) + '</option>').join('') + '</select></label>';
 const agentSelect = current => select('agent', 'Agent', items('agents').map(agent => [agent.id, agent.name + ' · ' + agent.role]), current);
 const agentsForRepo = repo => items('agents').filter(agent => !agent.repoIds || agent.repoIds.includes(repo));
+// New agents start with the skills that fit their role; an existing agent keeps its choice.
+function skillFields(data) {
+  const catalog = view.state.skills || [];
+  if (!catalog.length) return '';
+  const role = (data.role || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const suggested = /lead|revue|relect|qa|review/.test(role) ? 'review' : /dev|develop/.test(role) ? 'develop' : '';
+  const checked = skill => data.id ? data.skills?.includes(skill.id) : skill.step === suggested;
+  const group = (step, legend) => '<fieldset class="task-repos"><legend>' + legend + '</legend>' + catalog.filter(skill => skill.step === step).map(skill =>
+    '<label class="check-field"><input name="skill:' + esc(skill.id) + '" type="checkbox"' + (checked(skill) ? ' checked' : '') + '> ' +
+    esc(skill.label) + ' · ' + esc(skill.summary) + '</label>').join('') + '</fieldset>';
+  return group('develop', 'Compétences quand il développe') + group('review', 'Compétences quand il relit') +
+    '<p class="note">Des fiches de méthode courtes, ajoutées à son prompt seulement à cette étape. Adaptées d’ECC (licence MIT).</p>';
+}
+
 function discussionRepoField(agent) {
   if (!hasDev()) return '<input type="hidden" name="repo" value="">';
   const repos = items('repos').filter(repo => repo.path && (!agent.repoIds || agent.repoIds.includes(repo.id)));
@@ -260,6 +274,7 @@ function openForm(action, id) {
         (hasDev() ? '<div class="template-row">' + select('roleTemplate', 'Script de départ', [['', 'Choisir un rôle'], ...Object.entries(roleScripts).map(([key, script]) => [key, script.role])], '', false) +
         '<button class="btn secondary" type="button" data-action="apply-agent-template">Utiliser ce script</button></div>' : '') +
         area('instructions', 'Instructions', data.instructions, 'Explique à l’agent ce qu’il doit rechercher et restituer.') +
+        (hasDev() ? skillFields(data) : '') +
         field('timeoutMinutes', 'Délai maximal par appel au CLI · minutes', data.timeoutMinutes || '', { required: false, type: 'number', placeholder: '5' }) +
         (hasDev() ? '<label class="check-field"><input name="githubBacklog" type="checkbox"' + (data.githubBacklog ? ' checked' : '') + '> Inclure les issues GitHub ouvertes dans ses analyses</label>' +
         '<label class="check-field"><input name="createIssues" type="checkbox"' + (data.createIssues ? ' checked' : '') + '> Préparer jusqu’à trois propositions d’issues par analyse. Tu choisis lesquelles publier sur GitHub.</label>' : '') +
