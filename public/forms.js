@@ -16,8 +16,8 @@ function skillFields(data) {
   if (!catalog.length) return '';
   const role = (data.role || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   const suggested = /lead|revue|relect|qa|review/.test(role) ? 'review' : /dev|develop/.test(role) ? 'develop' : '';
-  const checked = skill => data.id ? data.skills?.includes(skill.id) : skill.step === suggested;
-  const group = (step, legend) => '<fieldset class="task-repos"><legend>' + legend + '</legend>' + catalog.filter(skill => skill.step === step).map(skill =>
+  const checked = skill => data.id ? data.skills?.includes(skill.id) : (skill.step === 'correction' ? 'develop' : skill.step) === suggested;
+  const group = (step, legend) => '<fieldset class="task-repos"><legend>' + legend + '</legend>' + catalog.filter(skill => (skill.step === 'correction' ? 'develop' : skill.step) === step).map(skill =>
     '<label class="check-field"><input name="skill:' + esc(skill.id) + '" type="checkbox"' + (checked(skill) ? ' checked' : '') + '> ' +
     esc(skill.label) + ' · ' + esc(skill.summary) + '</label>').join('') + '</fieldset>';
   return group('develop', 'Compétences quand il développe') + group('review', 'Compétences quand il relit') +
