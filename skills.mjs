@@ -1,10 +1,40 @@
 // Skills an agent can be given: short method sheets added to its prompt only at the step that needs them.
 // Adapted and condensed from ECC (https://github.com/affaan-m/everything-claude-code, MIT license):
 // agents/code-reviewer.md, agents/silent-failure-hunter.md, agents/pr-test-analyzer.md,
-// agents/security-reviewer.md and agents/tdd-guide.md. What our agents cannot do (run commands, reach
+// agents/security-reviewer.md, agents/tdd-guide.md, agents/build-error-resolver.md and the language
+// reviewers agents/typescript-reviewer.md, python-reviewer.md, go-reviewer.md, rust-reviewer.md, java-reviewer.md. What our agents cannot do (run commands, reach
 // the network) and what the service already handles (untrusted data, memory, tests and CI) is left out.
 
-/** @typedef {{ id: string, label: string, step: 'develop' | 'review', summary: string, text: string }} Skill */
+/**
+ * `correction` sheets go to the developer only when it takes a proposal back after a review, failed tests or CI.
+ * @typedef {{ id: string, label: string, step: 'develop' | 'correction' | 'review', summary: string, text: string }} Skill
+ */
+
+// The language pitfalls the tech lead checks, chosen from the extensions of the changed files. The generic
+// security and silent error sheets already cover what all languages share.
+export const languageSheets = [
+  { name: 'JavaScript et TypeScript', match: /\.(?:[cm]?[jt]sx?)$/i,
+    text: 'promesse sans await ni .catch ; async dans forEach, à remplacer par for...of ou Promise.all ; await en boucle pour des opérations indépendantes ; ' +
+      'JSON.parse sans gestion d’erreur ; throw d’autre chose qu’une Error ; == au lieu de === ; any, assertion non nulle (!) ou cast as qui masque une erreur de type ; ' +
+      'tsconfig rendu moins strict ; fusion d’objets non fiables (pollution de prototype) ; eval ou new Function sur une entrée ; fs synchrone dans un gestionnaire de requête ; ' +
+      'en React, dépendances de hook incomplètes, état modifié en place, key={index} dans une liste dynamique.' },
+  { name: 'Python', match: /\.pyi?$/i,
+    text: 'except nu ou except: pass ; argument par défaut modifiable (def f(x=[])) ; ressource ouverte sans with ; requête SQL en f-string ; ' +
+      'subprocess avec shell=True et une entrée ; yaml.load ou pickle sur des données non fiables ; MD5 ou SHA1 pour la sécurité ; appel bloquant dans une fonction async ; ' +
+      'en Django, requêtes en boucle sans select_related ni prefetch_related, écritures multiples hors de atomic().' },
+  { name: 'Go', match: /\.go$/i,
+    text: 'erreur ignorée avec _ ; return err sans contexte, à envelopper avec fmt.Errorf et %w ; err == cible au lieu de errors.Is ou errors.As ; ' +
+      'panic pour une erreur récupérable ; goroutine sans annulation par context.Context ; état partagé sans synchronisation ; Unlock sans defer ; defer dans une boucle ; ' +
+      'InsecureSkipVerify: true.' },
+  { name: 'Rust', match: /\.rs$/i,
+    text: 'unwrap ou expect sur un chemin de production ; unsafe sans commentaire SAFETY ; let _ = sur un Result ; erreur renvoyée sans contexte ; ' +
+      'panic!, todo! ou unreachable! pour un cas récupérable ; appel bloquant (std::thread::sleep, std::fs) dans du code async ; canal non borné sans justification ; ' +
+      'verrous imbriqués sans ordre constant ; _ => qui masque les nouvelles variantes d’un enum métier ; clone pour contourner l’emprunteur.' },
+  { name: 'Java', match: /\.java$/i,
+    text: 'catch vide ; Optional.get() sans contrôle, à remplacer par orElseThrow ; requête concaténée au lieu de paramètres liés ; ProcessBuilder ou Runtime.exec avec une entrée ; ' +
+      '@Transactional hors de la couche service ; entité JPA renvoyée directement par un contrôleur ; FetchType.EAGER sur une collection ; liste sans pagination ; ' +
+      'champ modifiable dans un singleton ; 200 avec un corps vide au lieu de 404.' },
+];
 
 /** @type {Skill[]} */
 export const agentSkills = [
@@ -15,6 +45,14 @@ export const agentSkills = [
       'Pour corriger un bug, écris d’abord le test qui le reproduit. Pense aux cas limites qui s’appliquent : valeur vide, null ou absente, bornes, ' +
       'caractères spéciaux, échec réseau, fichier ou base, opérations concurrentes. Fais des assertions précises, et des tests indépendants de l’ordre, de l’heure et du réseau. ' +
       'Ne teste pas le code que la mission ne touche pas : le diff reste petit.',
+  },
+  {
+    id: 'correction-ciblee', step: 'correction', label: 'Correction ciblée',
+    summary: 'Après un échec ou une revue, corrige la cause sans rien changer d’autre.',
+    text: 'Tu reprends une proposition après une revue, des tests ou une CI en échec. Lis d’abord le message d’erreur et le résultat attendu, ' +
+      'puis corrige la cause par le plus petit changement possible : contrôle de valeur absente, import, type, configuration. ' +
+      'Traite chaque remarque de la revue précédente, ou explique dans le résumé pourquoi tu ne la suis pas. Ne refactore rien d’autre, ne renomme rien, ' +
+      'n’ajoute pas de fonctionnalité, ne change ni le style ni la performance. Ne modifie pas un test pour le faire passer, sauf s’il est faux : dis-le alors dans le résumé.',
   },
   {
     id: 'revue-sans-bruit', step: 'review', label: 'Revue sans bruit',
@@ -47,6 +85,11 @@ export const agentSkills = [
       'HTML inséré depuis une entrée sans échappement (innerHTML) ; requête réseau vers une URL fournie par l’utilisateur sans liste autorisée ; ' +
       'chemin de fichier fourni de l’extérieur sans contrôle de ../ ; route ou action sans contrôle d’accès ; mot de passe comparé en clair ; secret ou donnée personnelle écrit dans les journaux.',
   },
+  {
+    id: 'pieges-du-langage', step: 'review', label: 'Pièges du langage',
+    summary: 'Vérifie les pièges propres aux langages modifiés : JS et TS, Python, Go, Rust, Java.',
+    text: 'Vérifie aussi les pièges propres au langage des fichiers modifiés.',
+  },
 ];
 
 /** The skill ids checked in an agent form, keeping only known ones. */
@@ -54,10 +97,23 @@ export function chosenSkills(input) {
   return agentSkills.filter(skill => input['skill:' + skill.id] === 'on').map(skill => skill.id);
 }
 
-/** The prompt section with the agent's skills for a step, or an empty string. */
-export function skillPrompt(agent, step) {
-  const sheets = agentSkills.filter(skill => skill.step === step && agent?.skills?.includes(skill.id));
-  return sheets.length ? 'Méthode à appliquer :\n' + sheets.map(skill => '- ' + skill.label + ' : ' + skill.text).join('\n') : '';
+/** The language pitfalls for the changed files, one line per language found. */
+export function languagePitfalls(files = []) {
+  return languageSheets.filter(sheet => files.some(file => sheet.match.test(file))).map(sheet => '  - ' + sheet.name + ' : ' + sheet.text);
+}
+
+/**
+ * The prompt section with the agent's skills for one or several steps, or an empty string. For a review, `files` are the
+ * changed paths: the language pitfalls are given only for the languages they contain.
+ */
+export function skillPrompt(agent, step, { files = [] } = {}) {
+  const steps = [step].flat();
+  const lines = agentSkills.filter(skill => steps.includes(skill.step) && agent?.skills?.includes(skill.id)).flatMap(skill => {
+    if (skill.id !== 'pieges-du-langage') return ['- ' + skill.label + ' : ' + skill.text];
+    const pitfalls = languagePitfalls(files);
+    return pitfalls.length ? ['- ' + skill.label + ' : ' + skill.text, ...pitfalls] : [];
+  });
+  return lines.length ? 'Méthode à appliquer :\n' + lines.join('\n') : '';
 }
 
 /** The catalog shown in the agent form, without the prompt texts. */

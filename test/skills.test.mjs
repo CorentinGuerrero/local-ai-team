@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { develop } from '../development.mjs';
-import { agentSkills, chosenSkills, skillCatalog, skillPrompt } from '../skills.mjs';
+import { agentSkills, chosenSkills, languagePitfalls, languageSheets, skillCatalog, skillPrompt } from '../skills.mjs';
 
 test('skills are chosen from the catalog and added only at their step', () => {
   assert.deepEqual(chosenSkills({ 'skill:revue-sans-bruit': 'on', 'skill:securite': 'on', 'skill:inconnue': 'on', 'skill:erreurs-silencieuses': 'off' }),
@@ -20,7 +20,23 @@ test('skills are chosen from the catalog and added only at their step', () => {
   assert.equal(skillPrompt({ skills: ['inconnue'] }, 'develop'), '');
   // The catalog sent to the browser carries no prompt text, and every sheet stays short.
   assert.ok(skillCatalog.every(skill => !('text' in skill)));
-  assert.ok(agentSkills.every(skill => skill.text.length < 1200 && !skill.text.includes('—')), 'Fiches courtes, sans tiret cadratin.');
+  assert.ok([...agentSkills, ...languageSheets].every(skill => skill.text.length < 1200 && !skill.text.includes('—')), 'Fiches courtes, sans tiret cadratin.');
+});
+
+test('the language pitfalls follow the changed files, and the correction sheet joins the development ones', () => {
+  assert.deepEqual(languagePitfalls(['src/app.tsx', 'lib/util.mjs', 'api/views.py', 'README.md']).map(line => line.split(' : ')[0].trim()),
+    ['- JavaScript et TypeScript', '- Python']);
+  assert.deepEqual(languagePitfalls(['README.md', 'Dockerfile']), []);
+  const lead = { skills: ['pieges-du-langage'] };
+  assert.match(skillPrompt(lead, 'review', { files: ['main.go'] }), /- Pièges du langage : .*\n  - Go : erreur ignorée avec _/);
+  assert.doesNotMatch(skillPrompt(lead, 'review', { files: ['main.go'] }), /Python|Rust/);
+  // Without code in a known language, the sheet is left out rather than announced empty.
+  assert.equal(skillPrompt(lead, 'review', { files: ['README.md'] }), '');
+  const developer = { skills: ['tests-et-cas-limites', 'correction-ciblee'] };
+  assert.doesNotMatch(skillPrompt(developer, 'develop'), /Correction ciblée/);
+  const both = skillPrompt(developer, ['develop', 'correction']);
+  assert.equal(both.match(/Méthode à appliquer/g).length, 1);
+  assert.match(both, /- Tests et cas limites : .*\n- Correction ciblée : /);
 });
 
 test('a developer with a skill receives it when choosing files and when proposing the change', async t => {
@@ -49,6 +65,14 @@ test('a developer with a skill receives it when choosing files and when proposin
   assert.match(prompts[0], /Sélectionne aussi les fichiers de test à lire ou à créer/);
   assert.ok(prompts.every(prompt => prompt.includes('- Tests et cas limites : ')));
   assert.ok(prompts.every(prompt => !prompt.includes('Motifs de sécurité')), 'Une fiche de revue ne va pas au développement.');
+
+  assert.ok(prompts.every(prompt => !prompt.includes('Correction ciblée')));
+
+  // Taken back after a review, the developer also receives the correction sheet, but not to choose files.
+  prompts.length = 0;
+  await develop(task, [repo], { cli: 'ollama', model: 'fixture', skills: ['tests-et-cas-limites', 'correction-ciblee'] }, { verdict: 'changes', review: 'Gérer la liste absente.' });
+  assert.doesNotMatch(prompts[0], /Correction ciblée/);
+  assert.match(prompts[1], /- Correction ciblée : Tu reprends une proposition/);
 
   prompts.length = 0;
   await develop(task, [repo], { cli: 'ollama', model: 'fixture' });
