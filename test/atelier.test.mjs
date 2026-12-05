@@ -37,7 +37,8 @@ if (prompt.startsWith('Tu relis') && process.env.LOCAL_AI_TEAM_REVIEW_QUOTA && a
 }
 if (prompt.includes('ATTENDRE_LE_SIGNAL') || (prompt.startsWith('Tu relis') && process.env.LOCAL_AI_TEAM_HOLD_REVIEW)) {
   if (process.env.LOCAL_AI_TEAM_HOLD_REVIEW) await fs.writeFile(process.env.LOCAL_AI_TEAM_HOLD_REVIEW, 'waiting');
-  for (let tries = 0; tries < 100; tries++) {
+  // The test always releases the agent; the deadline only keeps a forgotten hold from blocking forever.
+  for (const deadline = Date.now() + 30000; Date.now() < deadline;) {
     if (await fs.access(process.env.LOCAL_AI_TEAM_QUEUE_RELEASE).then(() => true, () => false)) break;
     await new Promise(resolve => setTimeout(resolve, 30));
   }
@@ -782,8 +783,10 @@ if (args[0] === 'pr' && args[1] === 'list') {
   }
 });
 
+// A deadline rather than a number of attempts: with the whole suite running in parallel, the first
+// analysis alone can take more than three seconds.
 async function waitFor(read, predicate) {
-  for (let attempt = 0; attempt < 120; attempt++) {
+  for (const deadline = Date.now() + 30_000; Date.now() < deadline;) {
     const value = await read();
     if (predicate(value)) return value;
     await new Promise(resolve => setTimeout(resolve, 30));
