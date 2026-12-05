@@ -26,7 +26,10 @@ export interface Project {
   sample?: boolean;
   /** Calls per local day this project may use, reserving the rest of the subscription quota. */
   budget?: { dailyCalls?: number };
-  autonomy?: { id: string; mode: 'manual' | 'draft' | 'merge'; label: string; issueSource?: 'unassigned'; repos: string[]; developer: string; reviewer: string; paused?: boolean; polish?: boolean };
+  autonomy?: { id: string; mode: 'manual' | 'draft' | 'merge'; label: string; issueSource?: 'unassigned'; repos: string[]; developer: string;
+    /** The team of developers; a workflow saved before has only `developer`. */ developers?: string[];
+    /** Missions of the workflow in progress at once, 1 to 4; always 1 in autonomous merge. */ parallel?: number;
+    reviewer: string; paused?: boolean; polish?: boolean };
   [key: string]: any;
 }
 

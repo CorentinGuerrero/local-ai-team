@@ -110,7 +110,8 @@ function workflowPage() {
         '<span>' + esc(label) + '</span>').join('') + '</div>' + '<dl><div><dt>Mode</dt><dd>' +
         esc(modes[settings?.mode || 'manual']) + (settings?.paused ? ' · En pause' : '') + '</dd></div>' +
         (enabled ? '<div><dt>Issues prises en charge</dt><dd>' + esc(settings.issueSource === 'unassigned' ? 'Issues ouvertes non assignées' : 'Label ' + settings.label) + '</dd></div><div><dt>Agents</dt><dd>' +
-          esc([jobAgent(settings.developer)?.name, jobAgent(settings.reviewer)?.name].filter(Boolean).join(' → ')) + '</dd></div>' : '') +
+          esc([(settings.developers ?? [settings.developer]).map(id => jobAgent(id)?.name).filter(Boolean).join(', '), jobAgent(settings.reviewer)?.name].filter(Boolean).join(' → ')) + '</dd></div>' +
+          '<div><dt>Missions en parallèle</dt><dd>' + esc(settings.mode === 'merge' ? '1 · merge autonome' : String(settings.parallel ?? 1)) + '</dd></div>' : '') +
         '<div><dt>Dernier contrôle</dt><dd>' + esc(poll ? poll.detail + ' · ' + dateLabel(poll.date) : 'En attente') + '</dd></div></dl>' +
         (!view.project.sample ? '<div class="page-actions">' + button('Configurer', 'autonomy', 'edit', 'primary') +
           (enabled ? button(settings.paused ? 'Reprendre' : 'Mettre en pause', 'workflow-pause', 'clock') +
