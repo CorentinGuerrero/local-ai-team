@@ -313,13 +313,18 @@ function openForm(action, id) {
     case 'autonomy': {
       const data = view.project.autonomy || {};
       const agents = items('agents').map(agent => [agent.id, agent.name + ' · ' + agent.role]);
-      show('Configurer le workflow', 'Les agents prennent une issue à la fois parmi les dépôts sélectionnés.',
+      const team = data.developers ?? [data.developer].filter(Boolean);
+      show('Configurer le workflow', 'Chaque issue est prise par un développeur disponible. Le relecteur relit les missions une par une.',
         select('mode', 'Niveau d’autonomie', Object.entries(modes), data.mode || 'manual') +
         select('issueSource', 'Issues à prendre en charge', [['label', 'Issues avec un label GitHub'], ['unassigned', 'Issues ouvertes non assignées']], data.issueSource || 'label') +
         '<div data-workflow-label' + (data.issueSource === 'unassigned' ? ' hidden' : '') + '>' +
         field('label', 'Label GitHub', data.label || 'local-ai-team-ready', { required: false }) + '</div>' +
-        '<div class="form-grid">' + select('developer', 'Développeur', [['', 'Sélectionner'], ...agents], data.developer, false) +
-        select('reviewer', 'Relecteur', [['', 'Sélectionner'], ...agents], data.reviewer, false) + '</div>' +
+        '<fieldset class="task-repos"><legend>Développeurs</legend>' + items('agents').map(agent =>
+          '<label class="check-field"><input name="developer:' + esc(agent.id) + '" type="checkbox"' + (team.includes(agent.id) ? ' checked' : '') + '> ' +
+          esc(agent.name + ' · ' + agent.role + ' · ' + (engines[agent.cli] || agent.cli)) + '</label>').join('') + '</fieldset>' +
+        '<div class="form-grid">' + select('reviewer', 'Relecteur', [['', 'Sélectionner'], ...agents], data.reviewer, false) +
+        select('parallel', 'Missions en parallèle', [1, 2, 3, 4].map(count => [count, count === 1 ? '1 · une à la fois' : String(count)]), data.parallel ?? 1) + '</div>' +
+        '<p class="note">Plusieurs développeurs sur le même moteur partagent son abonnement : mélange Claude Code et Codex pour aller plus vite. Avec Ollama, une seule machine traite les demandes une par une. En merge autonome, les missions restent une à la fois.</p>' +
         '<fieldset class="task-repos"><legend>Dépôts autorisés</legend>' + items('repos').map(repo =>
           '<label class="check-field"><input name="repo:' + esc(repo.id) + '" type="checkbox"' +
           (data.repos?.includes(repo.id) ? ' checked' : '') + '> ' + esc(repo.name) + '</label>').join('') + '</fieldset>' +

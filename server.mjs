@@ -1,5 +1,6 @@
 import { createCapabilities } from './capabilities/index.mjs';
 import { createAssistant } from './assistant.mjs';
+import { createReviewQueue } from './review-queue.mjs';
 import { skillCatalog } from './skills.mjs';
 import { assistantActions } from './routes/assistant.mjs';
 import { createCommunication } from './communication.mjs';
@@ -154,6 +155,7 @@ function initialize() {
       run.error = 'Exécution interrompue par l’arrêt du service.';
     }
     for (const task of next.tasks) {
+      delete task.awaitingReview;
       if (task.status === 'canceled' && task.comparison) delete task.comparison.seed;
       if (['building', 'testing', 'reviewing'].includes(task.status)) {
         // A mission resumes from its recorded step. Without one (older database), only an objective or
@@ -233,15 +235,17 @@ function localStamp(date) {
   return parts.year + '-' + parts.month + '-' + parts.day + 'T' + parts.hour + ':' + parts.minute;
 }
 const reservations = new Set();
+const { lazyReviewer, reserveReviewer, releaseReviewer, awaitedReviewers, wakeReviews } = createReviewQueue(reservations, () => drainQueue());
 
 function drainQueue() {
   const ordered = [
     ...state.runs.filter(run => run.status === 'queued').reverse().map(run => ({ item: run, ids: [run.agent], run: true })),
     ...state.tasks.filter(task => task.status === 'queued').reverse().map(task => ({
-      item: task, ids: task.kind === 'pull' ? [task.reviewer] : [task.developer, task.reviewer], run: false,
+      item: task, ids: task.kind === 'pull' ? [task.reviewer] : lazyReviewer(task) ? [task.developer] : [task.developer, task.reviewer], run: false,
     })),
   ].sort((a, b) => a.item.order - b.item.order);
-  const blocked = new Set(reservations);
+  // A tech lead awaited by a review is not taken by a new job in between.
+  const blocked = new Set([...reservations, ...awaitedReviewers()]);
   for (const job of ordered) {
     const project = state.projects.find(item => item.id === job.item.project);
     if (!moduleEnabled(project, job.run ? job.item.module ?? 'dev' : 'dev')) continue;
@@ -268,6 +272,7 @@ function drainQueue() {
     } finally {
       // A canceled mission still owns its agents until its running work and cleanup finish.
       for (const id of job.ids) reservations.delete(id);
+      wakeReviews();
       // A job that failed before leaving the queue (an unwritable database, for instance) would be picked
       // again at once and loop; the queue waits a few seconds before trying again.
       if (failed) setTimeout(drainQueue, 5000).unref?.();
@@ -339,6 +344,7 @@ const { projectNotes, memoryContext, mergeTrace, addJournal, addLessons, journal
 const { startTask, compareTask, executeTask, sendTask, prepareGithubCorrection, addressReview, requestReview } = createMissions({
   getState, commit, belongs, now, clean, required, modelName, scopedRepos, activeTask, issueVersion, nextQueueOrder, drainQueue,
   taskUpdate, memoryContext, mergeTrace, addJournal, addLessons, journalEntry, releaseRevisions, missionDir, revisionsDir, intakeDir, testDir,
+  reserveReviewer, releaseReviewer,
 });
 const { dispatchObjective, sendIssue, taskFromIssue, launchingDrafts, launchDraft, criterionChecks, recordObjectiveResult, checkObjective, refreshOutcomes } = createObjectives({ getState, startTask, commit, belongs, now, required, scopedRepos, activeTask, drainQueue, nextQueueOrder, addJournal, journalEntry, testDir });
 const { launch, discussionTurns, discussionMessages, executeRun, issueDraft, recoverableProposals } = createAnalysisRuns({ notify, getState, commit, belongs, now, memory, missionDir, intakeDir, scopedRepos, drainQueue, nextQueueOrder, memoryContext, addJournal, addLessons, dispatchObjective,
@@ -346,6 +352,7 @@ const { launch, discussionTurns, discussionMessages, executeRun, issueDraft, rec
   capabilitiesFor: (...args) => capabilitiesFor(...args) });
 const { automationPolls, automationAllowed, configureAutomation, pollAutomation } = createAutomation({
   getState, commit, belongs, now, clean, scopedRepos, activeTask, issueVersion, sendTask, taskFromIssue, journalEntry, releaseRevisions,
+  engineBlocked: cli => Boolean(quotaBlock(state, cli)),
   async runCorrection(task, repo, access, feedback, claim) {
     const agents = [task.developer, task.reviewer];
     if (agents.some(id => reservations.has(id) || quotaBlock(state, belongs(state.agents, id, task.project)?.cli))) return;
