@@ -156,6 +156,7 @@ Pour partir de zéro, choisis **Créer un nouveau dépôt**, à la création du 
 | Python | `pyproject.toml`, un module, `tests/test_projet.py` | `python3 -m unittest discover -s tests` |
 | Go | `go.mod`, `main.go`, `main_test.go` | `go test ./...` |
 | Rust | `Cargo.toml`, `src/lib.rs` avec un test | `cargo test` |
+| Java | `pom.xml` (Maven, JUnit 5), `App.java` et son test | `mvn -q test` |
 | Site statique | `index.html`, `style.css`, `script.js` | aucune |
 
 Un dossier existant n’est jamais réutilisé.

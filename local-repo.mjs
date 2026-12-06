@@ -49,6 +49,23 @@ export const starterStacks = {
       'Cargo.toml': '[package]\nname = "' + (slug.replace(/[^a-z0-9_-]/g, '-').replace(/^[^a-z]+/, '') || 'projet') + '"\nversion = "0.1.0"\nedition = "2021"\n',
       'src/lib.rs': 'pub fn message() -> &\'static str {\n    "Le projet démarre."\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn message_non_vide() {\n        assert!(!super::message().is_empty());\n    }\n}\n',
     }) },
+  java: { label: 'Java · Maven et JUnit 5', ignore: ['target/'], command: 'mvn -q test',
+    files: slug => {
+      const pkg = slug.replace(/[^a-z0-9]/g, '').replace(/^(\d)/, 'p$1') || 'projet';
+      return {
+        'pom.xml': ['<?xml version="1.0" encoding="UTF-8"?>',
+          '<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"',
+          '         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">',
+          '  <modelVersion>4.0.0</modelVersion>', '  <groupId>' + pkg + '</groupId>', '  <artifactId>' + slug + '</artifactId>', '  <version>0.1.0</version>',
+          '  <properties>', '    <maven.compiler.release>17</maven.compiler.release>', '    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>', '  </properties>',
+          '  <dependencies>', '    <dependency>', '      <groupId>org.junit.jupiter</groupId>', '      <artifactId>junit-jupiter</artifactId>',
+          '      <version>5.11.4</version>', '      <scope>test</scope>', '    </dependency>', '  </dependencies>',
+          '  <build>', '    <plugins>', '      <plugin>', '        <groupId>org.apache.maven.plugins</groupId>', '        <artifactId>maven-surefire-plugin</artifactId>',
+          '        <version>3.5.2</version>', '      </plugin>', '    </plugins>', '  </build>', '</project>', ''].join('\n'),
+        ['src/main/java/' + pkg + '/App.java']: 'package ' + pkg + ';\n\npublic class App {\n    public static String message() {\n        return "Le projet démarre.";\n    }\n\n    public static void main(String[] args) {\n        System.out.println(message());\n    }\n}\n',
+        ['src/test/java/' + pkg + '/AppTest.java']: 'package ' + pkg + ';\n\nimport static org.junit.jupiter.api.Assertions.assertFalse;\n\nimport org.junit.jupiter.api.Test;\n\nclass AppTest {\n    @Test\n    void messageNonVide() {\n        assertFalse(App.message().isEmpty());\n    }\n}\n',
+      };
+    } },
   web: { label: 'Site statique · HTML, CSS et JavaScript, sans test', ignore: [], command: '',
     files: () => ({
       'index.html': '<!doctype html>\n<html lang="fr">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>Projet</title>\n  <link rel="stylesheet" href="style.css">\n</head>\n<body>\n  <main id="app"></main>\n  <script src="script.js" type="module"></script>\n</body>\n</html>\n',

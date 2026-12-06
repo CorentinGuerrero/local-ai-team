@@ -12,7 +12,7 @@ const agentSelect = current => select('agent', 'Agent', items('agents').map(agen
 const agentsForRepo = repo => items('agents').filter(agent => !agent.repoIds || agent.repoIds.includes(repo));
 // Starter stacks of a new repository (local-repo.mjs): each comes with a first test and its test command.
 const stackOptions = [['none', 'Aucune · un README et un .gitignore'], ['node', 'Node.js · npm test'], ['python', 'Python · unittest'],
-  ['go', 'Go · go test'], ['rust', 'Rust · cargo test'], ['web', 'Site statique · HTML, CSS et JavaScript']];
+  ['go', 'Go · go test'], ['rust', 'Rust · cargo test'], ['java', 'Java · Maven et JUnit 5'], ['web', 'Site statique · HTML, CSS et JavaScript']];
 const newRepoFields = () => select('stack', 'Stack de départ', stackOptions, 'none') +
   '<label class="check-field"><input type="checkbox" name="github"> Créer aussi le dépôt sur GitHub, en privé, avec gh</label>' +
   '<p class="note">Sans GitHub, le dépôt reste sur ta machine : tu valides chaque mission, et elle est intégrée directement dans sa branche main. Tu pourras le relier à GitHub plus tard.</p>';

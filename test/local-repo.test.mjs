@@ -42,7 +42,8 @@ test('every starter stack commits its files and a first test that passes with it
   t.after(() => rm(dir, { recursive: true, force: true }));
   const expected = {
     none: [], node: ['package.json', 'test/projet.test.mjs'], python: ['pyproject.toml', 'mon_api/__init__.py', 'tests/__init__.py', 'tests/test_projet.py'],
-    go: ['go.mod', 'main.go', 'main_test.go'], rust: ['Cargo.toml', 'src/lib.rs'], web: ['index.html', 'script.js', 'style.css'],
+    go: ['go.mod', 'main.go', 'main_test.go'], rust: ['Cargo.toml', 'src/lib.rs'],
+    java: ['pom.xml', 'src/main/java/monapi/App.java', 'src/test/java/monapi/AppTest.java'], web: ['index.html', 'script.js', 'style.css'],
   };
   assert.deepEqual(Object.keys(starterStacks), Object.keys(expected));
   const installed = tool => { try { execFileSync('sh', ['-c', 'command -v ' + tool], { stdio: 'ignore' }); return true; } catch { return false; } };
@@ -52,7 +53,7 @@ test('every starter stack commits its files and a first test that passes with it
     assert.equal(git(path, 'status', '--porcelain'), '', stack);
     const command = stackTests(stack)?.command;
     assert.equal(Boolean(command), !['none', 'web'].includes(stack), stack);
-    // The first test passes wherever the toolchain is installed (Go and Rust are optional on this machine).
+    // The first test passes wherever the toolchain is installed (Go, Rust and Maven are optional on a machine).
     if (command && installed(command.split(' ')[0])) execFileSync('sh', ['-c', command], { cwd: path, stdio: 'ignore', timeout: 120_000 });
   }
 });
