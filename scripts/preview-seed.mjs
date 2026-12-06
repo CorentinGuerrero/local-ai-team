@@ -1,6 +1,9 @@
+import { skillCatalog } from '../skills.mjs';
+
 const now = new Date().toISOString();
 
 export const previewSeed = {
+  skills: skillCatalog,
   projects: [
     { id: 'running', name: 'Running Coach', description: 'Le copilote d’entraînement pour préparer ta prochaine course.', sample: true,
       budget: { dailyCalls: 80 },

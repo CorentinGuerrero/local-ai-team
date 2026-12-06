@@ -220,6 +220,20 @@ L’accueil rassemble les décisions de tes projets et suit les fusions GitHub. 
 
 Dans **Agents**, choisis un script Product Manager, Développeur, Tech Lead, QA ou Expert technique, puis adapte le rôle et les instructions au projet. Ces scripts sont des consignes éditables pour le modèle. Un agent peut être limité à certains dépôts. Sur Mac, Local AI Team empêche la mise en veille automatique pendant qu’un agent travaille, car elle interrompt ses appels. Un Mac dont le capot est fermé, ou dont l’écran est déjà éteint sur batterie, peut quand même s’endormir. Le temps de veille ne compte pas dans le délai des CLI. `LOCAL_AI_TEAM_KEEP_AWAKE=off` désactive ce comportement. Le délai maximal par appel au CLI vaut 5 minutes par défaut et se règle par agent (1 à 60 minutes), utile pour les missions où le développeur réécrit plusieurs fichiers. Un agent, une planification ou un projet se supprime depuis sa fenêtre de configuration, sauf pendant une mission en cours ou si le workflow GitHub l’utilise.
 
+### Compétences des agents
+
+Dans la fenêtre d’un agent, coche ses **compétences** : de courtes fiches de méthode ajoutées à son prompt, seulement à l’étape où elles servent. Un nouvel agent part avec celles de son rôle : celles du développement pour un développeur, celles de la revue pour un tech lead ou un QA. Un agent existant garde son choix.
+
+| Étape | Compétence | Ce que l’agent fait en plus |
+| --- | --- | --- |
+| Développement | Tests et cas limites | Ajoute un test pour chaque comportement changé, écrit d’abord le test qui reproduit un bug, pense aux valeurs vides, aux bornes et aux échecs. |
+| Revue | Revue sans bruit | Ne garde que les remarques dont il peut citer la ligne et décrire la panne, et ignore les faux positifs courants. Une revue sans remarque est valable. |
+| Revue | Erreurs silencieuses | Cherche les `catch` vides, les erreurs changées en liste vide et les valeurs par défaut qui masquent une panne. |
+| Revue | Tests du changement | Vérifie que les tests couvrent le comportement modifié, et ne demande des corrections que pour les manques critiques. |
+| Revue | Motifs de sécurité | Signale les secrets en dur, les commandes shell ou requêtes SQL construites avec une entrée, le HTML non échappé, les URL et chemins fournis de l’extérieur, les routes sans contrôle d’accès. |
+
+Les fiches sont adaptées d’[ECC](https://github.com/affaan-m/everything-claude-code) (licence MIT), réécrites en quelques lignes et sans ce que nos agents ne peuvent pas faire. Pour mesurer leur effet sur ton projet, utilise **Comparer avec une autre équipe** avec un relecteur qui les a et un autre qui ne les a pas.
+
 Dans **Dépôts → Tests et CI**, configure le mode et la commande par dépôt. Les deux modes utilisent une copie temporaire du commit proposé.
 
 - **Sur cette machine** utilise les outils installés et les droits de ton compte. Réserve ce mode aux dépôts de confiance. Pour Local AI Team, saisis `npm run check && npm test`.

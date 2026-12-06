@@ -1,3 +1,4 @@
+import { chosenSkills } from '../skills.mjs';
 import { hasDev, workContext, isAssistant } from '../project-modules.mjs';
 import { randomUUID } from 'node:crypto';
 import { runPrompt } from '../runner.mjs';
@@ -54,7 +55,7 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
         ...(dev ? { security, repoIds, githubBacklog: input.githubBacklog === 'on',
           agenticDevelopment: input.agenticDevelopment === 'on',
           workspaceDevelopment: ['codex', 'claude'].includes(input.cli) && input.workspaceDevelopment === 'on',
-          createIssues: !security && input.createIssues === 'on' } : {}) };
+          createIssues: !security && input.createIssues === 'on', skills: chosenSkills(input) } : {}) };
 
       commit(next => {
         const existing = belongs(next.agents, id, projectId);
