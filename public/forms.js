@@ -227,7 +227,11 @@ function openForm(action, id) {
         '<fieldset class="project-modules"><legend>Modules</legend>' +
         ['dev', 'communication'].map(module => '<label class="check-field"><input type="checkbox" name="module-' + module + '"' +
           (modules.includes(module) ? ' checked' : '') + '> ' + moduleLabels[module] + '</label>').join('') + '</fieldset>' +
-        (!data.id && !isPreview ? '<div data-dev-source>' + select('source', 'Dépôt initial', [['local', 'Dossier Git existant'], ['github', 'Cloner depuis GitHub'], ['none', 'Ajouter un dépôt plus tard']], 'local') +
+        (!data.id && !isPreview ? '<div data-dev-source>' + select('source', 'Dépôt initial', [['local', 'Dossier Git existant'], ['github', 'Cloner depuis GitHub'], ['new', 'Créer un nouveau dépôt'], ['none', 'Ajouter un dépôt plus tard']], 'local') +
+          '<div data-new-source hidden>' + field('repoName', 'Nom du dépôt', '', { required: false, placeholder: 'Par défaut, le nom du projet en minuscules' }) +
+          select('stack', 'Stack de départ', [['none', 'Aucune · un README et un .gitignore'], ['node', 'Node.js · package.json et un premier test']], 'none') +
+          '<label class="check-field"><input type="checkbox" name="github"> Créer aussi le dépôt sur GitHub, en privé, avec gh</label>' +
+          '<p class="note">Sans GitHub, le projet reste sur ta machine : tu valides chaque mission, et elle est intégrée directement dans la branche main du dépôt. Le workflow GitHub et les issues demandent GitHub.</p></div>' +
           '<div data-github-source hidden>' + field('githubUrl', 'URL GitHub', '', { required: false, placeholder: 'https://github.com/organisation/depot' }) + '</div>' +
           '<div data-source-path>' + field('sourcePath', 'Chemin du dossier Git', '', { placeholder: '/Users/…/mon-depot' }) +
           (view.state.serverMode ? '' : '<button class="btn secondary" type="button" data-action="browse-folder">Choisir un dossier sur macOS</button>') +
@@ -388,6 +392,16 @@ function openForm(action, id) {
       const task = items('tasks').find(item => item.id === id);
       if (!task) return;
       const remote = task.kind === 'pull' ? task.pull?.origin : task.patches?.map(patch => patch.origin).filter(Boolean).join(', ');
+      // Repositories created without GitHub receive the reviewed commit directly on their branch.
+      const local = task.kind === 'code' && task.patches?.every(patch => !patch.origin && items('repos').find(repo => repo.id === patch.id)?.local);
+      if (local) {
+        show('Intégrer dans le dépôt', task.patches.map(patch => patch.name + ' · branche ' + patch.branch).join(', '),
+          '<input type="hidden" name="text" value="' + esc(task.summary || task.title) + '">' +
+          '<p class="note">Le commit relu est ajouté à la branche, comme une PR fusionnée. Si la branche a avancé ou si des modifications locales gênent, rien n’est changé et la mission l’explique.</p>' +
+          '<label class="check-field"><input type="checkbox" name="approved" required> J’ai vérifié le diff et j’autorise l’intégration.</label>',
+          { action: 'taskPublish', id, revision: task.candidate, submit: 'Intégrer' });
+        break;
+      }
       const title = task.kind === 'pull' ? 'Publier la revue GitHub' : 'Publier les PR en brouillon';
       show(title, (remote || 'GitHub') + (task.kind === 'pull' ? ' · PR #' + task.number : ''),
         '<label>Texte publié<textarea name="text" rows="7" maxlength="16000" required' + (task.publication ? ' readonly' : '') + '>' +

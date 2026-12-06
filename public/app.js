@@ -380,7 +380,7 @@ document.addEventListener('change', async event => {
     const source = form.querySelector('[data-dev-source]');
     if (source) {
       source.hidden = !event.target.checked;
-      const hasSource = event.target.checked && form.elements.source.value !== 'none';
+      const hasSource = event.target.checked && !['none', 'new'].includes(form.elements.source.value);
       form.elements.sourcePath.required = hasSource;
       form.elements.githubUrl.required = hasSource && form.elements.source.value === 'github';
     }
@@ -394,10 +394,15 @@ document.addEventListener('change', async event => {
     form.elements.githubUrl.required = github;
     form.querySelector('[data-source-path]').hidden = !hasSource;
     form.elements.sourcePath.required = hasSource;
-    form.querySelector('[data-source-path] label').firstChild.textContent = github ? 'Dossier parent du clone' : 'Chemin du dossier Git';
+    const created = event.target.value === 'new';
+    form.querySelector('[data-new-source]').hidden = !created;
+    // A new repository goes to ~/LocalAITeam unless another parent folder is given.
+    form.elements.sourcePath.required = hasSource && !created;
+    form.querySelector('[data-source-path] label').firstChild.textContent = github || created ? 'Dossier parent' : 'Chemin du dossier Git';
     form.querySelector('[data-source-hint]').textContent = github
       ? 'Le dépôt sera cloné dans un nouveau sous-dossier portant son nom.'
-      : 'Choisis un dépôt déjà cloné ou saisis son chemin absolu.';
+      : created ? 'Laisse vide pour le créer dans ~/LocalAITeam. Le dossier du dépôt ne doit pas exister.'
+        : 'Choisis un dépôt déjà cloné ou saisis son chemin absolu.';
   }
   if (event.target.name === 'day') {
     dialog.querySelector('[data-fixed-time]').hidden = ['available', 'hourly'].includes(event.target.value);

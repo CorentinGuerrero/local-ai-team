@@ -46,6 +46,8 @@ export interface Repo {
   name: string;
   path: string;
   tests?: TestConfig;
+  /** Created by Local AI Team without GitHub: validated missions are delivered into its branch. */
+  local?: boolean;
   [key: string]: any;
 }
 

@@ -199,7 +199,7 @@ function taskDetail(task) {
     (retryWorkflow ? button('Revérifier le workflow', 'workflow-retry', 'clock', 'secondary', id) : '') +
     (openPull && (task.review || task.feedback?.verdict) ? button('Traiter les remarques du TL', 'task-address-review', 'edit', 'secondary', id) : '') +
     (openPull && [...(task.tests || []), ...(task.feedback?.tests || [])].some(test => test.sha === task.publication?.sha) ? button('Redemander une revue', 'task-request-review', 'check', 'secondary', id) : '') +
-    (canPublish ? button(task.publication ? 'Reprendre la publication' : 'Préparer la publication', 'task-publish', 'check', 'primary', id) : '') + '</div></div>';
+    (canPublish ? button(task.publication ? 'Reprendre la publication' : task.kind === 'code' && task.patches?.every(patch => !patch.origin && items('repos').find(repo => repo.id === patch.id)?.local) ? 'Intégrer dans le dépôt' : 'Préparer la publication', 'task-publish', 'check', 'primary', id) : '') + '</div></div>';
 }
 
 export { cancellableRow, detailRoute, discussionDrafts, discussionPage, discussionTurns, goalRows, goalState, objectivePage, taskDetail, taskRows, taskState };

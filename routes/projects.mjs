@@ -6,6 +6,7 @@ import { diagnostics } from '../scripts/doctor.mjs';
 import { gitRoot } from '../runner.mjs';
 import { githubOrigin } from '../git.mjs';
 import { command } from '../process.mjs';
+import { createRepository, projectsDir, repoSlug } from '../local-repo.mjs';
 
 export function projectsActions({ serverMode, clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory, automationPolls, activeTask, tick }) {
   return {
@@ -39,7 +40,18 @@ export function projectsActions({ serverMode, clean, required, commit, belongs, 
       }
       let repo;
       let clonedPath;
-      if (!editing && input.source && input.source !== 'none') {
+      let createdPath;
+      if (!editing && input.source === 'new') {
+        // A new repository made by Local AI Team: a folder, Git and a first commit, and GitHub if asked.
+        if (!modules.includes('dev')) throw new Error('La création d’un dépôt requiert le module Dev.');
+        const parent = clean(input.sourcePath, 1000) || projectsDir();
+        if (!isAbsolute(parent)) throw new Error('Indique un chemin absolu vers un dossier.');
+        const repoName = clean(input.repoName, 100) || repoSlug(name);
+        const created = await createRepository({ parent, name: repoName, description, stack: input.stack || 'none', github: input.github === 'on' });
+        createdPath = created.path;
+        repo = { id: randomUUID(), project: projectId, name: created.origin || repoName, path: created.path,
+          ...(created.origin ? {} : { local: true }), ...(input.stack === 'node' ? { test: { mode: 'local', image: '', command: 'npm test', checks: [] } } : {}) };
+      } else if (!editing && input.source && input.source !== 'none') {
         if (!modules.includes('dev')) throw new Error('L’association de dépôts requiert le module Dev.');
         const path = required(input.sourcePath, 'Le chemin du dossier', 1000);
         if (!isAbsolute(path)) throw new Error('Indique un chemin absolu vers un dossier.');
@@ -82,6 +94,7 @@ export function projectsActions({ serverMode, clean, required, commit, belongs, 
         });
       } catch (error) {
         if (clonedPath) throw new Error('Le dépôt a été cloné dans ' + clonedPath + ', mais le projet n’a pas pu être enregistré : ' + error.message);
+        if (createdPath) throw new Error('Le dépôt a été créé dans ' + createdPath + ', mais le projet n’a pas pu être enregistré : ' + error.message);
         throw error;
       }
       if (editing && modules.some(module => !project.modules.includes(module))) tick();
