@@ -386,6 +386,16 @@ document.addEventListener('change', async event => {
     }
     return;
   }
+  if (event.target.name === 'source' && view.activeForm?.action === 'repo') {
+    const form = event.target.form;
+    const created = event.target.value === 'new';
+    form.querySelector('[data-new-repo]').hidden = !created;
+    form.elements.name.required = !created;
+    form.elements.path.required = !created;
+    form.querySelector('[name="name"]').placeholder = created ? 'Par défaut, le nom du projet' : 'organisation / dépôt';
+    form.querySelector('[name="path"]').closest('label').firstChild.textContent = created ? 'Dossier parent, ~/LocalAITeam par défaut' : 'Chemin local absolu';
+    return;
+  }
   if (event.target.name === 'source') {
     const form = event.target.form;
     const github = event.target.value === 'github';
@@ -503,7 +513,7 @@ document.addEventListener('submit', async event => {
       location.hash = config.action === 'run' ? workspaceRoute('activity') : 'changes';
       toast(missionToast(result.id, config.action === 'run' ? 'runs' : 'tasks'));
     } else toast(({ decision: 'Proposition écartée.', cancelDecision: 'Annulation enregistrée.', taskPublish: 'Publication terminée.', publishIssue: 'Issue créée sur GitHub.',
-      agentRemove: 'Agent supprimé.', lessonAdd: 'Leçon ajoutée à la mémoire.', scheduleRemove: 'Planification supprimée.', projectRemove: 'Projet supprimé.', repoRemove: 'Dépôt dissocié.' })[config.action] || 'Modifications enregistrées.');
+      agentRemove: 'Agent supprimé.', lessonAdd: 'Leçon ajoutée à la mémoire.', scheduleRemove: 'Planification supprimée.', projectRemove: 'Projet supprimé.', repoGithub: 'Dépôt relié à GitHub.', repoRemove: 'Dépôt dissocié.' })[config.action] || 'Modifications enregistrées.');
   } catch (error) {
     if (errorBox) {
       errorBox.textContent = error.message;

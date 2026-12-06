@@ -388,12 +388,12 @@ function onDecision(item, status, next) {
   if (item.kind === 'graph.link' && status === 'accepted') assistant.applyProposal(item);
   if (item.kind === 'post.draft') communication.decide(next, item, status);
 }
-const { repo, repoRemove, repoTest, ...projects } = projectsActions({ serverMode: auth.serverMode, clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory: memory.clear, automationPolls, activeTask, tick });
+const { repo, repoRemove, repoTest, repoGithub, ...projects } = projectsActions({ serverMode: auth.serverMode, clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory: memory.clear, automationPolls, activeTask, tick });
 const { prepareTeam, ...agents } = agentsActions({ clean, required, commit, belongs, getState, drainQueue, now, activeTask, agentModels, modelName, tick, launch });
 const { retryAnalysis, decision, discussionSend, ...devAnalyses } = analysesActions({ clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, scopedRepos, launch, discussionTurns, discussionBusy, addJournal, sendIssue, recoverableProposals, issueDraft, launchingDrafts, launchDraft, onDecision });
 const { memoryImport, lessonReview, ...memoryRoutes } = memoryActions({ clean, required, commit, belongs, getState, now, memoryPath, projectNotes, addJournal, reviewLessons });
 const devActions = {
-  repo, repoRemove, repoTest, prepareTeam, memoryImport, lessonReview, ...devAnalyses,
+  repo, repoRemove, repoTest, repoGithub, prepareTeam, memoryImport, lessonReview, ...devAnalyses,
   ...missionsActions({ addressReview, requestReview, clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, releaseRevisions, now, automationPolls, activeTask, scopedRepos, launch, discussionTurns, discussionBusy, discussionMessages, dispatchObjective, addJournal, criterionChecks, checkObjective, recordObjectiveResult, refreshOutcomes, startTask, compareTask, taskFromIssue, sendTask }),
   ...automationActions({ commit, belongs, getState, automationPolls, configureAutomation, pollAutomation, automationAllowed, taskUpdate }),
 };

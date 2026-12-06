@@ -148,10 +148,21 @@ npm start
 
 Ouvre [Local AI Team](http://127.0.0.1:4317) et choisis **Créer un projet**. Sélectionne un dossier Git déjà cloné, clone une URL GitHub dans un dossier parent ou ajoute un dépôt plus tard. Sur macOS, le bouton de sélection ouvre un dialogue. Ailleurs, saisis un chemin absolu. Le clone crée un sous-dossier portant le nom du dépôt et refuse d’écraser un dossier existant.
 
-Pour partir de zéro, choisis **Créer un nouveau dépôt**. Local AI Team crée le dossier, initialise Git sur la branche `main` et enregistre un premier commit avec un README tiré de la description et un `.gitignore`. Le dépôt va dans `~/LocalAITeam`, ou dans `LOCAL_AI_TEAM_PROJECTS_DIR`, sauf si tu choisis un autre dossier parent. Son nom reprend celui du projet, en minuscules et sans accent. La stack **Node.js** ajoute un `package.json`, un premier test et règle les tests du dépôt sur `npm test` (sur cette machine). Un dossier existant n’est jamais réutilisé.
+Pour partir de zéro, choisis **Créer un nouveau dépôt**, à la création du projet ou plus tard dans **Dépôts → Ajouter un dépôt**. Local AI Team crée le dossier, initialise Git sur la branche `main` et enregistre un premier commit avec un README tiré de la description et un `.gitignore`. Le dépôt va dans `~/LocalAITeam`, ou dans `LOCAL_AI_TEAM_PROJECTS_DIR`, sauf si tu choisis un autre dossier parent. Son nom reprend celui du projet, en minuscules et sans accent. Une stack de départ ajoute ses fichiers et un premier test qui passe, et règle les tests du dépôt (sur cette machine) :
+
+| Stack | Fichiers | Commande de test |
+| --- | --- | --- |
+| Node.js | `package.json`, `test/projet.test.mjs` | `npm test` |
+| Python | `pyproject.toml`, un module, `tests/test_projet.py` | `python3 -m unittest discover -s tests` |
+| Go | `go.mod`, `main.go`, `main_test.go` | `go test ./...` |
+| Rust | `Cargo.toml`, `src/lib.rs` avec un test | `cargo test` |
+| Site statique | `index.html`, `style.css`, `script.js` | aucune |
+
+Un dossier existant n’est jamais réutilisé.
 
 - **Avec GitHub** : coche **Créer aussi le dépôt sur GitHub**. Local AI Team lance `gh repo create --private` et pousse le premier commit. Le projet fonctionne ensuite comme un clone GitHub : workflow, issues et PR. Si GitHub refuse, le dossier créé est supprimé et rien n’est enregistré.
 - **Sans GitHub** : le dépôt reste sur ta machine. Les agents développent, testent et relisent comme d’habitude. Sur une mission prête, **Intégrer dans le dépôt** ajoute le commit relu à la branche `main`, comme une PR fusionnée, après ta validation. L’intégration se fait uniquement en avance rapide : si la branche a avancé ou si des modifications locales gênent, rien n’est changé et la mission l’explique. Le workflow GitHub, les issues et la publication automatique d’un objectif demandent GitHub.
+- **Relier à GitHub plus tard** : dans **Dépôts**, un dépôt local propose **Relier à GitHub**. Sans URL, `gh` crée un dépôt privé à ton nom ; avec l’URL d’un dépôt GitHub vide existant, la branche actuelle y est poussée. Le dépôt fonctionne ensuite comme un clone GitHub. Si l’envoi échoue, le dépôt reste local, sans remote à moitié configuré.
 
 - **Agents**. Installe le moteur que tu veux utiliser parmi Claude Code, Codex, GitHub Copilot et Ollama. Connecte-toi dans le CLI du fournisseur si nécessaire. Tu peux choisir le modèle par agent, mission ou planification. Pour Codex, les suggestions viennent du catalogue local du CLI lorsqu’il est disponible. Tu peux aussi saisir un identifiant ou laisser le CLI choisir son modèle par défaut.
 - **GitHub**. Pour accéder aux issues et aux PR, le remote `origin` du dépôt doit pointer sur `github.com`. Connecte GitHub CLI avec `gh auth login`. Pour cloner un dépôt privé en HTTPS, configure aussi l’authentification de Git, par exemple avec `gh auth setup-git`.

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
-import { createRepository, deliverLocally, repoSlug } from '../local-repo.mjs';
+import { createRepository, deliverLocally, linkGithub, repoSlug, stackTests, starterStacks } from '../local-repo.mjs';
 
 const git = (path, ...args) => execFileSync('git', ['-C', path, ...args], { encoding: 'utf8' }).trim();
 
@@ -37,6 +37,26 @@ test('a new repository starts with a first commit on main, from scratch or with 
   assert.equal(existsSync(join(dir, 'pile')), false);
 });
 
+test('every starter stack commits its files and a first test that passes with its command', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-stacks-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const expected = {
+    none: [], node: ['package.json', 'test/projet.test.mjs'], python: ['pyproject.toml', 'mon_api/__init__.py', 'tests/__init__.py', 'tests/test_projet.py'],
+    go: ['go.mod', 'main.go', 'main_test.go'], rust: ['Cargo.toml', 'src/lib.rs'], web: ['index.html', 'script.js', 'style.css'],
+  };
+  assert.deepEqual(Object.keys(starterStacks), Object.keys(expected));
+  const installed = tool => { try { execFileSync('sh', ['-c', 'command -v ' + tool], { stdio: 'ignore' }); return true; } catch { return false; } };
+  for (const [stack, files] of Object.entries(expected)) {
+    const { path } = await createRepository({ parent: join(dir, stack), name: 'mon-api', stack });
+    assert.deepEqual(git(path, 'ls-files').split('\n').sort(), ['.gitignore', 'README.md', ...files].sort(), stack);
+    assert.equal(git(path, 'status', '--porcelain'), '', stack);
+    const command = stackTests(stack)?.command;
+    assert.equal(Boolean(command), !['none', 'web'].includes(stack), stack);
+    // The first test passes wherever the toolchain is installed (Go and Rust are optional on this machine).
+    if (command && installed(command.split(' ')[0])) execFileSync('sh', ['-c', command], { cwd: path, stdio: 'ignore', timeout: 120_000 });
+  }
+});
+
 test('with GitHub, the repository is created private and pushed by gh; a failure leaves no folder behind', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-new-github-'));
   const originalPath = process.env.PATH;
@@ -62,6 +82,49 @@ git -C "$source" remote add origin "https://github.com/moi/$(basename "$source")
   await writeFile(join(dir, 'gh-fail'), '');
   await assert.rejects(createRepository({ parent: dir, name: 'refusee', github: true }), /La création du dépôt GitHub a échoué/);
   assert.equal(existsSync(join(dir, 'refusee')), false);
+});
+
+test('a local repository is linked to GitHub afterwards, created by gh or pushed to an existing empty one', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-link-'));
+  const originalPath = process.env.PATH;
+  t.after(async () => {
+    process.env.PATH = originalPath;
+    await rm(dir, { recursive: true, force: true });
+  });
+  await mkdir(join(dir, 'bin'));
+  const log = join(dir, 'gh.log');
+  await writeFile(join(dir, 'bin', 'gh'), `#!/bin/sh
+printf '%s\\n' "$*" >> '${log}'
+[ -f '${dir}/gh-fail' ] && { echo 'HTTP 422' >&2; exit 1; }
+source=''
+while [ $# -gt 0 ]; do [ "$1" = --source ] && source="$2"; shift; done
+git -C "$source" remote add origin "https://github.com/moi/$(basename "$source").git"
+`, { mode: 0o700 });
+  process.env.PATH = join(dir, 'bin') + delimiter + originalPath;
+
+  const created = await createRepository({ parent: dir, name: 'carnet' });
+  assert.equal(await linkGithub(created.path, { name: 'carnet' }), 'moi/carnet');
+  assert.match(await readFile(log, 'utf8'), /^repo create carnet --private --source .*carnet --remote origin --push$/m);
+  await assert.rejects(linkGithub(created.path, { name: 'carnet' }), /déjà un remote origin/);
+
+  // A refusal by GitHub leaves the repository local, without a half-configured remote.
+  const refused = await createRepository({ parent: dir, name: 'refuse' });
+  await writeFile(join(dir, 'gh-fail'), '');
+  await assert.rejects(linkGithub(refused.path, { name: 'refuse' }), /La création du dépôt GitHub a échoué/);
+  assert.equal(git(refused.path, 'remote'), '');
+
+  // An existing empty GitHub repository: the branch is pushed to it. A local bare repository stands in for GitHub.
+  const remote = join(dir, 'vide.git');
+  execFileSync('git', ['init', '-q', '--bare', remote]);
+  const existing = await createRepository({ parent: dir, name: 'existant' });
+  git(existing.path, 'config', 'url.' + remote + '.insteadOf', 'https://github.com/moi/vide.git');
+  assert.equal(await linkGithub(existing.path, { url: 'https://github.com/moi/vide' }), 'moi/vide');
+  assert.equal(execFileSync('git', ['-C', remote, 'rev-parse', 'main'], { encoding: 'utf8' }).trim(), git(existing.path, 'rev-parse', 'HEAD'));
+  const unreachable = await createRepository({ parent: dir, name: 'injoignable' });
+  git(unreachable.path, 'config', 'url.' + join(dir, 'absent.git') + '.insteadOf', 'https://github.com/moi/absent.git');
+  await assert.rejects(linkGithub(unreachable.path, { url: 'https://github.com/moi/absent' }), /doit exister et être vide/);
+  assert.equal(git(unreachable.path, 'remote'), '');
+  await assert.rejects(linkGithub(unreachable.path, { url: 'https://gitlab.com/moi/absent' }), /URL de dépôt github.com valide/);
 });
 
 test('a validated proposal is delivered into a local repository only as a fast-forward of its branch', async t => {
@@ -166,6 +229,22 @@ else console.log('{}');
     assert.equal(git(repo.path, 'rev-parse', 'HEAD~1'), before);
     assert.equal(await readFile(join(repo.path, 'README.md'), 'utf8'), '# carnet\n\nUn carnet partagé.\n');
     assert.ok(done.journal.some(entry => entry.title === 'Intégrée en local : « Présenter le carnet »'));
+
+    // A second repository created from « Ajouter un dépôt », then linked to GitHub afterwards.
+    await act({ action: 'repo', project, source: 'new', name: 'site', stack: 'web' });
+    const site = (await state()).repos.find(item => item.project === project && item.path === join(tmp, 'projets', 'site'));
+    assert.equal(site.local, true);
+    assert.equal(site.test, undefined);
+    await writeFile(join(bin, 'gh'), `#!/bin/sh
+source=''
+while [ $# -gt 0 ]; do [ "$1" = --source ] && source="$2"; shift; done
+git -C "$source" remote add origin "https://github.com/moi/$(basename "$source").git"
+`, { mode: 0o700 });
+    await act({ action: 'repoGithub', project, id: site.id });
+    const linked = (await state()).repos.find(item => item.id === site.id);
+    assert.equal(linked.name, 'moi/site');
+    assert.equal(linked.local, undefined);
+    await act({ action: 'repoGithub', project, id: site.id }, 400);
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }

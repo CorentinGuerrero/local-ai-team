@@ -15,19 +15,59 @@ export function repoSlug(name) {
   return String(name || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 100);
 }
 
-export const starterStacks = { none: 'Aucune', node: 'Node.js' };
+const test = (name, body) => ({ name, body });
+
+/**
+ * Starter stacks: the files of the first commit and the test command set on the repository, run on this
+ * machine. Each one comes with a first passing test, so the first mission has a test suite to extend.
+ */
+export const starterStacks = {
+  none: { label: 'Aucune · un README et un .gitignore', ignore: [], command: '', files: () => ({}) },
+  node: { label: 'Node.js · package.json et node --test', ignore: ['node_modules/', 'coverage/'], command: 'npm test',
+    files: slug => ({
+      'package.json': JSON.stringify({ name: slug, version: '0.1.0', private: true, type: 'module', scripts: { test: 'node --test' } }, null, 2) + '\n',
+      'test/projet.test.mjs': "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\n\ntest('le projet démarre', () => {\n  assert.ok(true);\n});\n",
+    }) },
+  python: { label: 'Python · pyproject.toml et unittest', ignore: ['__pycache__/', '*.pyc', '.venv/', 'dist/'], command: 'python3 -m unittest discover -s tests',
+    files: slug => {
+      const module = slug.replace(/[^a-z0-9_]/g, '_').replace(/^(\d)/, '_$1') || 'projet';
+      return {
+        'pyproject.toml': '[project]\nname = "' + slug + '"\nversion = "0.1.0"\nrequires-python = ">=3.10"\n',
+        [module + '/__init__.py']: '',
+        'tests/__init__.py': '',
+        'tests/test_projet.py': 'import unittest\n\nimport ' + module + '\n\n\nclass ProjetTest(unittest.TestCase):\n    def test_demarre(self):\n        self.assertIsNotNone(' + module + ')\n\n\nif __name__ == "__main__":\n    unittest.main()\n',
+      };
+    } },
+  go: { label: 'Go · go.mod et go test', ignore: ['/bin/'], command: 'go test ./...',
+    files: slug => ({
+      'go.mod': 'module ' + slug + '\n\ngo 1.22\n',
+      'main.go': 'package main\n\nimport "fmt"\n\nfunc main() {\n\tfmt.Println(message())\n}\n\nfunc message() string {\n\treturn "Le projet démarre."\n}\n',
+      'main_test.go': 'package main\n\nimport "testing"\n\nfunc TestMessage(t *testing.T) {\n\tif message() == "" {\n\t\tt.Fatal("message vide")\n\t}\n}\n',
+    }) },
+  rust: { label: 'Rust · Cargo et cargo test', ignore: ['target/'], command: 'cargo test',
+    files: slug => ({
+      'Cargo.toml': '[package]\nname = "' + (slug.replace(/[^a-z0-9_-]/g, '-').replace(/^[^a-z]+/, '') || 'projet') + '"\nversion = "0.1.0"\nedition = "2021"\n',
+      'src/lib.rs': 'pub fn message() -> &\'static str {\n    "Le projet démarre."\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn message_non_vide() {\n        assert!(!super::message().is_empty());\n    }\n}\n',
+    }) },
+  web: { label: 'Site statique · HTML, CSS et JavaScript, sans test', ignore: [], command: '',
+    files: () => ({
+      'index.html': '<!doctype html>\n<html lang="fr">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>Projet</title>\n  <link rel="stylesheet" href="style.css">\n</head>\n<body>\n  <main id="app"></main>\n  <script src="script.js" type="module"></script>\n</body>\n</html>\n',
+      'style.css': 'body {\n  font-family: system-ui, sans-serif;\n  margin: 2rem;\n}\n',
+      'script.js': "document.querySelector('#app').textContent = 'Le projet démarre.';\n",
+    }) },
+};
+
+/** The test configuration of a new repository, as saved by « Tests et CI ». */
+export const stackTests = stack => starterStacks[stack]?.command ? { mode: 'local', image: '', command: starterStacks[stack].command, checks: [] } : undefined;
 
 // The first commit: missions always start from a commit, so a repository is never left empty.
 function starterFiles(name, description, stack) {
-  const files = {
+  const { ignore, files } = starterStacks[stack];
+  return {
     'README.md': '# ' + name + '\n' + (description ? '\n' + description.trim() + '\n' : ''),
-    '.gitignore': ['.DS_Store', '.env', '.env.*', '*.log', ...(stack === 'node' ? ['node_modules/', 'coverage/'] : [])].join('\n') + '\n',
+    '.gitignore': ['.DS_Store', '.env', '.env.*', '*.log', ...ignore].join('\n') + '\n',
+    ...files(repoSlug(name) || 'projet'),
   };
-  if (stack === 'node') {
-    files['package.json'] = JSON.stringify({ name: repoSlug(name) || 'projet', version: '0.1.0', private: true, type: 'module', scripts: { test: 'node --test' } }, null, 2) + '\n';
-    files['test/projet.test.mjs'] = "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\n\ntest('le projet démarre', () => {\n  assert.ok(true);\n});\n";
-  }
-  return files;
 }
 
 // The person's Git identity signs the first commit; Local AI Team's own when Git has none.
@@ -93,4 +133,37 @@ export async function deliverLocally(repoPath, patch) {
     throw new Error('Git a refusé l’intégration, sans doute à cause de modifications locales non enregistrées : ' + error.message);
   });
   return outcome;
+}
+
+/**
+ * Links a local repository to GitHub afterwards: a new private repository created with gh, or an existing
+ * empty one given by its URL. The current branch is pushed and becomes the GitHub default branch.
+ * On failure the remote is removed again, so the repository stays local as before.
+ */
+export async function linkGithub(path, { name, url = '' }) {
+  if (await localGit(path, ['config', '--get', 'remote.origin.url']).then(() => true, () => false)) {
+    throw new Error('Ce dépôt a déjà un remote origin.');
+  }
+  const branch = (await localGit(path, ['symbolic-ref', '--quiet', '--short', 'HEAD']).catch(() => '')).trim();
+  if (!branch) throw new Error('Place le dépôt sur une branche avant de le relier à GitHub.');
+  if (!url) {
+    if (!repoNamePattern.test(name)) throw new Error('Nom de dépôt invalide : lettres, chiffres, point, tiret ou tiret bas, sans espace.');
+    await command('gh', ['repo', 'create', name, '--private', '--source', path, '--remote', 'origin', '--push'], { cwd: path, timeout: 120_000 })
+      .catch(async error => {
+        await localGit(path, ['remote', 'remove', 'origin']).catch(() => {});
+        throw new Error('La création du dépôt GitHub a échoué : ' + error.message + ' Vérifie gh auth status.');
+      });
+  } else {
+    const origin = githubOrigin(url);
+    if (!origin) throw new Error('Indique une URL de dépôt github.com valide.');
+    await localGit(path, ['remote', 'add', 'origin', 'https://github.com/' + origin + '.git']);
+    await localGit(path, ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential',
+      'push', '--quiet', '--set-upstream', 'origin', branch], { timeout: 120_000 }).catch(async error => {
+      await localGit(path, ['remote', 'remove', 'origin']).catch(() => {});
+      throw new Error('L’envoi vers ' + origin + ' a échoué. Le dépôt GitHub doit exister et être vide : ' + error.message);
+    });
+  }
+  const origin = githubOrigin(await localGit(path, ['config', '--get', 'remote.origin.url']).then(text => text.trim(), () => ''));
+  if (!origin) throw new Error('Le dépôt a été relié à GitHub, mais son adresse est illisible.');
+  return origin;
 }

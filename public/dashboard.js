@@ -341,9 +341,10 @@ function otherPage(notes) {
       return heading('Dépôts', 'Associe les clones Git locaux que les agents peuvent consulter.', button('Ajouter un dépôt', 'repo', 'plus', 'primary')) +
         '<section class="panel standalone">' + (items('repos').length ? '<div class="rows">' + items('repos').map(repo =>
           '<div class="data-row"><span class="tile mint">' + icon('branch') + '</span><span class="row-text"><strong>' + esc(repo.name) +
-          '</strong><small>' + esc(repo.path || 'Dépôt d’exemple') + '</small></span><div class="page-actions repo-actions">' +
+          '</strong><small>' + esc((repo.local ? 'Local, sans GitHub · ' : '') + (repo.path || 'Dépôt d’exemple')) + '</small></span><div class="page-actions repo-actions">' +
           (!isPreview ? button('Examiner ce dépôt', 'first-audit', 'book', 'secondary', repo.id) : '') +
           button(repo.test?.command ? (repo.test.mode === 'local' ? 'Tests locaux' : 'Tests en conteneur') : 'Tests et CI', 'repo-test', 'check', 'secondary', repo.id) +
+          (repo.local ? button('Relier à GitHub', 'repo-github', 'branch', 'secondary', repo.id) : '') +
           button('Dissocier', 'repo-remove', '', 'secondary', repo.id) + '</div></div>').join('') + '</div>' :
           empty('branch', 'Aucun dépôt associé', 'Ajoute le chemin d’un dépôt Git déjà cloné sur ta machine.')) + '</section>';
     case 'schedules':

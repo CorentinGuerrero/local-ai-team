@@ -6,7 +6,15 @@ import { diagnostics } from '../scripts/doctor.mjs';
 import { gitRoot } from '../runner.mjs';
 import { githubOrigin } from '../git.mjs';
 import { command } from '../process.mjs';
-import { createRepository, projectsDir, repoSlug } from '../local-repo.mjs';
+import { createRepository, linkGithub, projectsDir, repoSlug, stackTests } from '../local-repo.mjs';
+
+// A repository created by Local AI Team, as recorded on the project: local until it has a GitHub origin.
+async function newRepository(parent, name, description, input) {
+  const stack = input.stack || 'none';
+  const created = await createRepository({ parent, name, description, stack, github: input.github === 'on' });
+  const test = stackTests(stack);
+  return { path: created.path, record: { name: created.origin || name, path: created.path, ...(created.origin ? {} : { local: true }), ...(test ? { test } : {}) } };
+}
 
 export function projectsActions({ serverMode, clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory, automationPolls, activeTask, tick }) {
   return {
@@ -46,11 +54,9 @@ export function projectsActions({ serverMode, clean, required, commit, belongs, 
         if (!modules.includes('dev')) throw new Error('La création d’un dépôt requiert le module Dev.');
         const parent = clean(input.sourcePath, 1000) || projectsDir();
         if (!isAbsolute(parent)) throw new Error('Indique un chemin absolu vers un dossier.');
-        const repoName = clean(input.repoName, 100) || repoSlug(name);
-        const created = await createRepository({ parent, name: repoName, description, stack: input.stack || 'none', github: input.github === 'on' });
+        const created = await newRepository(parent, clean(input.repoName, 100) || repoSlug(name), description, input);
         createdPath = created.path;
-        repo = { id: randomUUID(), project: projectId, name: created.origin || repoName, path: created.path,
-          ...(created.origin ? {} : { local: true }), ...(input.stack === 'node' ? { test: { mode: 'local', image: '', command: 'npm test', checks: [] } } : {}) };
+        repo = { id: randomUUID(), project: projectId, ...created.record };
       } else if (!editing && input.source && input.source !== 'none') {
         if (!modules.includes('dev')) throw new Error('L’association de dépôts requiert le module Dev.');
         const path = required(input.sourcePath, 'Le chemin du dossier', 1000);
@@ -101,12 +107,33 @@ export function projectsActions({ serverMode, clean, required, commit, belongs, 
       return reply(200, { id: projectId });
     },
     async repo({ input, project, projectId, id }) {
+      if (input.source === 'new') {
+        if (project.sample || !hasDev(project)) throw new Error('La création d’un dépôt requiert un projet réel avec le module Dev.');
+        const parent = clean(input.path, 1000) || projectsDir();
+        if (!isAbsolute(parent)) throw new Error('Indique un chemin absolu vers un dossier.');
+        const created = await newRepository(parent, clean(input.name, 100) || repoSlug(project.name), project.description || '', input);
+        commit(next => next.repos.push({ id: randomUUID(), project: projectId, ...created.record }));
+        return;
+      }
       const name = required(input.name, 'Le nom du dépôt');
       const path = required(input.path, 'Le chemin du dépôt', 1000);
       if (!path.startsWith('/')) throw new Error('Indique un chemin absolu vers un dépôt cloné.');
       const gitPath = await gitRoot(path).catch(() => { throw new Error('Aucun dépôt Git lisible à ce chemin.'); });
       if (getState().repos.some(repo => repo.project === projectId && repo.path === gitPath)) throw new Error('Ce dépôt est déjà associé.');
       commit(next => next.repos.push({ id: randomUUID(), project: projectId, name, path: gitPath }));
+    },
+    async repoGithub({ input, projectId, id }) {
+      const repo = belongs(getState().repos, id, projectId);
+      if (!repo?.path) throw new Error('Dépôt introuvable.');
+      if (getState().tasks.some(task => task.project === projectId && activeTask(task) && task.repos.includes(id))) {
+        throw new Error('Attends la fin des missions en cours sur ce dépôt.');
+      }
+      const origin = await linkGithub(repo.path, { name: clean(input.name, 100) || repoSlug(basename(repo.path)), url: clean(input.url, 500) });
+      commit(next => {
+        const current = belongs(next.repos, id, projectId);
+        current.name = origin;
+        delete current.local;
+      });
     },
     repoRemove({ projectId, id, agent }) {
       if (!belongs(getState().repos, id, projectId)) throw new Error('Dépôt introuvable.');
