@@ -279,7 +279,7 @@ Le mode par sélection de fichiers texte reste disponible pour les autres agents
 
 ## Niveaux d’autonomie
 
-Dans **Workflow GitHub**, choisis les deux agents, les dépôts et les issues à prendre en charge. Par défaut, le workflow prend les issues portant le label configuré. L’option **Issues ouvertes non assignées** permet de traiter le backlog sans ajouter de label. Les issues verrouillées et les propositions du PM publiées depuis la boîte de réception restent hors de cette sélection automatique. Seules les issues ouvertes par le propriétaire du dépôt, un membre de l’organisation ou un collaborateur sont prises : sur un dépôt public, n’importe qui peut ouvrir une issue, et son texte arrive dans les prompts des agents. Pour confier aux agents l’issue d’une autre personne, relis-la puis pose le label de prise en charge. **Vérifier maintenant** déclenche un contrôle immédiat. Le service vérifie aussi toutes les minutes environ quand il tourne.
+Dans **Workflow GitHub**, choisis les développeurs, le relecteur, les dépôts et les issues à prendre en charge. Par défaut, le workflow prend les issues portant le label configuré. L’option **Issues ouvertes non assignées** permet de traiter le backlog sans ajouter de label. Les issues verrouillées et les propositions du PM publiées depuis la boîte de réception restent hors de cette sélection automatique. Seules les issues ouvertes par le propriétaire du dépôt, un membre de l’organisation ou un collaborateur sont prises : sur un dépôt public, n’importe qui peut ouvrir une issue, et son texte arrive dans les prompts des agents. Pour confier aux agents l’issue d’une autre personne, relis-la puis pose le label de prise en charge. **Vérifier maintenant** déclenche un contrôle immédiat. Le service vérifie aussi toutes les minutes environ quand il tourne.
 
 | Mode | Fonctionnement |
 | --- | --- |
@@ -307,9 +307,21 @@ Tant que la PR n’est pas fusionnée, la page de la mission propose deux action
 
 Juste avant d’ouvrir la PR, l’issue est relue : si elle a été modifiée ou ne remplit plus les conditions de prise en charge, rien n’est publié et le workflow passe en **bloqué**. Une modification de la CI passe toujours par une validation manuelle.
 
-Avant d’activer le merge autonome, configure une branche GitHub protégée, autorise le squash merge sur le dépôt et renseigne les noms exacts des Check Runs requis dans **Tests et CI**. Le workflow contrôle le SHA exact du commit, exige le succès de ces checks et s’arrête si GitHub demande une revue humaine. Une absence de check maintient la PR en attente. Un échec CI entraîne un arrêt consultable dans la mission. Les modifications de la configuration CI passent par une validation manuelle. Les issues sont traitées une à la fois par projet. Une mission autonome correspond à une issue et à un dépôt.
+Avant d’activer le merge autonome, configure une branche GitHub protégée, autorise le squash merge sur le dépôt et renseigne les noms exacts des Check Runs requis dans **Tests et CI**. Le workflow contrôle le SHA exact du commit, exige le succès de ces checks et s’arrête si GitHub demande une revue humaine. Une absence de check maintient la PR en attente. Un échec CI entraîne un arrêt consultable dans la mission. Les modifications de la configuration CI passent par une validation manuelle. En merge autonome, les issues sont traitées une à la fois par projet. Une mission autonome correspond à une issue et à un dépôt.
 
 **Mettre en pause** bloque les nouvelles actions GitHub du workflow. Les opérations déjà lancées peuvent terminer. Le workflow revérifie l’éligibilité et le contenu de l’issue avant de publier ou de fusionner. En mode **Issues ouvertes non assignées**, assigner l’issue pendant son traitement bloque la publication autonome. Une modification de politique exige également un nouveau déclenchement pour les anciennes missions.
+
+### Plusieurs développeurs
+
+Le workflow peut avoir une équipe de développeurs et un seul relecteur. Chaque issue prise en charge est confiée à un développeur disponible : il ne travaille pas déjà, son moteur n’est pas au quota de l’abonnement et il peut lire le dépôt. Le workflow préfère un moteur que les autres missions n’utilisent pas, puis garde le même développeur jusqu’à la fin de la mission, corrections comprises. La mission indique qui l’a prise.
+
+**Missions en parallèle** fixe combien d’issues avancent en même temps, de 1 à 4. Le réglage est à 1 par défaut, et toujours à 1 en merge autonome. Le relecteur n’est réservé que pendant ses revues : il relit les missions une par une, dans l’ordre de la file, pendant que les développeurs continuent. Une mission qui attend sa revue affiche **En attente de revue**. Le relecteur ne peut pas être aussi développeur du workflow.
+
+Quelques limites :
+- Des développeurs sur le même moteur partagent le même abonnement : ils épuisent le quota plus vite sans aller plus vite. Le gain vient du mélange des moteurs, par exemple Claude Code et Codex.
+- Ollama traite les demandes une par une sur une même machine.
+- Deux PR ouvertes en même temps sur le même dépôt peuvent entrer en conflit : c’est toi qui fusionnes, et **Mettre à jour la branche** de GitHub règle les cas simples.
+- Chaque mission lance ses tests dans son propre conteneur : prévois la mémoire et les processeurs en conséquence.
 
 ### Retours GitHub et quotas
 

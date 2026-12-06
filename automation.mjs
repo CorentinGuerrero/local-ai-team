@@ -5,7 +5,7 @@ import { isMerged, modifiesCI, sameAutomation, transitionAutomation } from './de
 import { correctionFeedback, eligibleIssues, matchesWorkflowIssue, mergeCheckedPull, proposalLabel, readIssue, remoteGithub } from './github.mjs';
 
 export function createAutomation(/** @type {import('./types.mjs').ServiceContext} */ { getState, commit, belongs, now, clean, scopedRepos, activeTask,
-  issueVersion, sendTask, taskFromIssue, journalEntry, releaseRevisions, runCorrection }) {
+  issueVersion, sendTask, taskFromIssue, journalEntry, releaseRevisions, runCorrection, engineBlocked = () => false }) {
   const automationPolls = new Set();
   function automationAllowed(task, mode) {
     const current = belongs(getState().tasks, task.id, task.project);
@@ -28,22 +28,34 @@ export function createAutomation(/** @type {import('./types.mjs').ServiceContext
     const label = clean(input.label, 50) || 'local-ai-team-ready';
     if (!/^[\w.-]{1,50}$/.test(label)) throw new Error('Utilise un label GitHub sans espace ni virgule.');
     if (label.toLowerCase() === proposalLabel) throw new Error('Le label ' + proposalLabel + ' est réservé aux propositions des agents.');
-    const developer = belongs(getState().agents, input.developer, project.id);
+    // A team of developers: the form sends developer:<id> checkboxes; an older client sends one developer.
+    const chosen = Object.keys(input).filter(key => key.startsWith('developer:') && input[key] === 'on').map(key => key.slice(10));
+    const developers = [...new Set(chosen.length ? chosen : [input.developer].filter(Boolean))]
+      .map(id => belongs(getState().agents, id, project.id)).filter(Boolean);
     const reviewer = belongs(getState().agents, input.reviewer, project.id);
+    const parallel = mode === 'merge' ? 1 : Number(input.parallel || 1);
     if (mode !== 'manual') {
-      if (!developer || !reviewer || developer.id === reviewer.id || !configs.length) throw new Error('Sélectionne deux agents et au moins un dépôt.');
-      const allowed = scopedRepos(project, developer).filter(repo => scopedRepos(project, reviewer).some(other => other.id === repo.id));
-      if (configs.some(id => !allowed.some(repo => repo.id === id))) throw new Error('Les deux agents doivent pouvoir lire les dépôts sélectionnés.');
+      if (!developers.length || !reviewer || !configs.length) throw new Error('Sélectionne au moins un développeur, un relecteur et un dépôt.');
+      // An agent that develops and reviews in the same workflow could wait on itself through another mission.
+      if (developers.some(agent => agent.id === reviewer.id)) throw new Error('Le relecteur ne peut pas être aussi développeur du workflow.');
+      if (developers.length > 8) throw new Error('Sélectionne au plus huit développeurs.');
+      if (!Number.isInteger(parallel) || parallel < 1 || parallel > 4) throw new Error('Choisis entre 1 et 4 missions en parallèle.');
+      for (const developer of developers) {
+        const allowed = scopedRepos(project, developer).filter(repo => scopedRepos(project, reviewer).some(other => other.id === repo.id));
+        if (configs.some(id => !allowed.some(repo => repo.id === id))) throw new Error(developer.name + ' et le relecteur doivent pouvoir lire les dépôts sélectionnés.');
+      }
     }
     if (mode === 'merge' && (input.confirmMerge !== 'on' || configs.some(id => !belongs(getState().repos, id, project.id)?.test?.checks?.length))) {
       throw new Error('Confirme le merge autonome et configure au moins un contrôle CI pour chaque dépôt sélectionné.');
     }
     const previous = project.autonomy;
     const budget = { dailyCalls: dailyCallLimit(input.dailyCalls, project.budget?.dailyCalls) };
-    const config = { mode, label, repos: configs, developer: developer?.id, reviewer: reviewer?.id,
+    const config = { mode, label, repos: configs, developer: developers[0]?.id, developers: developers.map(agent => agent.id), parallel: mode === 'manual' ? 1 : parallel, reviewer: reviewer?.id,
       issueSource: /** @type {'unassigned' | undefined} */ (input.issueSource === 'unassigned' ? 'unassigned' : undefined),
       ...(input.repairGithub === 'on' ? { repairGithub: true } : {}) };
-    const unchanged = previous && Object.keys(config).every(key => JSON.stringify(previous[key]) === JSON.stringify(config[key]));
+    // Workflows saved before the developer team count as a team of one with one mission at a time.
+    const before = previous && { ...previous, developers: previous.developers ?? [previous.developer].filter(Boolean), parallel: previous.parallel ?? 1 };
+    const unchanged = before && Object.keys(config).every(key => JSON.stringify(before[key]) === JSON.stringify(config[key]));
     // A policy change invalidates in-flight authorization. Restarting an unchanged policy preserves it.
     commit(next => {
       const current = next.projects.find(item => item.id === project.id);
@@ -174,6 +186,21 @@ export function createAutomation(/** @type {import('./types.mjs').ServiceContext
     }
   }
 
+  /**
+   * The developer of the team who takes the next issue: free, with an engine under its quota, able to read
+   * the repository, preferring an engine that no other mission of the project is using.
+   */
+  function availableDeveloper(project, config, repoId = undefined) {
+    const state = getState();
+    const active = state.tasks.filter(task => task.project === project.id && activeTask(task));
+    const busy = new Set(active.flatMap(task => task.automatic ? [task.developer] : [task.developer, task.reviewer]));
+    for (const run of state.runs) if (run.project === project.id && run.status === 'running') busy.add(run.agent);
+    const engines = new Set(active.map(task => belongs(state.agents, task.developer, project.id)?.cli).filter(Boolean));
+    const team = (config.developers ?? [config.developer]).map(id => belongs(state.agents, id, project.id))
+      .filter(agent => agent && !busy.has(agent.id) && !engineBlocked(agent.cli) && (!repoId || scopedRepos(project, agent).some(repo => repo.id === repoId)));
+    return team.find(agent => !engines.has(agent.cli)) || team[0];
+  }
+
   async function pollAutomation(projectId, { ignoreInterval = false } = {}) {
     const project = getState().projects.find(item => item.id === projectId);
     const config = project?.autonomy;
@@ -183,13 +210,22 @@ export function createAutomation(/** @type {import('./types.mjs').ServiceContext
     try {
       const tasks = getState().tasks.filter(task => task.project === projectId && task.automatic?.policy === config.id);
       const pending = tasks.find(task => task.status === 'ready' && !task.comparison && !isMerged(task) && !['merged', 'draft', 'blocked', 'error'].includes(task.automatic.stage));
+      const parallel = config.mode === 'merge' ? 1 : config.parallel || 1;
       if (pending) {
         await processAutomation(project, pending);
-        updatePoll(project, 'ok', 'Suivi des validations et des PR.');
+        if (parallel === 1) {
+          updatePoll(project, 'ok', 'Suivi des validations et des PR.');
+          return;
+        }
+      }
+      const running = getState().tasks.filter(task => task.project === projectId && task.automatic?.policy === config.id && activeTask(task)).length;
+      if (running >= parallel) {
+        updatePoll(project, 'ok', running > 1 ? running + ' missions sont en cours.' : 'Une mission est en cours.');
         return;
       }
-      if (tasks.some(activeTask)) {
-        updatePoll(project, 'ok', 'Une mission est en cours.');
+      const developer = availableDeveloper(project, config);
+      if (!developer) {
+        updatePoll(project, 'ok', 'Aucun développeur disponible : ' + running + ' mission(s) en cours.');
         return;
       }
       const label = config.issueSource === 'unassigned' ? undefined : config.label;
@@ -202,10 +238,12 @@ export function createAutomation(/** @type {import('./types.mjs').ServiceContext
         if (!issue) continue;
         const current = getState().projects.find(item => item.id === projectId)?.autonomy;
         if (current?.id !== config.id || current.paused) return;
-        taskFromIssue(project, { repo: id, developer: config.developer, reviewer: config.reviewer, autoFix: 'on' }, issue, {
-          mode: config.mode, label, policy: config.id, stage: 'started', detail: 'Issue prise en charge par Local AI Team.',
+        const assignee = availableDeveloper(project, config, id);
+        if (!assignee) continue;
+        taskFromIssue(project, { repo: id, developer: assignee.id, reviewer: config.reviewer, autoFix: 'on' }, issue, {
+          mode: config.mode, label, policy: config.id, stage: 'started', detail: 'Issue prise en charge par ' + assignee.name + '.',
         });
-        updatePoll(project, 'ok', 'Issue #' + issue.number + ' prise en charge.');
+        updatePoll(project, 'ok', 'Issue #' + issue.number + ' prise en charge par ' + assignee.name + '.');
         return;
       }
       updatePoll(project, 'ok', label ? 'Aucune nouvelle issue avec le label ' + label + '.' : 'Aucune nouvelle issue ouverte et non assignée à prendre en charge.');
@@ -216,5 +254,5 @@ export function createAutomation(/** @type {import('./types.mjs').ServiceContext
     }
   }
 
-  return { automationPolls, automationAllowed, configureAutomation, pollAutomation };
+  return { availableDeveloper, automationPolls, automationAllowed, configureAutomation, pollAutomation };
 }

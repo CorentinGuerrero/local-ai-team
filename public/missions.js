@@ -20,6 +20,7 @@ function taskRows(list, decisions = false) {
 
 const mergedTask = task => task?.patches?.length && task.patches.every(patch => task.outcomes?.[patch.id]?.state === 'merged');
 const closedPull = task => Object.values(task?.outcomes || {}).some(outcome => outcome.state === 'closed');
+const activeStatus = task => ['building', 'testing', 'reviewing'].includes(task.status);
 function taskState(task) {
   if (task.status === 'canceled') return ['archived', 'Annulée'];
   if (mergedTask(task)) return ['delivered', 'Fusionné'];
@@ -29,6 +30,7 @@ function taskState(task) {
   if (task.publication?.state === 'done') return ['delivered', task.automatic?.stage === 'merged' ? 'Fusionné' : 'Publié'];
   if (task.publication?.state === 'sending') return ['active', 'Publication'];
   if (task.status === 'changes' && task.retryTests) return ['decision', 'Tests bloqués'];
+  if (task.awaitingReview && activeStatus(task)) return ['active', 'En attente de revue'];
   if (task.status === 'ready' && task.unverified) return ['decision', 'Validée sans test'];
   return [['ready','failed','changes'].includes(task.status) ? 'decision' : 'active', taskLabels[task.status][0]];
 }
