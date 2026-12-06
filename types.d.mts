@@ -48,6 +48,8 @@ export interface Repo {
   tests?: TestConfig;
   /** Created by Local AI Team without GitHub: validated missions are delivered into its branch. */
   local?: boolean;
+  /** Created by Local AI Team: detected tests may run on this machine. */
+  created?: boolean;
   [key: string]: any;
 }
 

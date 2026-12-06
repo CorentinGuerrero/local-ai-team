@@ -15,77 +15,28 @@ export function repoSlug(name) {
   return String(name || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 100);
 }
 
-const test = (name, body) => ({ name, body });
-
-/**
- * Starter stacks: the files of the first commit and the test command set on the repository, run on this
- * machine. Each one comes with a first passing test, so the first mission has a test suite to extend.
- */
-export const starterStacks = {
-  none: { label: 'Aucune · un README et un .gitignore', ignore: [], command: '', files: () => ({}) },
-  node: { label: 'Node.js · package.json et node --test', ignore: ['node_modules/', 'coverage/'], command: 'npm test',
-    files: slug => ({
-      'package.json': JSON.stringify({ name: slug, version: '0.1.0', private: true, type: 'module', scripts: { test: 'node --test' } }, null, 2) + '\n',
-      'test/projet.test.mjs': "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\n\ntest('le projet démarre', () => {\n  assert.ok(true);\n});\n",
-    }) },
-  python: { label: 'Python · pyproject.toml et unittest', ignore: ['__pycache__/', '*.pyc', '.venv/', 'dist/'], command: 'python3 -m unittest discover -s tests',
-    files: slug => {
-      const module = slug.replace(/[^a-z0-9_]/g, '_').replace(/^(\d)/, '_$1') || 'projet';
-      return {
-        'pyproject.toml': '[project]\nname = "' + slug + '"\nversion = "0.1.0"\nrequires-python = ">=3.10"\n',
-        [module + '/__init__.py']: '',
-        'tests/__init__.py': '',
-        'tests/test_projet.py': 'import unittest\n\nimport ' + module + '\n\n\nclass ProjetTest(unittest.TestCase):\n    def test_demarre(self):\n        self.assertIsNotNone(' + module + ')\n\n\nif __name__ == "__main__":\n    unittest.main()\n',
-      };
-    } },
-  go: { label: 'Go · go.mod et go test', ignore: ['/bin/'], command: 'go test ./...',
-    files: slug => ({
-      'go.mod': 'module ' + slug + '\n\ngo 1.22\n',
-      'main.go': 'package main\n\nimport "fmt"\n\nfunc main() {\n\tfmt.Println(message())\n}\n\nfunc message() string {\n\treturn "Le projet démarre."\n}\n',
-      'main_test.go': 'package main\n\nimport "testing"\n\nfunc TestMessage(t *testing.T) {\n\tif message() == "" {\n\t\tt.Fatal("message vide")\n\t}\n}\n',
-    }) },
-  rust: { label: 'Rust · Cargo et cargo test', ignore: ['target/'], command: 'cargo test',
-    files: slug => ({
-      'Cargo.toml': '[package]\nname = "' + (slug.replace(/[^a-z0-9_-]/g, '-').replace(/^[^a-z]+/, '') || 'projet') + '"\nversion = "0.1.0"\nedition = "2021"\n',
-      'src/lib.rs': 'pub fn message() -> &\'static str {\n    "Le projet démarre."\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn message_non_vide() {\n        assert!(!super::message().is_empty());\n    }\n}\n',
-    }) },
-  java: { label: 'Java · Maven et JUnit 5', ignore: ['target/'], command: 'mvn -q test',
-    files: slug => {
-      const pkg = slug.replace(/[^a-z0-9]/g, '').replace(/^(\d)/, 'p$1') || 'projet';
-      return {
-        'pom.xml': ['<?xml version="1.0" encoding="UTF-8"?>',
-          '<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"',
-          '         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">',
-          '  <modelVersion>4.0.0</modelVersion>', '  <groupId>' + pkg + '</groupId>', '  <artifactId>' + slug + '</artifactId>', '  <version>0.1.0</version>',
-          '  <properties>', '    <maven.compiler.release>17</maven.compiler.release>', '    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>', '  </properties>',
-          '  <dependencies>', '    <dependency>', '      <groupId>org.junit.jupiter</groupId>', '      <artifactId>junit-jupiter</artifactId>',
-          '      <version>5.11.4</version>', '      <scope>test</scope>', '    </dependency>', '  </dependencies>',
-          '  <build>', '    <plugins>', '      <plugin>', '        <groupId>org.apache.maven.plugins</groupId>', '        <artifactId>maven-surefire-plugin</artifactId>',
-          '        <version>3.5.2</version>', '      </plugin>', '    </plugins>', '  </build>', '</project>', ''].join('\n'),
-        ['src/main/java/' + pkg + '/App.java']: 'package ' + pkg + ';\n\npublic class App {\n    public static String message() {\n        return "Le projet démarre.";\n    }\n\n    public static void main(String[] args) {\n        System.out.println(message());\n    }\n}\n',
-        ['src/test/java/' + pkg + '/AppTest.java']: 'package ' + pkg + ';\n\nimport static org.junit.jupiter.api.Assertions.assertFalse;\n\nimport org.junit.jupiter.api.Test;\n\nclass AppTest {\n    @Test\n    void messageNonVide() {\n        assertFalse(App.message().isEmpty());\n    }\n}\n',
-      };
-    } },
-  web: { label: 'Site statique · HTML, CSS et JavaScript, sans test', ignore: [], command: '',
-    files: () => ({
-      'index.html': '<!doctype html>\n<html lang="fr">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>Projet</title>\n  <link rel="stylesheet" href="style.css">\n</head>\n<body>\n  <main id="app"></main>\n  <script src="script.js" type="module"></script>\n</body>\n</html>\n',
-      'style.css': 'body {\n  font-family: system-ui, sans-serif;\n  margin: 2rem;\n}\n',
-      'script.js': "document.querySelector('#app').textContent = 'Le projet démarre.';\n",
-    }) },
-};
-
-/** The test configuration of a new repository, as saved by « Tests et CI ». */
-export const stackTests = stack => starterStacks[stack]?.command ? { mode: 'local', image: '', command: starterStacks[stack].command, checks: [] } : undefined;
-
-// The first commit: missions always start from a commit, so a repository is never left empty.
-function starterFiles(name, description, stack) {
-  const { ignore, files } = starterStacks[stack];
+// The first commit: missions always start from a commit, so a repository is never left empty. The stack is
+// left to the team: the first objective chooses it from the description (see isFreshRepo).
+function starterFiles(name, description) {
   return {
     'README.md': '# ' + name + '\n' + (description ? '\n' + description.trim() + '\n' : ''),
-    '.gitignore': ['.DS_Store', '.env', '.env.*', '*.log', ...ignore].join('\n') + '\n',
-    ...files(repoSlug(name) || 'projet'),
+    '.gitignore': ['.DS_Store', '.env', '.env.*', '*.log'].join('\n') + '\n',
   };
 }
+
+/** Files of a repository that has only its first commit: the team still has to choose its stack. */
+export const starterPaths = ['README.md', '.gitignore'];
+export const isFreshRepo = paths => paths.every(path => starterPaths.includes(path));
+
+// What the team is told about a fresh repository: choose the stack, then build the smallest working base.
+export const freshRepoGuidance = {
+  plan: 'Le dépôt est neuf : il ne contient que son README. Choisis la stack la plus simple adaptée à la description du projet (langage, framework si besoin, outil de test) ' +
+    'et justifie ce choix en une phrase. La première tâche crée la structure minimale du projet avec un premier test et la commande pour le lancer. ' +
+    'Préfère les outils fournis avec le langage aux dépendances externes. Si un choix dépend de la personne (langage imposé, hébergement), pose la question.',
+  develop: 'Le dépôt est neuf : il ne contient que son README. Crée la structure minimale du projet dans la stack du brief, ou à défaut la plus simple adaptée au projet, ' +
+    'avec un premier test qui passe et le fichier de configuration standard du langage (package.json, pyproject.toml, pom.xml, go.mod ou Cargo.toml) qui permet de le lancer. ' +
+    'Préfère les outils fournis avec le langage aux dépendances externes : elles ne sont pas installées pendant les tests.',
+};
 
 // The person's Git identity signs the first commit; Local AI Team's own when Git has none.
 async function identity() {
@@ -99,9 +50,8 @@ async function identity() {
  * The folder must not exist; it is removed again if anything fails, so a failure leaves nothing behind.
  * Returns the path and, with GitHub, the `owner/name` origin.
  */
-export async function createRepository({ parent, name, description = '', stack = 'none', github = false }) {
+export async function createRepository({ parent, name, description = '', github = false }) {
   if (!repoNamePattern.test(name)) throw new Error('Nom de dépôt invalide : lettres, chiffres, point, tiret ou tiret bas, sans espace.');
-  if (!Object.hasOwn(starterStacks, stack)) throw new Error('Stack de départ inconnue.');
   const path = join(parent, name);
   await mkdir(parent, { recursive: true, mode: 0o700 });
   try {
@@ -112,7 +62,7 @@ export async function createRepository({ parent, name, description = '', stack =
   }
   try {
     await localGit(path, ['init', '--quiet', '--initial-branch=main']);
-    for (const [file, content] of Object.entries(starterFiles(name, description, stack))) {
+    for (const [file, content] of Object.entries(starterFiles(name, description))) {
       await mkdir(join(path, file, '..'), { recursive: true });
       await writeFile(join(path, file), content);
     }

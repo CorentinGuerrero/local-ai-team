@@ -6,14 +6,13 @@ import { diagnostics } from '../scripts/doctor.mjs';
 import { gitRoot } from '../runner.mjs';
 import { githubOrigin } from '../git.mjs';
 import { command } from '../process.mjs';
-import { createRepository, linkGithub, projectsDir, repoSlug, stackTests } from '../local-repo.mjs';
+import { createRepository, linkGithub, projectsDir, repoSlug } from '../local-repo.mjs';
 
 // A repository created by Local AI Team, as recorded on the project: local until it has a GitHub origin.
 async function newRepository(parent, name, description, input) {
-  const stack = input.stack || 'none';
-  const created = await createRepository({ parent, name, description, stack, github: input.github === 'on' });
-  const test = stackTests(stack);
-  return { path: created.path, record: { name: created.origin || name, path: created.path, ...(created.origin ? {} : { local: true }), ...(test ? { test } : {}) } };
+  const created = await createRepository({ parent, name, description, github: input.github === 'on' });
+  // `created` lets the tests detected later run on this machine: the person asked Local AI Team for this repository.
+  return { path: created.path, record: { name: created.origin || name, path: created.path, created: true, ...(created.origin ? {} : { local: true }) } };
 }
 
 export function projectsActions({ serverMode, clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory, automationPolls, activeTask, tick }) {

@@ -6,11 +6,11 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
-import { createRepository, deliverLocally, linkGithub, repoSlug, stackTests, starterStacks } from '../local-repo.mjs';
+import { createRepository, deliverLocally, isFreshRepo, linkGithub, repoSlug } from '../local-repo.mjs';
 
 const git = (path, ...args) => execFileSync('git', ['-C', path, ...args], { encoding: 'utf8' }).trim();
 
-test('a new repository starts with a first commit on main, from scratch or with a Node.js stack', async t => {
+test('a new repository starts with a first commit on main, and the stack is left to the team', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-new-repo-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   assert.equal(repoSlug('Mon Projet Été !'), 'mon-projet-ete');
@@ -21,41 +21,16 @@ test('a new repository starts with a first commit on main, from scratch or with 
   assert.equal(git(path, 'rev-list', '--count', 'HEAD'), '1');
   assert.equal(git(path, 'status', '--porcelain'), '');
   assert.equal(await readFile(join(path, 'README.md'), 'utf8'), '# carnet\n\nUn carnet de notes.\n');
-  assert.deepEqual(git(path, 'ls-files').split('\n'), ['.gitignore', 'README.md']);
-
-  const node = await createRepository({ parent: join(dir, 'projets'), name: 'api', stack: 'node' });
-  assert.deepEqual(git(node.path, 'ls-files').split('\n'), ['.gitignore', 'README.md', 'package.json', 'test/projet.test.mjs']);
-  assert.equal(JSON.parse(await readFile(join(node.path, 'package.json'), 'utf8')).scripts.test, 'node --test');
-  execFileSync('npm', ['test', '--silent'], { cwd: node.path, stdio: 'ignore' });
+  const files = git(path, 'ls-files').split('\n');
+  assert.deepEqual(files, ['.gitignore', 'README.md']);
+  assert.equal(isFreshRepo(files), true);
+  assert.equal(isFreshRepo([...files, 'package.json']), false);
 
   // An existing folder is never touched, and an invalid name creates nothing.
   await writeFile(join(path, 'mes-notes.md'), 'à garder');
   await assert.rejects(createRepository({ parent: join(dir, 'projets'), name: 'carnet' }), /existe déjà/);
   assert.equal(await readFile(join(path, 'mes-notes.md'), 'utf8'), 'à garder');
   await assert.rejects(createRepository({ parent: dir, name: '../evasion' }), /Nom de dépôt invalide/);
-  await assert.rejects(createRepository({ parent: dir, name: 'pile', stack: 'cobol' }), /Stack de départ inconnue/);
-  assert.equal(existsSync(join(dir, 'pile')), false);
-});
-
-test('every starter stack commits its files and a first test that passes with its command', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-stacks-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const expected = {
-    none: [], node: ['package.json', 'test/projet.test.mjs'], python: ['pyproject.toml', 'mon_api/__init__.py', 'tests/__init__.py', 'tests/test_projet.py'],
-    go: ['go.mod', 'main.go', 'main_test.go'], rust: ['Cargo.toml', 'src/lib.rs'],
-    java: ['pom.xml', 'src/main/java/monapi/App.java', 'src/test/java/monapi/AppTest.java'], web: ['index.html', 'script.js', 'style.css'],
-  };
-  assert.deepEqual(Object.keys(starterStacks), Object.keys(expected));
-  const installed = tool => { try { execFileSync('sh', ['-c', 'command -v ' + tool], { stdio: 'ignore' }); return true; } catch { return false; } };
-  for (const [stack, files] of Object.entries(expected)) {
-    const { path } = await createRepository({ parent: join(dir, stack), name: 'mon-api', stack });
-    assert.deepEqual(git(path, 'ls-files').split('\n').sort(), ['.gitignore', 'README.md', ...files].sort(), stack);
-    assert.equal(git(path, 'status', '--porcelain'), '', stack);
-    const command = stackTests(stack)?.command;
-    assert.equal(Boolean(command), !['none', 'web'].includes(stack), stack);
-    // The first test passes wherever the toolchain is installed (Go, Rust and Maven are optional on a machine).
-    if (command && installed(command.split(' ')[0])) execFileSync('sh', ['-c', command], { cwd: path, stdio: 'ignore', timeout: 120_000 });
-  }
 });
 
 test('with GitHub, the repository is created private and pushed by gh; a failure leaves no folder behind', async t => {
@@ -165,7 +140,7 @@ test('a validated proposal is delivered into a local repository only as a fast-f
   assert.equal(git(path, 'rev-parse', 'HEAD'), moved);
 });
 
-test('a project created with a new local repository runs a mission and delivers it into main after validation', async () => {
+test('a new local project gets its stack from the first mission, its tests detected, and the delivery into main after validation', async () => {
   const tmp = await mkdtemp(join(tmpdir(), 'local-ai-team-new-project-'));
   try {
     const bin = join(tmp, 'bin');
@@ -174,15 +149,24 @@ test('a project created with a new local repository runs a mission and delivers 
     const engine = `#!/usr/bin/env node
 let prompt = '';
 for await (const chunk of process.stdin) prompt += chunk;
-const files = [{ repo: process.env.LOCAL_AI_TEAM_REPO, path: 'README.md' }];
+const fs = await import('node:fs/promises');
+if (prompt.includes('Le dépôt est neuf')) await fs.appendFile(process.env.LOCAL_AI_TEAM_FRESH_LOG, prompt.split('\\n')[0].slice(0, 20) + '\\n');
+const repo = process.env.LOCAL_AI_TEAM_REPO;
+// The developer of a fresh repository creates the base of the project: the standard file and a first test.
+const files = ['README.md', 'package.json', 'test/carnet.test.mjs'].map(path => ({ repo, path }));
+const content = { 'README.md': '# carnet\\n\\nUn carnet partagé.\\n', 'package.json': JSON.stringify({ name: 'carnet', type: 'module', scripts: { test: 'node --test' } }),
+  'test/carnet.test.mjs': "import { test } from 'node:test';\\ntest('carnet', () => {});\\n" };
 if (prompt.startsWith('Identifie')) console.log(JSON.stringify({ files }));
-else if (prompt.startsWith('Propose')) console.log(JSON.stringify({ summary: 'Présentation du carnet', changes: files.map(file => ({ ...file, content: '# carnet\\n\\nUn carnet partagé.\\n' })) }));
+else if (prompt.startsWith('Propose')) console.log(JSON.stringify({ summary: 'Base du carnet en Node.js', changes: files.map(file => ({ ...file, content: content[file.path] })) }));
 else if (prompt.startsWith('Tu relis')) console.log(JSON.stringify({ verdict: 'ready', comment: 'Correct.' }));
 else if (prompt.startsWith('Sélectionne au plus six')) console.log(JSON.stringify({ files: ['README.md'] }));
 else console.log('{}');
 `;
     for (const name of ['claude', 'codex']) await writeFile(join(bin, name), engine, { mode: 0o700 });
-    Object.assign(process.env, { LOCAL_AI_TEAM_DATA_DIR: join(tmp, 'data'), LOCAL_AI_TEAM_PROJECTS_DIR: join(tmp, 'projets'), PATH: bin + delimiter + process.env.PATH });
+    const freshLog = join(tmp, 'fresh.log');
+    await writeFile(freshLog, '');
+    Object.assign(process.env, { LOCAL_AI_TEAM_DATA_DIR: join(tmp, 'data'), LOCAL_AI_TEAM_PROJECTS_DIR: join(tmp, 'projets'), LOCAL_AI_TEAM_FRESH_LOG: freshLog,
+      PATH: bin + delimiter + process.env.PATH });
     const { server } = await import('../server.mjs');
     const request = (url, payload) => new Promise(resolve => {
       const req = Object.assign(Readable.from(payload ? [JSON.stringify(payload)] : []), { method: payload ? 'POST' : 'GET', url,
@@ -197,11 +181,12 @@ else console.log('{}');
     };
 
     // No folder given: the repository goes to the projects folder, named after the project.
-    const { id: project } = await act({ action: 'project', name: 'Carnet', description: 'Un carnet de notes.', source: 'new', stack: 'node' });
+    const { id: project } = await act({ action: 'project', name: 'Carnet', description: 'Un carnet de notes.', source: 'new' });
     const repo = (await state()).repos.find(item => item.project === project);
     assert.equal(repo.path, join(tmp, 'projets', 'carnet'));
     assert.equal(repo.local, true);
-    assert.deepEqual(repo.test, { mode: 'local', image: '', command: 'npm test', checks: [] });
+    assert.equal(repo.created, true);
+    assert.equal(repo.test, undefined);
     process.env.LOCAL_AI_TEAM_REPO = repo.id;
 
     await act({ action: 'agent', project, name: 'Alex', role: 'Développeur', cli: 'claude', model: 'sonnet' });
@@ -217,7 +202,13 @@ else console.log('{}');
       task = (await state()).tasks.find(item => item.id === id);
     }
     assert.equal(task.status, 'ready', task.error);
+    // Both development prompts were told the repository is fresh.
+    assert.deepEqual((await readFile(freshLog, 'utf8')).trim().split('\n').map(line => line.split(' ')[0]), ['Identifie', 'Propose']);
+    // The tests were detected from package.json, run on this machine since Local AI Team created the repository, and saved.
     assert.equal(task.tests[0].state, 'passed', task.tests[0].output);
+    const detected = await state();
+    assert.deepEqual(detected.repos.find(item => item.id === repo.id).test, { mode: 'local', image: '', command: 'npm test', checks: [], detected: 'package.json' });
+    assert.ok(detected.journal.some(entry => entry.title === 'Tests détectés pour carnet : npm test'));
     const before = git(repo.path, 'rev-parse', 'HEAD');
     await act({ action: 'taskPublish', project, id, revision: task.candidate, text: 'Présentation du carnet' }, 400);
     await act({ action: 'taskPublish', project, id, revision: task.candidate, text: 'Présentation du carnet', approved: 'on' });
@@ -229,10 +220,11 @@ else console.log('{}');
     assert.equal(git(repo.path, 'rev-parse', 'HEAD'), delivered.patches[0].sha);
     assert.equal(git(repo.path, 'rev-parse', 'HEAD~1'), before);
     assert.equal(await readFile(join(repo.path, 'README.md'), 'utf8'), '# carnet\n\nUn carnet partagé.\n');
+    assert.ok(existsSync(join(repo.path, 'test', 'carnet.test.mjs')));
     assert.ok(done.journal.some(entry => entry.title === 'Intégrée en local : « Présenter le carnet »'));
 
     // A second repository created from « Ajouter un dépôt », then linked to GitHub afterwards.
-    await act({ action: 'repo', project, source: 'new', name: 'site', stack: 'web' });
+    await act({ action: 'repo', project, source: 'new', name: 'site' });
     const site = (await state()).repos.find(item => item.project === project && item.path === join(tmp, 'projets', 'site'));
     assert.equal(site.local, true);
     assert.equal(site.test, undefined);

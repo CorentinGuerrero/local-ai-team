@@ -10,12 +10,9 @@ const select = (name, label, options, current, required = true) =>
     (String(current) === String(value) ? ' selected' : '') + '>' + esc(text) + '</option>').join('') + '</select></label>';
 const agentSelect = current => select('agent', 'Agent', items('agents').map(agent => [agent.id, agent.name + ' · ' + agent.role]), current);
 const agentsForRepo = repo => items('agents').filter(agent => !agent.repoIds || agent.repoIds.includes(repo));
-// Starter stacks of a new repository (local-repo.mjs): each comes with a first test and its test command.
-const stackOptions = [['none', 'Aucune · un README et un .gitignore'], ['node', 'Node.js · npm test'], ['python', 'Python · unittest'],
-  ['go', 'Go · go test'], ['rust', 'Rust · cargo test'], ['java', 'Java · Maven et JUnit 5'], ['web', 'Site statique · HTML, CSS et JavaScript']];
-const newRepoFields = () => select('stack', 'Stack de départ', stackOptions, 'none') +
-  '<label class="check-field"><input type="checkbox" name="github"> Créer aussi le dépôt sur GitHub, en privé, avec gh</label>' +
-  '<p class="note">Sans GitHub, le dépôt reste sur ta machine : tu valides chaque mission, et elle est intégrée directement dans sa branche main. Tu pourras le relier à GitHub plus tard.</p>';
+// A new repository starts with a README from the description: the team chooses the stack in its first objective.
+const newRepoFields = () => '<label class="check-field"><input type="checkbox" name="github"> Créer aussi le dépôt sur GitHub, en privé, avec gh</label>' +
+  '<p class="note">Le dépôt part d’un README tiré de la description : décris ce que tu veux construire dans un premier objectif, l’équipe choisit le langage et crée la structure. Sans GitHub, le dépôt reste sur ta machine : tu valides chaque mission, et elle est intégrée directement dans sa branche main. Tu pourras le relier à GitHub plus tard.</p>';
 
 // New agents start with the skills that fit their role; an existing agent keeps its choice.
 function skillFields(data) {
@@ -236,9 +233,8 @@ function openForm(action, id) {
           (modules.includes(module) ? ' checked' : '') + '> ' + moduleLabels[module] + '</label>').join('') + '</fieldset>' +
         (!data.id && !isPreview ? '<div data-dev-source>' + select('source', 'Dépôt initial', [['local', 'Dossier Git existant'], ['github', 'Cloner depuis GitHub'], ['new', 'Créer un nouveau dépôt'], ['none', 'Ajouter un dépôt plus tard']], 'local') +
           '<div data-new-source hidden>' + field('repoName', 'Nom du dépôt', '', { required: false, placeholder: 'Par défaut, le nom du projet en minuscules' }) +
-          select('stack', 'Stack de départ', stackOptions, 'none') +
           '<label class="check-field"><input type="checkbox" name="github"> Créer aussi le dépôt sur GitHub, en privé, avec gh</label>' +
-          '<p class="note">Sans GitHub, le projet reste sur ta machine : tu valides chaque mission, et elle est intégrée directement dans la branche main du dépôt. Tu pourras le relier à GitHub plus tard depuis Dépôts.</p></div>' +
+          '<p class="note">Le dépôt part d’un README tiré de la description : décris ce que tu veux construire dans un premier objectif, l’équipe choisit le langage et crée la structure. Sans GitHub, le projet reste sur ta machine : tu valides chaque mission, et elle est intégrée directement dans la branche main du dépôt. Tu pourras le relier à GitHub plus tard depuis Dépôts.</p></div>' +
           '<div data-github-source hidden>' + field('githubUrl', 'URL GitHub', '', { required: false, placeholder: 'https://github.com/organisation/depot' }) + '</div>' +
           '<div data-source-path>' + field('sourcePath', 'Chemin du dossier Git', '', { placeholder: '/Users/…/mon-depot' }) +
           (view.state.serverMode ? '' : '<button class="btn secondary" type="button" data-action="browse-folder">Choisir un dossier sur macOS</button>') +
@@ -322,6 +318,7 @@ function openForm(action, id) {
       if (!repo) return;
       const mode = repo.test?.mode || (repo.test?.image ? 'container' : 'local');
       show('Tests et CI', repo.name,
+        (repo.test?.detected ? '<p class="note">Commande détectée automatiquement d’après ' + esc(repo.test.detected) + ' lors d’une mission. Modifie-la si besoin : ton réglage est conservé.</p>' : '') +
         select('mode', 'Exécution des tests', [['local', 'Sur cette machine'], ['container', 'Dans un conteneur Docker ou Podman']], mode) +
         '<p class="note" data-local-test' + (mode === 'local' ? '' : ' hidden') + '>Les tests tournent sur une copie temporaire du commit avec les droits de ton compte. Utilise ce mode pour les dépôts de confiance.</p>' +
         '<div class="template-row">' + select('testTemplate', 'Script de test de départ', [['', 'Choisir une stack'], ['node', 'Node.js'], ['python', 'Python'], ['maven', 'Java Maven'], ['go', 'Go']], '', false) +

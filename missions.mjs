@@ -1,4 +1,5 @@
 import { deliverLocally } from './local-repo.mjs';
+import { detectTests } from './test-detection.mjs';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -386,12 +387,31 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
     Object.assign(run, { plan, patches, containerOnly });
   }
 
+  // A repository without test command gets the one its files reveal, saved for the next missions
+  // and editable in « Tests et CI ». Nothing is overwritten if a person configured the tests meanwhile.
+  async function detectedTests(project, repo, patch) {
+    if (!repo) return undefined;
+    const detected = await detectTests(patch.path, patch.sha, { trusted: Boolean(repo.created) }).catch(() => null);
+    if (!detected) return repo.test;
+    let saved = false;
+    commit(next => {
+      const current = belongs(next.repos, repo.id, project.id);
+      if (!current || current.test?.command) return;
+      current.test = detected;
+      saved = true;
+    });
+    if (saved) journalEntry(project.id, { kind: 'decision', title: 'Tests détectés pour ' + repo.name + ' : ' + detected.command,
+      detail: 'D’après ' + detected.detected + (detected.mode === 'local' ? ', sur cette machine.' : ', dans un conteneur ' + detected.image + ' sans réseau.') + ' Modifiable dans Dépôts → Tests et CI.' });
+    return saved ? detected : belongs(getState().repos, repo.id, project.id)?.test;
+  }
+
   async function testStep(run) {
-    const { task, repos, patches, containerOnly, resumeReview, canceled } = run;
+    const { task, project, repos, patches, containerOnly, resumeReview, canceled } = run;
     const tests = resumeReview ? [...task.tests] : [];
     for (const patch of resumeReview ? [] : patches) {
       const configuredRepo = repos.find(repo => repo.id === patch.id);
-      tests.push({ repo: patch.name, sha: patch.sha, ...await verifyPatch(patch, configuredRepo?.test, testDir, { containerOnly }) });
+      const config = configuredRepo?.test?.command ? configuredRepo.test : await detectedTests(project, configuredRepo, patch);
+      tests.push({ repo: patch.name, sha: patch.sha, ...await verifyPatch(patch, config, testDir, { containerOnly }) });
       if (canceled()) return false;
       taskUpdate(task.id, { tests: [...tests] });
     }
