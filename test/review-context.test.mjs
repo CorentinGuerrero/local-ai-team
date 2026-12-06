@@ -339,9 +339,12 @@ test('sleep time never consumes the timeout of an agent', async () => {
 test('a tech lead with review skills receives their method sheets, and only those', async t => {
   const { patches, respond, prompt } = await fixture(t);
   await respond('default', ready);
-  await review({ title: 'Devise' }, { cli: 'claude', skills: ['revue-sans-bruit', 'erreurs-silencieuses', 'tests-et-cas-limites'] }, patches);
+  await review({ title: 'Devise' }, { cli: 'claude', skills: ['revue-sans-bruit', 'erreurs-silencieuses', 'pieges-du-langage', 'tests-et-cas-limites'] }, patches);
   const { text } = await prompt(0);
   assert.match(text, /Méthode à appliquer :\n- Revue sans bruit : .*\n- Erreurs silencieuses : /);
+  // The proposal changes src/price.js: the JavaScript pitfalls are given, not those of other languages.
+  assert.match(text, /- Pièges du langage : .*\n  - JavaScript et TypeScript : promesse sans await/);
+  assert.doesNotMatch(text, /  - (Python|Go|Rust|Java) : /);
   assert.doesNotMatch(text, /Tests et cas limites/);
   assert.ok(text.indexOf('Méthode à appliquer') < text.lastIndexOf('\n\n{'), 'La méthode reste dans les consignes, avant les données.');
 });

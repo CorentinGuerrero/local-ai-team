@@ -222,14 +222,17 @@ Dans **Agents**, choisis un script Product Manager, Développeur, Tech Lead, QA 
 
 ### Compétences des agents
 
-Dans la fenêtre d’un agent, coche ses **compétences** : de courtes fiches de méthode ajoutées à son prompt, seulement à l’étape où elles servent. Un nouvel agent part avec celles de son rôle : celles du développement pour un développeur, celles de la revue pour un tech lead ou un QA. Un agent existant garde son choix.
+Dans la fenêtre d’un agent, coche ses **compétences** : de courtes fiches de méthode ajoutées à son prompt, seulement à l’étape où elles servent. Un nouvel agent part avec celles de son rôle : celles du développement et de la correction pour un développeur, celles de la revue pour un tech lead ou un QA. Un agent existant garde son choix.
 
 | Étape | Compétence | Ce que l’agent fait en plus |
 | --- | --- | --- |
 | Développement | Tests et cas limites | Ajoute un test pour chaque comportement changé, écrit d’abord le test qui reproduit un bug, pense aux valeurs vides, aux bornes et aux échecs. |
+| Développement | Pièges du langage | Évite les pièges propres aux langages du code : ceux des fichiers lus, ou les deux langages principaux du dépôt quand l’agent explore lui-même. |
+| Correction | Correction ciblée | Seulement quand la mission revient après une revue, des tests ou une CI en échec : corrige la cause par le plus petit changement, traite chaque remarque et ne modifie pas un test pour le faire passer. |
 | Revue | Revue sans bruit | Ne garde que les remarques dont il peut citer la ligne et décrire la panne, et ignore les faux positifs courants. Une revue sans remarque est valable. |
 | Revue | Erreurs silencieuses | Cherche les `catch` vides, les erreurs changées en liste vide et les valeurs par défaut qui masquent une panne. |
 | Revue | Tests du changement | Vérifie que les tests couvrent le comportement modifié, et ne demande des corrections que pour les manques critiques. |
+| Revue | Pièges du langage | Vérifie les pièges propres aux langages des fichiers modifiés : JavaScript et TypeScript, Python, Go, Rust, Java. Seuls les langages présents dans la proposition sont envoyés. |
 | Revue | Motifs de sécurité | Signale les secrets en dur, les commandes shell ou requêtes SQL construites avec une entrée, le HTML non échappé, les URL et chemins fournis de l’extérieur, les routes sans contrôle d’accès. |
 
 Les fiches sont adaptées d’[ECC](https://github.com/affaan-m/everything-claude-code) (licence MIT), réécrites en quelques lignes et sans ce que nos agents ne peuvent pas faire. Pour mesurer leur effet sur ton projet, utilise **Comparer avec une autre équipe** avec un relecteur qui les a et un autre qui ne les a pas.
