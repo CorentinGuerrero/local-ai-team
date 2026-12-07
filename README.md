@@ -18,7 +18,7 @@ Chaque projet peut activer **Dev**, **Communication**, ou les deux dans ses rég
 | Communication | Brouillons de posts LinkedIn, notes de version et billets, à partir des livraisons du projet et de tes idées, dans ta voix. |
 | Mon assistant | Espace personnel unique, accessible au-dessus des projets : tri des mails, brouillons de réponse, résumé du jour et relances, à partir de ton compte Google. |
 
-Les discussions avec un agent sont disponibles partout. Hors Dev, elles s’appuient sur la mémoire, lisent les mails et l’agenda avec le code mode (voir plus bas), et ne proposent pas de PR. Dev et Communication partagent les agents et la mémoire du projet. Les projets et l’assistant utilisent les mêmes mécanismes de planification, de quotas, de notification et de validation. La boîte de réception peut afficher le contexte actif, les propositions Dev, Communication ou Assistant, ou l’ensemble.
+Les discussions avec un agent sont disponibles partout. Hors Dev, elles s’appuient sur la mémoire, lisent les mails et l’agenda avec le code mode (voir plus bas), et ne proposent pas de PR. **Supprimer la discussion**, en bas d’une discussion, efface tous ses messages une fois que l’agent a répondu ; un objectif préparé depuis la discussion est conservé avec sa copie de l’échange. Dev et Communication partagent les agents et la mémoire du projet. Les projets et l’assistant utilisent les mêmes mécanismes de planification, de quotas, de notification et de validation. La boîte de réception peut afficher le contexte actif, les propositions Dev, Communication ou Assistant, ou l’ensemble.
 
 ### API de capacités
 

@@ -474,6 +474,13 @@ function openForm(action, id) {
         '<p>Confirmer la suppression de l’agent.</p>', { action: 'agentRemove', id, submit: 'Supprimer' });
       break;
     }
+    case 'discussion-remove': {
+      const first = discussionTurns(id).find(turn => turn.id === id);
+      if (!first) return;
+      show('Supprimer la discussion', first.title, '<p>Tous les messages et les réponses de l’agent sont supprimés. Un objectif préparé depuis cette discussion est conservé.</p>',
+        { action: 'discussionRemove', id, submit: 'Supprimer' });
+      break;
+    }
     case 'schedule-remove': {
       const schedule = items('schedules').find(item => item.id === id);
       if (!schedule) return;

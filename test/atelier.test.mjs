@@ -596,6 +596,13 @@ if (args[0] === 'pr' && args[1] === 'list') {
     assert.equal(draft.publication.draft, true);
     assert.equal(draft.tests[0].state, 'passed');
     assert.equal(withDraft.runs.find(run => run.id === draftGoal.id).objective.discussionId, thread.id);
+    // Removing the discussion keeps the objective prepared from it, with its own copy of the exchange.
+    await update('discussionRemove', { id: thread.id });
+    const withoutDiscussion = await state();
+    assert.ok(!withoutDiscussion.runs.some(run => run.discussion?.id === thread.id));
+    const keptGoal = withoutDiscussion.runs.find(run => run.id === draftGoal.id).objective;
+    assert.equal(keptGoal.discussionId, undefined);
+    assert.ok(keptGoal.discussionContext?.length);
 
     const onboarding = await action({ action: 'project', name: 'Première équipe', source: 'local', sourcePath: originals[0].path });
     const setup = (kind, fields) => action({ action: kind, project: onboarding.id, ...fields });

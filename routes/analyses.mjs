@@ -36,6 +36,16 @@ export function analysesActions({ clean, required, commit, belongs, getState, dr
         null, null, null, null, null, null, { id: first?.id, repo });
       return reply(200, { id: first?.id || turn });
     },
+    // Removes every message of a discussion. An objective prepared from it keeps its own copy of the exchange.
+    discussionRemove({ projectId, id }) {
+      const first = belongs(getState().runs, id, projectId);
+      if (first?.discussion?.id !== id) throw new Error('Discussion introuvable.');
+      if (discussionBusy(discussionTurns(projectId, id))) throw new Error('L’agent répond encore à cette discussion. Attends sa réponse pour la supprimer.');
+      commit(next => {
+        next.runs = next.runs.filter(run => run.project !== projectId || run.discussion?.id !== id);
+        for (const run of next.runs) if (run.project === projectId && run.objective?.discussionId === id) delete run.objective.discussionId;
+      });
+    },
     retryAnalysis({ reply, projectId, id }) {
       const run = belongs(getState().runs, id, projectId);
       if (!run || run.objective || run.status !== 'failed') throw new Error('Cette analyse ne peut pas être relancée.');

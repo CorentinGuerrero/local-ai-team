@@ -496,6 +496,7 @@ document.addEventListener('submit', async event => {
       location.hash = detailRoute('discussion', result.id);
       byId('discussion-message')?.focus();
     }
+    else if (config.action === 'discussionRemove') { location.hash = workspaceRoute('discussions'); toast('Discussion supprimée.'); }
     else if (config.action === 'recoverDraft') detail('proposal', config.id);
     else if (config.action === 'draftDecision') detail('proposal', config.id);
     else if (config.action === 'taskCompare') toast(missionToast(result.id, 'tasks'));

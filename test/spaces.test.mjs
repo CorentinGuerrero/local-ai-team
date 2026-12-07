@@ -184,6 +184,16 @@ printf '%s' '{"number":4,"title":"Fixture","body":"Texte","state":"open"}'
         assert.equal(contexts.at(-1).module, module);
         await action('discussionDeliver', { id: thread, developer: agent, reviewer: agent }, 400);
         assert.ok(await notified(item => item.link.endsWith('/#inbox/' + project + '/' + result.id)));
+        if (!personal) {
+          // Removing a discussion removes all its messages.
+          const other = (await action('discussionSend', { agent, message: 'Une autre question' })).id;
+          for (let attempt = 0; attempt < 100 && (await state()).runs.find(item => item.id === other)?.status !== 'done'; attempt++) await delay(20);
+          await action('discussionRemove', { id: other });
+          const remaining = await state();
+          assert.ok(!remaining.runs.some(item => item.discussion?.id === other));
+          assert.ok(remaining.runs.some(item => item.discussion?.id === thread));
+          await action('discussionRemove', { id: other }, 400);
+        }
         if (personal) {
           // Code mode: the agent reads the API through a sandboxed script and receives only its result.
           process.env.LOCAL_AI_TEAM_SANDBOX = 'quickjs';
