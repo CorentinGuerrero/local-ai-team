@@ -45,7 +45,8 @@ export const agentSkills = [
     text: 'Signale en priorité ces motifs dans le code modifié : secret, clé ou mot de passe écrit en dur ; ' +
       'commande shell construite avec une entrée extérieure, à remplacer par execFile et des arguments ; requête SQL concaténée au lieu d’être paramétrée ; ' +
       'HTML inséré depuis une entrée sans échappement (innerHTML) ; requête réseau vers une URL fournie par l’utilisateur sans liste autorisée ; ' +
-      'chemin de fichier fourni de l’extérieur sans contrôle de ../ ; route ou action sans contrôle d’accès ; mot de passe comparé en clair ; secret ou donnée personnelle écrit dans les journaux.',
+      'chemin de fichier fourni de l’extérieur sans contrôle de ../ ; route ou action sans contrôle d’accès ; mot de passe comparé en clair ; secret ou donnée personnelle écrit dans les journaux. ' +
+      'Pour chaque dépendance ajoutée, vérifie que son nom exact est celui du paquet connu, sans faute de frappe, qu’elle sert vraiment, et qu’un outil fourni avec le langage ne suffit pas.',
   },
 ];
 

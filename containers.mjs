@@ -1,7 +1,61 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readdir, rename, rm, stat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import { command } from './process.mjs';
 import { localGit, namePattern, revisionPattern } from './git.mjs';
+import { detectInstall } from './test-detection.mjs';
+
+// Folders an installation fills: kept between runs while the manifests do not change.
+const installedFolders = ['node_modules', '.venv'];
+const keptInstalls = 8;
+
+// Copy-on-write where the file system allows it, so restoring node_modules stays cheap.
+async function copyTree(source, target) {
+  if (process.platform === 'darwin') {
+    try {
+      return await command('cp', ['-cR', source, target], { timeout: 300_000 });
+    } catch {
+      await rm(target, { recursive: true, force: true });
+    }
+  }
+  await command('cp', process.platform === 'linux' ? ['-R', '--reflink=auto', source, target] : ['-R', source, target], { timeout: 300_000 });
+}
+
+async function restoreInstall(cache, checkout) {
+  if (!existsSync(cache)) return false;
+  for (const folder of await readdir(cache)) await copyTree(join(cache, folder), join(checkout, folder));
+  const now = new Date();
+  await utimes(cache, now, now).catch(() => {});
+  return true;
+}
+
+// Saved under a temporary name then renamed, so a run never reads a half-written copy; the oldest copies go.
+async function saveInstall(cache, checkout) {
+  const folders = installedFolders.filter(folder => existsSync(join(checkout, folder)));
+  if (!folders.length) return;
+  const temporary = cache + '.tmp-' + process.pid + '-' + Date.now();
+  try {
+    await mkdir(temporary, { recursive: true, mode: 0o700 });
+    for (const folder of folders) await copyTree(join(checkout, folder), join(temporary, folder));
+    await rename(temporary, cache);
+  } catch {
+    await rm(temporary, { recursive: true, force: true });
+    return;
+  }
+  const root = join(cache, '..');
+  const entries = await Promise.all((await readdir(root)).filter(name => !name.includes('.tmp-'))
+    .map(async name => ({ name, time: (await stat(join(root, name)).catch(() => ({ mtimeMs: 0 }))).mtimeMs })));
+  for (const { name } of entries.sort((a, b) => b.time - a.time).slice(keptInstalls)) await rm(join(root, name), { recursive: true, force: true });
+}
+
+/** The installation to run before the tests: `auto` reads it from the commit, an empty value installs nothing. */
+async function installStep(patch, config) {
+  const setting = String(config?.install || '').trim();
+  if (!setting) return { command: '', key: '' };
+  if (setting === 'auto') return detectInstall(patch.path, patch.sha).catch(() => ({ command: '', key: '' }));
+  return { command: setting, key: (await detectInstall(patch.path, patch.sha).catch(() => ({ key: patch.sha }))).key };
+}
 
 export async function containerEngine() {
   const selected = process.env.LOCAL_AI_TEAM_CONTAINER_ENGINE || process.env.ATELIER_CONTAINER_ENGINE;
@@ -31,7 +85,8 @@ export async function verifyPatch(patch, config, directory, { containerOnly = fa
   const mode = config?.mode || 'container';
   if (containerOnly && mode === 'local') return { state: 'skipped', note: 'Le mode natif Claude Code exige des tests en conteneur.' };
   if (!config?.command || (mode === 'container' && !config.image)) return { state: 'skipped', note: 'Aucune commande de test configurée.' };
-  const settings = { mode, command: config.command, ...(mode === 'container' ? { image: config.image } : {}) };
+  const install = await installStep(patch, config);
+  const settings = { mode, command: config.command, ...(mode === 'container' ? { image: config.image } : {}), ...(install.command ? { install: install.command } : {}) };
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const work = await mkdtemp(join(directory, 'test-'));
   const name = 'local-ai-team-' + work.split('/').at(-1).toLowerCase();
@@ -55,17 +110,36 @@ export async function verifyPatch(patch, config, directory, { containerOnly = fa
     await command('tar', ['-xf', archive, '-C', checkout], { timeout: 60_000 });
     runningTests = true;
     const limits = { timeout: 600_000, maxBytes: 700_000, includeOutputOnError: true };
-    const output = mode === 'local'
-      ? await command('/bin/sh', ['-c', config.command], { ...limits, cwd: checkout, processGroup: true })
-      : await command(engine, ['run', '--rm', '--name', name, '--pull=never', '--network=none',
+    // The installation is the only step with network access, in the container too; the tests never have it.
+    const run = (script, container, network) => mode === 'local'
+      ? command('/bin/sh', ['-c', script], { ...limits, cwd: checkout, processGroup: true })
+      : command(engine, ['run', '--rm', '--name', container, '--pull=never', ...(network ? [] : ['--network=none']),
         '--cap-drop=ALL', '--security-opt=no-new-privileges', '--pids-limit=192', '--memory=2g', '--cpus=2',
         '--mount', 'type=bind,source=' + checkout + ',target=/workspace', '--workdir=/workspace',
-        '--entrypoint=/bin/sh', config.image, '-lc', config.command], limits);
-    return { ...settings, state: 'passed', output: output.slice(-15000) };
+        '--entrypoint=/bin/sh', config.image, '-lc', script], limits);
+    let prepared = '';
+    if (install.command) {
+      const cache = join(directory, 'dependencies', createHash('sha256').update([install.key, mode, config.image || '', install.command].join('\n')).digest('hex').slice(0, 32));
+      if (await restoreInstall(cache, checkout).catch(() => false)) prepared = 'Dépendances reprises du cache : ' + install.command + '\n\n';
+      else {
+        try {
+          await run(install.command, name + '-install', true);
+        } catch (error) {
+          return { ...settings, state: 'failed', note: 'L’installation des dépendances a échoué. Vérifie les noms des paquets, ou la connexion réseau.',
+            output: error.message.slice(-15000) };
+        }
+        await saveInstall(cache, checkout);
+        prepared = 'Dépendances installées : ' + install.command + '\n\n';
+      }
+    }
+    // An installed Python environment comes first in the PATH, so python3 and its tools are the project's.
+    const script = (install.command ? 'if [ -d .venv/bin ]; then export VIRTUAL_ENV="$PWD/.venv" PATH="$PWD/.venv/bin:$PATH"; fi; ' : '') + config.command;
+    const output = await run(script, name, false);
+    return { ...settings, state: 'passed', output: (prepared + output).slice(-15000) };
   } catch (error) {
     return { ...settings, state: 'failed', ...(!runningTests ? { infrastructure: true } : {}), output: error.message.slice(-15000) };
   } finally {
-    if (engine && runningTests) await command(engine, ['rm', '-f', name], { timeout: 8000 }).catch(() => {});
+    if (engine && runningTests) await command(engine, ['rm', '-f', name, name + '-install'], { timeout: 8000 }).catch(() => {});
     await rm(work, { recursive: true, force: true });
   }
 }

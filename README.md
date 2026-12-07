@@ -239,7 +239,19 @@ Quand une mission arrive sur un dépôt sans commande de test, Local AI Team la 
 | `Cargo.toml` | `cargo test` | `rust:1` |
 | `pyproject.toml`, `setup.py`, `requirements.txt` ou des fichiers `test_*.py` | `python3 -m pytest` si pytest est déclaré, sinon `unittest` | `python:3.12-slim` |
 
-Un dépôt créé par Local AI Team lance ces tests sur cette machine. Tout autre dépôt les lance dans un conteneur sans réseau, avec l’image indiquée, car personne n’a vérifié son code. Le journal signale la détection, et **Tests et CI** la montre : ton propre réglage la remplace et n’est jamais écrasé. Les dépendances ne sont pas installées pendant les tests : une stack qui en demande, comme un framework, a besoin d’une commande de test qui les fournit, ou d’une image qui les contient.
+Un dépôt créé par Local AI Team lance ces tests sur cette machine. Tout autre dépôt les lance dans un conteneur sans réseau, avec l’image indiquée, car personne n’a vérifié son code. Le journal signale la détection, et **Tests et CI** la montre : ton propre réglage la remplace et n’est jamais écrasé.
+
+### Installation des dépendances
+
+Le champ **Installation des dépendances** de **Tests et CI** lance une commande avant les tests, avec accès au réseau. La valeur `auto` lit les fichiers du commit :
+
+- `package.json` avec des dépendances : `npm ci` s’il y a un `package-lock.json`, sinon `npm install`, toujours avec `--ignore-scripts` ;
+- `requirements.txt` ou `requirements-dev.txt` : un environnement `.venv`, puis `pip install --only-binary=:all:`, placé en tête du `PATH` pendant les tests ;
+- rien de déclaré : rien n’est installé.
+
+Les paquets sont choisis par les agents : ils sont installés sans exécuter leur code d’installation, et le tech lead vérifie le nom et l’utilité de chaque nouvelle dépendance en revue. Un paquet qui a besoin de ses scripts d’installation demande une commande écrite à la main, par exemple `npm ci`. Le résultat est gardé en cache tant que ces fichiers ne changent pas. En conteneur, l’installation tourne dans un premier conteneur avec réseau, et les tests dans un second sans réseau.
+
+Un dépôt créé par Local AI Team reçoit `auto` avec ses tests détectés. Pour les autres, c’est toi qui l’actives.
 
 ### Compétences des agents
 

@@ -207,7 +207,7 @@ else console.log('{}');
     // The tests were detected from package.json, run on this machine since Local AI Team created the repository, and saved.
     assert.equal(task.tests[0].state, 'passed', task.tests[0].output);
     const detected = await state();
-    assert.deepEqual(detected.repos.find(item => item.id === repo.id).test, { mode: 'local', image: '', command: 'npm test', checks: [], detected: 'package.json' });
+    assert.deepEqual(detected.repos.find(item => item.id === repo.id).test, { mode: 'local', image: '', command: 'npm test', checks: [], install: 'auto', detected: 'package.json' });
     assert.ok(detected.journal.some(entry => entry.title === 'Tests détectés pour carnet : npm test'));
     const before = git(repo.path, 'rev-parse', 'HEAD');
     await act({ action: 'taskPublish', project, id, revision: task.candidate, text: 'Présentation du carnet' }, 400);

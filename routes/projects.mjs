@@ -175,10 +175,11 @@ export function projectsActions({ serverMode, clean, required, commit, belongs, 
       const image = mode === 'container' ? clean(input.image, 200) : '';
       const command = clean(input.command, 3000);
       const checks = [...new Set(clean(input.checks, 1500).split('\n').map(item => item.trim()).filter(Boolean))];
+      const install = clean(input.install, 1000);
       if (mode === 'container' && (Boolean(image) !== Boolean(command) || (image && !/^[a-zA-Z0-9][a-zA-Z0-9._/@:-]*$/.test(image)))) {
         throw new Error('Renseigne une image de conteneur valide et une commande, ou laisse les deux champs vides.');
       }
-      commit(next => { belongs(next.repos, id, projectId).test = { mode, image, command, checks }; });
+      commit(next => { belongs(next.repos, id, projectId).test = { mode, image, command, checks, ...(install ? { install } : {}) }; });
     },
     async diagnostics({ reply }) {
       return reply(200, { results: await diagnostics() });

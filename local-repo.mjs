@@ -35,7 +35,8 @@ export const freshRepoGuidance = {
     'Préfère les outils fournis avec le langage aux dépendances externes. Si un choix dépend de la personne (langage imposé, hébergement), pose la question.',
   develop: 'Le dépôt est neuf : il ne contient que son README. Crée la structure minimale du projet dans la stack du brief, ou à défaut la plus simple adaptée au projet, ' +
     'avec un premier test qui passe et le fichier de configuration standard du langage (package.json, pyproject.toml, pom.xml, go.mod ou Cargo.toml) qui permet de le lancer. ' +
-    'Préfère les outils fournis avec le langage aux dépendances externes : elles ne sont pas installées pendant les tests.',
+    'Préfère les outils fournis avec le langage aux dépendances externes. Celles que tu déclares sont installées avant les tests, sans leurs scripts d’installation : ' +
+    'en Node dans package.json, en Python dans requirements.txt.',
 };
 
 // The person's Git identity signs the first commit; Local AI Team's own when Git has none.

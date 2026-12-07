@@ -325,6 +325,8 @@ function openForm(action, id) {
         '<button class="btn secondary" type="button" data-action="apply-test-template">Utiliser ce script</button></div>' +
         '<div data-container-test' + (mode === 'container' ? '' : ' hidden') + '>' +
         field('image', 'Image de conteneur locale', repo.test?.image, { required: false, placeholder: 'node:22-bookworm' }) + '</div>' +
+        field('install', 'Installation des dépendances · avant les tests, avec réseau', repo.test?.install, { required: false, placeholder: 'auto, ou npm ci --ignore-scripts' }) +
+        '<p class="note">« auto » installe ce que déclarent package.json ou requirements.txt, sans scripts d’installation, et garde le résultat en cache tant qu’ils ne changent pas. Vide : rien n’est installé. Les tests restent sans réseau en conteneur.</p>' +
         area('command', 'Commande de test', repo.test?.command, 'npm test') +
         area('checks', 'Contrôles CI exigés pour le merge · un nom par ligne', (repo.test?.checks || []).join('\n'), 'test\nlint'),
         { action: 'repoTest', id });

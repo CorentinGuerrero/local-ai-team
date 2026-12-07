@@ -1,4 +1,5 @@
 // Test command of a repository whose tests are not configured, deduced from the files of a commit.
+import { createHash } from 'node:crypto';
 import { localGit } from './git.mjs';
 
 // The npm default for a package without tests: running it would only fail.
@@ -40,5 +41,42 @@ export async function detectTests(path, sha, { trusted = false } = {}) {
   const detected = await found();
   if (!detected) return null;
   const { command, image, source } = detected;
-  return trusted ? { mode: 'local', image: '', command, checks: [], detected: source } : { mode: 'container', image, command, checks: [], detected: source };
+  // The dependencies are installed automatically only where Local AI Team wrote the code: elsewhere the person decides.
+  return trusted ? { mode: 'local', image: '', command, checks: [], install: 'auto', detected: source }
+    : { mode: 'container', image, command, checks: [], detected: source };
+}
+
+// Files that list the dependencies of a project: the installed ones are reused while they do not change.
+const manifests = ['package.json', 'package-lock.json', 'npm-shrinkwrap.json', 'requirements.txt', 'requirements-dev.txt'];
+const declares = text => text.split('\n').some(line => line.trim() && !line.trim().startsWith('#'));
+
+/**
+ * The command that installs the dependencies declared at `sha`, and a key of their manifests, or an empty
+ * command when there is nothing to install. Node packages are installed without their install scripts;
+ * Python ones from requirements files, as published wheels only, so no package code runs during installation.
+ */
+export async function detectInstall(path, sha) {
+  const names = new Set((await localGit(path, ['ls-tree', '-z', '--name-only', sha], { maxBytes: 4_000_000 })).split('\0').filter(Boolean));
+  const files = Object.fromEntries(await Promise.all(manifests.filter(file => names.has(file))
+    .map(async file => [file, await localGit(path, ['show', sha + ':' + file], { maxBytes: 20_000_000 }).catch(() => '')])));
+  const key = createHash('sha256').update(JSON.stringify(Object.entries(files))).digest('hex').slice(0, 32);
+  if (files['package.json'] !== undefined) {
+    let manifest = {};
+    try {
+      manifest = JSON.parse(files['package.json']) || {};
+    } catch {
+      manifest = {};
+    }
+    const dependencies = { ...manifest.dependencies, ...manifest.devDependencies };
+    if (Object.keys(dependencies).length) {
+      const locked = files['package-lock.json'] !== undefined || files['npm-shrinkwrap.json'] !== undefined;
+      return { command: (locked ? 'npm ci' : 'npm install') + ' --ignore-scripts --no-audit --no-fund', key };
+    }
+  }
+  const requirements = ['requirements.txt', 'requirements-dev.txt'].filter(file => files[file] !== undefined && declares(files[file]));
+  if (requirements.length) {
+    return { command: 'python3 -m venv .venv && .venv/bin/python -m pip install --quiet --disable-pip-version-check --only-binary=:all: ' +
+      requirements.map(file => '-r ' + file).join(' '), key };
+  }
+  return { command: '', key };
 }

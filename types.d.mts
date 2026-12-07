@@ -38,6 +38,10 @@ export interface TestConfig {
   command?: string;
   image?: string;
   requiredChecks?: string[];
+  /** Run before the tests, with network: `auto` reads it from the commit's manifests. */
+  install?: string;
+  /** The file the test command was detected from, until the person edits it. */
+  detected?: string;
 }
 
 export interface Repo {

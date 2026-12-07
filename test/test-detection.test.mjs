@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { detectTests } from '../test-detection.mjs';
+import { verifyPatch } from '../containers.mjs';
+import { detectInstall, detectTests } from '../test-detection.mjs';
 
 test('the test command is deduced from the standard files, on this machine only for repositories Local AI Team created', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-detect-'));
@@ -39,7 +40,7 @@ test('the test command is deduced from the standard files, on this machine only 
   // Only root files count: a package.json deep in a folder does not make it a Node project.
   assert.equal(await command({ 'docs/package.json': '{"scripts":{"test":"node --test"}}' }), null);
 
-  assert.deepEqual(await repo({ 'go.mod': 'module x' }), { mode: 'local', image: '', command: 'go test ./...', checks: [], detected: 'go.mod' });
+  assert.deepEqual(await repo({ 'go.mod': 'module x' }), { mode: 'local', image: '', command: 'go test ./...', checks: [], install: 'auto', detected: 'go.mod' });
   const path = join(dir, '0');
   const sha = execFileSync('git', ['-C', path, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   await writeFile(join(path, 'package.json'), '{"scripts":{"test":"node --test"}}');
@@ -49,4 +50,59 @@ test('the test command is deduced from the standard files, on this machine only 
   // Another repository runs in a container without network; the detection reads the given commit, not the working copy.
   assert.deepEqual(await detectTests(path, head), { mode: 'container', image: 'node:22-alpine', command: 'npm test', checks: [], detected: 'package.json' });
   assert.equal(await detectTests(path, sha), null);
+});
+
+test('declared dependencies are installed before the tests, without install scripts, and reused while the manifests do not change', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-install-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'repo');
+  await mkdir(path);
+  const git = (...args) => execFileSync('git', ['-C', path, ...args], { encoding: 'utf8' }).trim();
+  git('init', '-q');
+  const save = async files => {
+    for (const [file, content] of Object.entries(files)) await writeFile(join(path, file), content);
+    git('add', '--all');
+    git('-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'version');
+    return git('rev-parse', 'HEAD');
+  };
+  const install = async files => (await detectInstall(path, await save(files))).command;
+
+  // Nothing declared, nothing installed: a project without dependencies never needs the network.
+  assert.equal(await install({ 'package.json': '{"scripts":{"test":"node --test"}}' }), '');
+  assert.equal(await install({ 'package.json': '{"dependencies":{"react":"^19.0.0"}}' }), 'npm install --ignore-scripts --no-audit --no-fund');
+  assert.equal(await install({ 'package-lock.json': '{}' }), 'npm ci --ignore-scripts --no-audit --no-fund');
+  await rm(join(path, 'package.json'));
+  await rm(join(path, 'package-lock.json'));
+  assert.equal(await install({ 'requirements.txt': '# rien\n' }), '');
+  assert.equal(await install({ 'requirements.txt': 'pytest==8.3.0\n', 'requirements-dev.txt': 'ruff\n' }),
+    'python3 -m venv .venv && .venv/bin/python -m pip install --quiet --disable-pip-version-check --only-binary=:all: -r requirements.txt -r requirements-dev.txt');
+
+  // The installation runs once per version of the manifests; the copy is restored for the next runs.
+  const runs = join(dir, 'runs.log');
+  await writeFile(runs, '');
+  const config = { mode: /** @type {'local'} */ ('local'), command: 'test "$(python3)" = venv && test -f node_modules/outil/ok',
+    install: 'echo installe >> ' + runs + ' && mkdir -p node_modules/outil .venv/bin && touch node_modules/outil/ok && ' +
+      'printf "#!/bin/sh\\necho venv\\n" > .venv/bin/python3 && chmod +x .venv/bin/python3' };
+  const testDir = join(dir, 'tests');
+  const verify = async sha => verifyPatch({ path, sha }, config, testDir);
+  const first = git('rev-parse', 'HEAD');
+  const passed = await verify(first);
+  assert.equal(passed.state, 'passed', passed.output);
+  assert.match(passed.output, /Dépendances installées/);
+  const again = await verify(first);
+  assert.equal(again.state, 'passed', again.output);
+  assert.match(again.output, /Dépendances reprises du cache/);
+  // A change that leaves the manifests alone keeps the cache; a new dependency installs again.
+  assert.equal((await verify(await save({ 'app.py': 'print(1)\n' }))).state, 'passed');
+  assert.equal((await verify(await save({ 'requirements.txt': 'pytest==8.3.1\n' }))).state, 'passed');
+  assert.equal((await readFile(runs, 'utf8')).trim().split('\n').length, 2);
+
+  // A failed installation fails the tests with its explanation, and the tests do not run.
+  const failed = await verifyPatch({ path, sha: first }, { ...config, install: 'echo paquet-inconnu >&2; exit 1' }, testDir);
+  assert.equal(failed.state, 'failed');
+  assert.match(failed.note, /installation des dépendances a échoué/);
+  assert.match(failed.output, /paquet-inconnu/);
+  // Without an installation setting, nothing is installed even when dependencies are declared.
+  const plain = await verifyPatch({ path, sha: first }, { mode: 'local', command: 'test ! -e node_modules' }, testDir);
+  assert.equal(plain.state, 'passed', plain.output);
 });
