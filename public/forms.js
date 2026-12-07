@@ -324,7 +324,11 @@ function openForm(action, id) {
         '<div class="template-row">' + select('testTemplate', 'Script de test de départ', [['', 'Choisir une stack'], ['node', 'Node.js'], ['python', 'Python'], ['maven', 'Java Maven'], ['go', 'Go']], '', false) +
         '<button class="btn secondary" type="button" data-action="apply-test-template">Utiliser ce script</button></div>' +
         '<div data-container-test' + (mode === 'container' ? '' : ' hidden') + '>' +
-        field('image', 'Image de conteneur locale', repo.test?.image, { required: false, placeholder: 'node:22-bookworm' }) + '</div>' +
+        field('image', 'Image de conteneur locale', repo.test?.image, { required: false, placeholder: 'node:22-bookworm' }) +
+        '<label class="check-field"><input type="checkbox" name="pull"' + (repo.test?.pull ? ' checked' : '') + '> Autoriser le téléchargement de l’image si elle manque</label>' +
+        '<p class="note">Seulement pour les images officielles node:22-alpine, python:3.12-slim, maven:3-eclipse-temurin-21, gradle:8-jdk21, golang:1-alpine et rust:1-slim, de 150 à 800 Mo.</p>' +
+        (repo.test?.missing ? '<p class="note">' + esc(repo.test.missing) + ' n’est pas installé sur cette machine, d’où le conteneur. Mieux vaut l’installer, puis choisir « Sur cette machine » : les tests sont plus rapides, sans image à télécharger.</p>' : '') +
+        '</div>' +
         field('install', 'Installation des dépendances · avant les tests, avec réseau', repo.test?.install, { required: false, placeholder: 'auto, ou npm ci --ignore-scripts' }) +
         '<p class="note">« auto » installe ce que déclarent package.json ou requirements.txt, sans scripts d’installation, et garde le résultat en cache tant qu’ils ne changent pas. Vide : rien n’est installé. Les tests restent sans réseau en conteneur.</p>' +
         area('command', 'Commande de test', repo.test?.command, 'npm test') +

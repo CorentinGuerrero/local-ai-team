@@ -401,7 +401,9 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
       saved = true;
     });
     if (saved) journalEntry(project.id, { kind: 'decision', title: 'Tests détectés pour ' + repo.name + ' : ' + detected.command,
-      detail: 'D’après ' + detected.detected + (detected.mode === 'local' ? ', sur cette machine.' : ', dans un conteneur ' + detected.image + ' sans réseau.') + ' Modifiable dans Dépôts → Tests et CI.' });
+      detail: 'D’après ' + detected.detected + (detected.mode === 'local' ? ', sur cette machine.' : ', dans un conteneur ' + detected.image + ' sans réseau.') +
+        (detected.missing ? ' ' + detected.missing + ' n’est pas installé ici : mieux vaut l’installer, puis repasser les tests sur cette machine.' : '') +
+        ' Modifiable dans Dépôts → Tests et CI.' });
     return saved ? detected : belongs(getState().repos, repo.id, project.id)?.test;
   }
 

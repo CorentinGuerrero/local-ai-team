@@ -176,10 +176,13 @@ export function projectsActions({ serverMode, clean, required, commit, belongs, 
       const command = clean(input.command, 3000);
       const checks = [...new Set(clean(input.checks, 1500).split('\n').map(item => item.trim()).filter(Boolean))];
       const install = clean(input.install, 1000);
+      const previous = belongs(getState().repos, id, projectId).test;
+      // The download of an official image is allowed per repository; a missing tool is remembered while the tests stay in a container.
+      const extra = mode === 'container' ? { ...(input.pull === 'on' ? { pull: true } : {}), ...(previous?.missing ? { missing: previous.missing } : {}) } : {};
       if (mode === 'container' && (Boolean(image) !== Boolean(command) || (image && !/^[a-zA-Z0-9][a-zA-Z0-9._/@:-]*$/.test(image)))) {
         throw new Error('Renseigne une image de conteneur valide et une commande, ou laisse les deux champs vides.');
       }
-      commit(next => { belongs(next.repos, id, projectId).test = { mode, image, command, checks, ...(install ? { install } : {}) }; });
+      commit(next => { belongs(next.repos, id, projectId).test = { mode, image, command, checks, ...(install ? { install } : {}), ...extra }; });
     },
     async diagnostics({ reply }) {
       return reply(200, { results: await diagnostics() });

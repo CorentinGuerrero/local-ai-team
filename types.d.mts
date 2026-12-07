@@ -40,6 +40,10 @@ export interface TestConfig {
   requiredChecks?: string[];
   /** Run before the tests, with network: `auto` reads it from the commit's manifests. */
   install?: string;
+  /** The person allowed Local AI Team to download this official image. */
+  pull?: boolean;
+  /** The tool missing on this machine that sent the tests to a container. */
+  missing?: string;
   /** The file the test command was detected from, until the person edits it. */
   detected?: string;
 }

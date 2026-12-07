@@ -21,7 +21,7 @@ test('the test command is deduced from the standard files, on this machine only 
     }
     execFileSync('git', ['-C', path, 'add', '--all']);
     execFileSync('git', ['-C', path, '-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'base']);
-    return detectTests(path, execFileSync('git', ['-C', path, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), { trusted: true });
+    return detectTests(path, execFileSync('git', ['-C', path, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), { trusted: true, available: async () => true });
   };
   const command = async files => (await repo(files))?.command ?? null;
   assert.equal(await command({ 'README.md': '# vide' }), null);
@@ -105,4 +105,71 @@ test('declared dependencies are installed before the tests, without install scri
   // Without an installation setting, nothing is installed even when dependencies are declared.
   const plain = await verifyPatch({ path, sha: first }, { mode: 'local', command: 'test ! -e node_modules' }, testDir);
   assert.equal(plain.state, 'passed', plain.output);
+});
+
+test('a tool missing on this machine sends the tests to its official image, downloaded only once allowed, with a message advising to install it', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-missing-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'repo');
+  await mkdir(path);
+  const git = (...args) => execFileSync('git', ['-C', path, ...args], { encoding: 'utf8' }).trim();
+  git('init', '-q');
+  await writeFile(join(path, 'go.mod'), 'module carnet\n');
+  git('add', '--all');
+  git('-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'go');
+  const sha = git('rev-parse', 'HEAD');
+
+  const detected = await detectTests(path, sha, { trusted: true, available: async tool => tool !== 'go' });
+  assert.deepEqual(detected, { mode: 'container', image: 'golang:1-alpine', command: 'go test ./...', checks: [], install: 'auto', detected: 'go.mod', missing: 'go' });
+  // In a container, the downloads of Go, Maven, Gradle and Cargo are made before the tests; on this machine, by the tools themselves.
+  assert.equal((await detectInstall(path, sha, { mode: 'container' })).command, "go test -run '^$' ./...");
+  assert.equal((await detectInstall(path, sha)).command, '');
+
+  // A fake engine: it records its calls, knows only the images it pulled, and runs the scripts in the mounted checkout.
+  const bin = join(dir, 'bin');
+  await mkdir(bin);
+  const calls = join(dir, 'calls.log');
+  await writeFile(join(bin, 'docker'), `#!/bin/sh
+echo "$*" >> ${calls}
+case "$1" in
+  version) echo 27;;
+  image) test -f ${dir}/pulled-"$(echo "$3" | tr ':/' '__')";;
+  pull) touch ${dir}/pulled-"$(echo "$3" | tr ':/' '__')";;
+  rm) exit 0;;
+  run) for arg; do case "$arg" in type=bind,source=*) src=\${arg#type=bind,source=}; src=\${src%%,target=*};; esac; last="$arg"; done
+       cd "$src" && /bin/sh -c "$(echo "$last" | sed "s#/workspace#$src#g")";;
+esac
+`, { mode: 0o700 });
+  process.env.PATH = bin + ':' + process.env.PATH;
+  process.env.LOCAL_AI_TEAM_CONTAINER_ENGINE = 'docker';
+  const testDir = join(dir, 'tests');
+  const go = { ...detected, command: 'test -n "$GOMODCACHE" && test "$GOPROXY" = off && echo tests-ok' };
+  await writeFile(join(bin, 'go'), '#!/bin/sh\nmkdir -p "$GOMODCACHE" && echo telecharge >> ' + join(dir, 'go.log') + '\n', { mode: 0o700 });
+
+  const refused = await verifyPatch({ path, sha }, go, testDir);
+  assert.equal(refused.infrastructure, true);
+  assert.match(refused.note, /Go n’est pas installé sur cette machine\. Mieux vaut l’installer \(brew install go\)/);
+  assert.match(refused.note, /autorise le téléchargement de l’image officielle golang:1-alpine/);
+  assert.doesNotMatch(await readFile(calls, 'utf8'), /^pull/m);
+
+  const allowed = await verifyPatch({ path, sha }, { ...go, pull: true }, testDir);
+  assert.equal(allowed.state, 'passed', allowed.output);
+  assert.match(allowed.output, /Dépendances installées : go test -run[\s\S]*tests-ok/);
+  const log = (await readFile(calls, 'utf8')).split('\n');
+  assert.ok(log.includes('pull --quiet golang:1-alpine'));
+  // The installation has the network, the tests do not.
+  const runs = log.filter(line => line.startsWith('run '));
+  assert.doesNotMatch(runs[0], /--network=none/);
+  assert.match(runs[0], /go test -run/);
+  assert.match(runs[1], /--network=none/);
+  // An image outside the official list is never pulled, even when allowed.
+  const other = await verifyPatch({ path, sha }, { mode: 'container', image: 'inconnue:1', command: 'true', pull: true }, testDir);
+  assert.equal(other.infrastructure, true);
+  assert.doesNotMatch(await readFile(calls, 'utf8'), /pull --quiet inconnue/);
+
+  // On this machine, « command not found » is a missing tool, not a fault the developer could fix.
+  const notFound = await verifyPatch({ path, sha }, { mode: 'local', command: 'cargo-introuvable test' }, testDir);
+  assert.equal(notFound.state, 'failed');
+  assert.equal(notFound.infrastructure, true);
+  assert.match(notFound.note, /introuvable sur cette machine/);
 });

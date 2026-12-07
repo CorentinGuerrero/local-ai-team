@@ -235,8 +235,8 @@ Quand une mission arrive sur un dépôt sans commande de test, Local AI Team la 
 | `package.json` avec un script `test` | `npm test` | `node:22-alpine` |
 | `pom.xml` | `mvn -q test` | `maven:3-eclipse-temurin-21` |
 | `build.gradle` ou `build.gradle.kts` | `./gradlew test` ou `gradle test` | `gradle:8-jdk21` |
-| `go.mod` | `go test ./...` | `golang:1.22` |
-| `Cargo.toml` | `cargo test` | `rust:1` |
+| `go.mod` | `go test ./...` | `golang:1-alpine` |
+| `Cargo.toml` | `cargo test` | `rust:1-slim` |
 | `pyproject.toml`, `setup.py`, `requirements.txt` ou des fichiers `test_*.py` | `python3 -m pytest` si pytest est déclaré, sinon `unittest` | `python:3.12-slim` |
 
 Un dépôt créé par Local AI Team lance ces tests sur cette machine. Tout autre dépôt les lance dans un conteneur sans réseau, avec l’image indiquée, car personne n’a vérifié son code. Le journal signale la détection, et **Tests et CI** la montre : ton propre réglage la remplace et n’est jamais écrasé.
@@ -251,7 +251,15 @@ Le champ **Installation des dépendances** de **Tests et CI** lance une commande
 
 Les paquets sont choisis par les agents : ils sont installés sans exécuter leur code d’installation, et le tech lead vérifie le nom et l’utilité de chaque nouvelle dépendance en revue. Un paquet qui a besoin de ses scripts d’installation demande une commande écrite à la main, par exemple `npm ci`. Le résultat est gardé en cache tant que ces fichiers ne changent pas. En conteneur, l’installation tourne dans un premier conteneur avec réseau, et les tests dans un second sans réseau.
 
+Maven, Gradle, Go et Cargo téléchargent eux-mêmes leurs dépendances quand les tests tournent sur cette machine. En conteneur, `auto` les télécharge avant, dans un dossier gardé en cache, sans lancer de test : Maven passe Surefire sur un filtre qui ne trouve aucun test, Gradle résout toutes ses configurations, Go compile ses tests sans les lancer, Cargo lance `cargo fetch`.
+
 Un dépôt créé par Local AI Team reçoit `auto` avec ses tests détectés. Pour les autres, c’est toi qui l’actives.
+
+### Outil absent de cette machine
+
+Pour un dépôt créé par Local AI Team, si l’outil du projet manque, par exemple Go, les tests passent dans son image officielle. Local AI Team ne télécharge cette image qu’après ton accord, donné une fois dans **Tests et CI**, et seulement pour les images du tableau ci-dessus. **Mieux vaut installer l’outil** (`brew install go`) puis choisir **Sur cette machine** : les tests sont plus rapides, sans image de plusieurs centaines de Mo, et tu peux lancer le projet toi-même. Les messages de l’app le rappellent.
+
+Le PM sait quels outils sont installés quand il choisit la stack d’un dépôt neuf, et il préfère l’un d’eux. Une commande introuvable sur cette machine est signalée comme un problème d’environnement : le développeur ne tente pas de corriger un code qui n’y est pour rien.
 
 ### Compétences des agents
 
