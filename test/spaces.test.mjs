@@ -75,6 +75,12 @@ printf '%s' '{"number":4,"title":"Fixture","body":"Texte","state":"open"}'
     assert.equal(status, expected, JSON.stringify(body));
     return body;
   }
+  // A journal entry notifies once its state change is saved, on a later turn of the event loop: wait for it.
+  async function notified(predicate) {
+    for (let attempt = 0; attempt < 250 && !notifications.some(predicate); attempt++) await delay(20);
+    return notifications.some(predicate);
+  }
+
   async function completed(runId) {
     for (let attempt = 0; attempt < 400; attempt++) {
       const current = await state();
@@ -158,7 +164,7 @@ printf '%s' '{"number":4,"title":"Fixture","body":"Texte","state":"open"}'
       await action('decision', { id: result.id, status: 'accepted' });
       assert.equal(api.inbox.list().find(item => item.id === result.id).status, 'accepted');
       assert.ok(api.journal.list().some(item => item.kind === 'decision'));
-      assert.ok(notifications.some(item => item.title.includes('Mission ' + module)));
+      assert.ok(await notified(item => item.title.includes('Mission ' + module)));
       if (!dev) {
         assert.equal(api.github, undefined);
         const analysisContext = contexts.at(-1);
@@ -175,7 +181,7 @@ printf '%s' '{"number":4,"title":"Fixture","body":"Texte","state":"open"}'
         assert.ok(turn.discussion.reply);
         assert.equal(contexts.at(-1).module, module);
         await action('discussionDeliver', { id: thread, developer: agent, reviewer: agent }, 400);
-        assert.ok(notifications.some(item => item.link.endsWith('/#inbox/' + project + '/' + result.id)));
+        assert.ok(await notified(item => item.link.endsWith('/#inbox/' + project + '/' + result.id)));
         if (personal) {
           // Code mode: the agent reads the API through a sandboxed script and receives only its result.
           process.env.LOCAL_AI_TEAM_SANDBOX = 'process';
