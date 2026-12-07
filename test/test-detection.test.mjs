@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -102,6 +102,16 @@ test('declared dependencies are installed before the tests, without install scri
   assert.equal(failed.state, 'failed');
   assert.match(failed.note, /installation des dépendances a échoué/);
   assert.match(failed.output, /paquet-inconnu/);
+  // The cache keeps the most recent installations within its size: with a 1 Mo limit, a new 2 Mo one replaces the others.
+  const cache = join(testDir, 'dependencies');
+  assert.equal((await readdir(cache)).length, 2);
+  process.env.LOCAL_AI_TEAM_DEPS_CACHE_MB = '1';
+  t.after(() => { delete process.env.LOCAL_AI_TEAM_DEPS_CACHE_MB; });
+  const heavy = await verifyPatch({ path, sha: await save({ 'requirements.txt': 'pytest==8.3.2\n' }) },
+    { ...config, install: config.install + ' && head -c 2000000 /dev/zero > node_modules/outil/lourd' }, testDir);
+  assert.equal(heavy.state, 'passed', heavy.output);
+  assert.equal((await readdir(cache)).length, 1);
+
   // Without an installation setting, nothing is installed even when dependencies are declared.
   const plain = await verifyPatch({ path, sha: first }, { mode: 'local', command: 'test ! -e node_modules' }, testDir);
   assert.equal(plain.state, 'passed', plain.output);

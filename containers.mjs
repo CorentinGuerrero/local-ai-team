@@ -9,6 +9,9 @@ import { detectInstall, officialImages, toolCache } from './test-detection.mjs';
 // Folders an installation fills: kept between runs while the manifests do not change.
 const installedFolders = ['node_modules', '.venv', toolCache];
 const keptInstalls = 8;
+// Total size of the kept installations, in megabytes: node_modules alone can weigh hundreds.
+const cacheLimit = () => Math.max(0, Number(process.env.LOCAL_AI_TEAM_DEPS_CACHE_MB) || 2048);
+const sizeOf = path => command('du', ['-sk', path], { timeout: 60_000 }).then(text => Number(text.split(/\s/)[0]) / 1024 || 0, () => 0);
 
 // In a container, Maven, Gradle, Go and Cargo keep their downloads in the checkout, so they are cached with it,
 // and the tests read them without network.
@@ -71,7 +74,12 @@ async function saveInstall(cache, checkout) {
   const root = join(cache, '..');
   const entries = await Promise.all((await readdir(root)).filter(name => !name.includes('.tmp-'))
     .map(async name => ({ name, time: (await stat(join(root, name)).catch(() => ({ mtimeMs: 0 }))).mtimeMs })));
-  for (const { name } of entries.sort((a, b) => b.time - a.time).slice(keptInstalls)) await rm(join(root, name), { recursive: true, force: true });
+  // The most recent copies are kept within the count and the size; the one just saved always stays.
+  let total = 0;
+  for (const [index, { name }] of entries.sort((a, b) => b.time - a.time).entries()) {
+    total += await sizeOf(join(root, name));
+    if (index > 0 && (index >= keptInstalls || total > cacheLimit())) await rm(join(root, name), { recursive: true, force: true });
+  }
 }
 
 /** The installation to run before the tests: `auto` reads it from the commit, an empty value installs nothing. */

@@ -228,7 +228,7 @@ Dans **Agents**, choisis un script Product Manager, Développeur, Tech Lead, QA 
 
 ### Tests détectés automatiquement
 
-Quand une mission arrive sur un dépôt sans commande de test, Local AI Team la déduit des fichiers à la racine du commit proposé, puis l’enregistre pour les missions suivantes :
+Quand une mission arrive sur un dépôt sans commande de test, Local AI Team la déduit des fichiers à la racine du commit proposé, puis l’enregistre pour les missions suivantes. Un dépôt qui réunit plusieurs projets dans des sous-dossiers (monorepo) n’est pas encore reconnu : configure ses tests à la main dans **Tests et CI**.
 
 | Fichier | Commande | Image en conteneur |
 | --- | --- | --- |
@@ -249,7 +249,7 @@ Le champ **Installation des dépendances** de **Tests et CI** lance une commande
 - `requirements.txt` ou `requirements-dev.txt` : un environnement `.venv`, puis `pip install --only-binary=:all:`, placé en tête du `PATH` pendant les tests ;
 - rien de déclaré : rien n’est installé.
 
-Les paquets sont choisis par les agents : ils sont installés sans exécuter leur code d’installation, et le tech lead vérifie le nom et l’utilité de chaque nouvelle dépendance en revue. Un paquet qui a besoin de ses scripts d’installation demande une commande écrite à la main, par exemple `npm ci`. Le résultat est gardé en cache tant que ces fichiers ne changent pas. En conteneur, l’installation tourne dans un premier conteneur avec réseau, et les tests dans un second sans réseau.
+Les paquets sont choisis par les agents : ils sont installés sans exécuter leur code d’installation, et le tech lead vérifie le nom et l’utilité de chaque nouvelle dépendance en revue. Un paquet qui a besoin de ses scripts d’installation demande une commande écrite à la main, par exemple `npm ci`. Le résultat est gardé en cache tant que ces fichiers ne changent pas : les 8 installations les plus récentes, dans la limite de 2 Go, réglable avec `LOCAL_AI_TEAM_DEPS_CACHE_MB`. En conteneur, l’installation tourne dans un premier conteneur avec réseau, et les tests dans un second sans réseau.
 
 Maven, Gradle, Go et Cargo téléchargent eux-mêmes leurs dépendances quand les tests tournent sur cette machine. En conteneur, `auto` les télécharge avant, dans un dossier gardé en cache, sans lancer de test : Maven passe Surefire sur un filtre qui ne trouve aucun test, Gradle résout toutes ses configurations, Go compile ses tests sans les lancer, Cargo lance `cargo fetch`.
 
