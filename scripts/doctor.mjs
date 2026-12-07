@@ -26,6 +26,13 @@ export async function diagnostics() {
   } catch (error) {
     results.push('Conteneurs · à vérifier. ' + error.message);
   }
+  try {
+    await import('quickjs-emscripten-core');
+    await import('@jitl/quickjs-wasmfile-release-sync');
+    results.push('Code mode · disponible (QuickJS)');
+  } catch {
+    results.push('Code mode · à vérifier. Lance npm ci pour installer QuickJS.');
+  }
   return results;
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) console.log((await diagnostics()).join('\n'));

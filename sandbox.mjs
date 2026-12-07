@@ -1,19 +1,18 @@
 // Code mode sandbox: runs a script written by an agent against the capabilities API.
-// The script never touches the service: it runs in a container without network, or in a separate Node
-// process under the permission model, and reaches the API only through JSON lines on stdin/stdout.
+// By default the script runs in QuickJS compiled to WebAssembly, in a worker thread (sandbox-worker.mjs):
+// it has no network, file, process or module, only the API functions. A container without network can
+// be chosen instead. In both, the script reaches the API only through JSON messages.
 // Writes exposed by the API create proposals in the inbox; nothing leaves without validation.
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { containerEngine } from './containers.mjs';
 import { command } from './process.mjs';
 
 export const sandboxLimits = Object.freeze({ timeoutMs: 30_000, memoryMb: 256, maxCalls: 200, maxOutput: 400_000, maxResult: 20_000, maxLogs: 4_000 });
 export const defaultSandboxImage = 'node:22-alpine';
 
-// Executed inside the sandbox. The first line received is { code, methods }; each API call goes out as
+// Executed inside the container. The first line received is { code, methods }; each API call goes out as
 // { call, path, args } and comes back as { id, result } or { id, error }; the end is { done, result | error, logs }.
 const runner = String.raw`'use strict';
 const send = (message, after) => {
@@ -67,39 +66,30 @@ function start({ code, methods }) {
     error => finish({ done: true, error: String(error && error.message || error).slice(0, 1000) }));
 }`;
 
-// Node can block the network of a process only from versions that ship --allow-net.
-export const processNetworkIsolation = () => process.allowedNodeEnvironmentFlags.has('--allow-net');
-
 let cachedBackend;
-/** Chooses where scripts run. LOCAL_AI_TEAM_SANDBOX: auto (default), container, process or off. */
+/**
+ * Chooses where scripts run. LOCAL_AI_TEAM_SANDBOX: auto (default) or quickjs, container, or off.
+ * The former process mode, whose network could not be cut, now runs in QuickJS.
+ */
 export async function sandboxBackend(env = process.env) {
   const mode = env.LOCAL_AI_TEAM_SANDBOX || 'auto';
-  if (!['auto', 'container', 'process', 'off'].includes(mode)) throw new Error('LOCAL_AI_TEAM_SANDBOX accepte auto, container, process ou off.');
+  if (!['auto', 'quickjs', 'process', 'container', 'off'].includes(mode)) throw new Error('LOCAL_AI_TEAM_SANDBOX accepte auto, quickjs, container ou off.');
   if (mode === 'off') throw new Error('Le code mode est désactivé (LOCAL_AI_TEAM_SANDBOX=off).');
+  if (mode !== 'container') return { kind: 'quickjs', networkIsolated: true };
   const image = env.LOCAL_AI_TEAM_SANDBOX_IMAGE || defaultSandboxImage;
-  const key = mode + '\0' + image + '\0' + (env.LOCAL_AI_TEAM_CONTAINER_ENGINE || '');
+  const key = image + '\0' + (env.LOCAL_AI_TEAM_CONTAINER_ENGINE || '');
   if (cachedBackend?.key === key && Date.now() - cachedBackend.date < 60_000) return cachedBackend.backend;
-  let backend;
-  let containerError = '';
-  if (mode !== 'process') {
-    try {
-      const engine = await containerEngine();
-      await command(engine, ['image', 'inspect', image], { timeout: 10_000 }).catch(() => {
-        throw new Error('Image ' + image + ' absente. Charge-la avec ' + engine + ' pull ' + image + ' ou définis LOCAL_AI_TEAM_SANDBOX_IMAGE.');
-      });
-      backend = { kind: 'container', engine, image, networkIsolated: true };
-    } catch (error) {
-      if (mode === 'container') throw new Error('Code mode indisponible : ' + error.message);
-      containerError = error.message.split('\n')[0];
-    }
+  try {
+    const engine = await containerEngine();
+    await command(engine, ['image', 'inspect', image], { timeout: 10_000 }).catch(() => {
+      throw new Error('Image ' + image + ' absente. Charge-la avec ' + engine + ' pull ' + image + ', définis LOCAL_AI_TEAM_SANDBOX_IMAGE ou retire LOCAL_AI_TEAM_SANDBOX=container.');
+    });
+    const backend = { kind: 'container', engine, image, networkIsolated: true };
+    cachedBackend = { key, date: Date.now(), backend };
+    return backend;
+  } catch (error) {
+    throw new Error('Code mode indisponible : ' + error.message.split('\n')[0]);
   }
-  if (!backend && (mode === 'process' || processNetworkIsolation())) backend = { kind: 'process', networkIsolated: processNetworkIsolation() };
-  if (!backend) {
-    throw new Error('Code mode indisponible : ' + containerError + ' Sans conteneur, cette version de Node ne peut pas couper le réseau d’un script. ' +
-      'Définis LOCAL_AI_TEAM_SANDBOX=process pour l’activer quand même (voir SECURITY.md).');
-  }
-  cachedBackend = { key, date: Date.now(), backend };
-  return backend;
 }
 
 /** Lists the callable methods of a capabilities object as module.method paths. */
@@ -121,85 +111,129 @@ export async function runScript(code, capabilities, { env = process.env, limits 
   const methods = capabilityMethods(capabilities);
   const allowed = new Set(methods);
   const started = Date.now();
-  const workdir = await mkdtemp(join(tmpdir(), 'local-ai-team-script-'));
-  const name = 'local-ai-team-script-' + randomUUID().slice(0, 12);
-  // The permission model applies in both backends: no file, child process, worker or addon.
-  const nodeArgs = ['--permission', '--max-old-space-size=' + limit.memoryMb, '-e', runner];
-  const [file, args, options] = backend.kind === 'container'
-    ? [backend.engine, ['run', '--rm', '-i', '--name', name, '--pull=never', '--network=none', '--read-only', '--cap-drop=ALL',
-      '--security-opt=no-new-privileges', '--pids-limit=64', '--memory=' + (limit.memoryMb + 64) + 'm', '--cpus=1', '--user=65534:65534',
-      backend.image, 'node', ...nodeArgs], { env: { PATH: env.PATH || process.env.PATH, HOME: env.HOME || process.env.HOME,
-        ...(env.DOCKER_HOST ? { DOCKER_HOST: env.DOCKER_HOST } : {}), ...(env.CONTAINER_HOST ? { CONTAINER_HOST: env.CONTAINER_HOST } : {}) } }]
-    : [process.execPath, nodeArgs, { env: {}, cwd: workdir }];
-  try {
-    return await new Promise((resolve, reject) => {
-      const child = spawn(file, args, { ...options, stdio: ['pipe', 'pipe', 'pipe'] });
-      let buffer = '';
-      let output = 0;
-      let calls = 0;
-      let readChars = 0;
-      let errors = '';
-      let outOfMemory = false;
-      let settled = false;
-      const stop = message => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        child.kill('SIGKILL');
-        if (backend.kind === 'container') void command(backend.engine, ['rm', '-f', name], { timeout: 8000 }).catch(() => {});
-        reject(new Error(message));
-      };
-      const timer = setTimeout(() => stop('Délai dépassé : le script a été arrêté après ' + Math.round(limit.timeoutMs / 1000) + ' s.'), limit.timeoutMs);
-      timer.unref?.();
-      const write = message => { if (!settled) child.stdin.write(JSON.stringify(message) + '\n'); };
-      async function answer({ call, path, args: params }) {
-        if (++calls > limit.maxCalls) return stop('Trop d’appels à l’API : la limite est de ' + limit.maxCalls + ' par script.');
-        if (!allowed.has(path)) return write({ id: call, error: 'Fonction inconnue ou non autorisée : ' + path + '.' });
-        const [module, method] = path.split('.');
-        try {
-          const value = await capabilities[module][method](...(Array.isArray(params) ? params : []));
-          const serialized = JSON.stringify(value ?? null);
-          readChars += serialized.length;
-          write({ id: call, result: value ?? null });
-        } catch (error) {
-          write({ id: call, error: String(error?.message || error).slice(0, 1000) });
-        }
+  const sandbox = backend.kind === 'container' ? startContainer(backend, limit, env) : startQuickJS(code, methods, limit);
+  return new Promise((resolve, reject) => {
+    let output = 0;
+    let calls = 0;
+    let readChars = 0;
+    let settled = false;
+    const stop = message => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      sandbox.kill();
+      reject(new Error(message));
+    };
+    const timer = setTimeout(() => stop('Délai dépassé : le script a été arrêté après ' + Math.round(limit.timeoutMs / 1000) + ' s.'), limit.timeoutMs);
+    timer.unref?.();
+    const write = message => { if (!settled) sandbox.send(message); };
+    async function answer({ call, path, args: params }) {
+      if (++calls > limit.maxCalls) return stop('Trop d’appels à l’API : la limite est de ' + limit.maxCalls + ' par script.');
+      if (!allowed.has(path)) return write({ id: call, error: 'Fonction inconnue ou non autorisée : ' + path + '.' });
+      const [module, method] = path.split('.');
+      try {
+        const value = await capabilities[module][method](...(Array.isArray(params) ? params : []));
+        const serialized = JSON.stringify(value ?? null);
+        readChars += serialized.length;
+        write({ id: call, result: value ?? null });
+      } catch (error) {
+        write({ id: call, error: String(error?.message || error).slice(0, 1000) });
       }
+    }
+    sandbox.onLine(line => {
+      if (settled) return;
+      output += line.length;
+      if (output > limit.maxOutput) return stop('Sortie trop volumineuse : le script a dépassé ' + limit.maxOutput + ' caractères.');
+      let message;
+      try { message = JSON.parse(line); } catch { return; }
+      if (message.call) { void answer(message); return; }
+      if (!message.done) return;
+      if (/^(out of memory|InternalError: out of memory)/i.test(message.error || '')) return stop(memoryError(limit));
+      if (/^interrupted$/i.test(message.error || '')) return stop('Délai dépassé : le script a été arrêté après ' + Math.round(limit.timeoutMs / 1000) + ' s.');
+      settled = true;
+      clearTimeout(timer);
+      sandbox.kill();
+      const logs = (Array.isArray(message.logs) ? message.logs : []).map(String);
+      if (message.error) return reject(Object.assign(new Error(message.error), { logs }));
+      const text = clip(typeof message.result === 'string' ? message.result : JSON.stringify(message.result, null, 1), limit.maxResult);
+      resolve({ result: message.result, text, logs: clip(logs.join('\n'), limit.maxLogs).split('\n'), calls, readChars,
+        durationMs: Date.now() - started, backend: backend.kind, networkIsolated: backend.networkIsolated });
+    });
+    sandbox.onEnd(stop);
+    if (backend.kind === 'container') write({ code, methods });
+  });
+}
+
+const memoryError = limit => 'Mémoire dépassée : le script a été arrêté (' + limit.memoryMb + ' Mo).';
+
+/**
+ * Each sandbox sends the script messages as JSON strings to `onLine`, receives the API answers with
+ * `send`, reports an end without result to `onEnd` and is stopped by `kill`.
+ * @typedef {{ send: (message: object) => void, onLine: (handler: (line: string) => void) => void,
+ *   onEnd: (handler: (message: string) => void) => void, kill: () => void }} SandboxChannel
+ */
+
+/** @returns {SandboxChannel} */
+function startQuickJS(code, methods, limit) {
+  const worker = new Worker(new URL('./sandbox-worker.mjs', import.meta.url), {
+    workerData: { code, methods, memoryMb: limit.memoryMb, timeoutMs: limit.timeoutMs },
+    // The worker itself only holds the API messages: QuickJS memory is bounded inside, by memoryMb.
+    resourceLimits: { maxOldGenerationSizeMb: 64 + Math.ceil(limit.maxOutput / 100_000) },
+    env: {}, stdout: true, stderr: true,
+  });
+  return {
+    send: message => worker.postMessage(message),
+    onLine: handler => worker.on('message', line => handler(String(line))),
+    onEnd: handler => {
+      worker.on('error', (/** @type {Error & { code?: string }} */ error) => handler(/ERR_WORKER_OUT_OF_MEMORY|out of memory/i.test(error.message) ? memoryError(limit)
+        : error.code === 'ERR_MODULE_NOT_FOUND' ? 'Code mode indisponible : QuickJS n’est pas installé. Lance npm ci dans le dossier de Local AI Team.'
+          : 'Impossible de lancer le bac à sable : ' + error.message));
+      worker.on('exit', code => handler('Le script s’est arrêté sans résultat (code ' + code + ').'));
+    },
+    kill: () => void worker.terminate(),
+  };
+}
+
+/** @returns {SandboxChannel} */
+function startContainer(backend, limit, env) {
+  const name = 'local-ai-team-script-' + randomUUID().slice(0, 12);
+  // Node also runs under its permission model: no file, child process, worker or addon.
+  const child = spawn(backend.engine, ['run', '--rm', '-i', '--name', name, '--pull=never', '--network=none', '--read-only', '--cap-drop=ALL',
+    '--security-opt=no-new-privileges', '--pids-limit=64', '--memory=' + (limit.memoryMb + 64) + 'm', '--cpus=1', '--user=65534:65534',
+    backend.image, 'node', '--permission', '--max-old-space-size=' + limit.memoryMb, '-e', runner], {
+    env: { PATH: env.PATH || process.env.PATH, HOME: env.HOME || process.env.HOME,
+      ...(env.DOCKER_HOST ? { DOCKER_HOST: env.DOCKER_HOST } : {}), ...(env.CONTAINER_HOST ? { CONTAINER_HOST: env.CONTAINER_HOST } : {}) },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let errors = '';
+  let outOfMemory = false;
+  child.stderr.setEncoding('utf8').on('data', chunk => {
+    if (/heap out of memory|Allocation failed/i.test(chunk)) outOfMemory = true;
+    errors = (errors + chunk).slice(-2000);
+  });
+  child.stdin.on('error', () => {});
+  return {
+    send: message => child.stdin.write(JSON.stringify(message) + '\n'),
+    onLine: handler => {
+      let buffer = '';
       child.stdout.setEncoding('utf8').on('data', chunk => {
-        output += chunk.length;
-        if (output > limit.maxOutput) return stop('Sortie trop volumineuse : le script a dépassé ' + limit.maxOutput + ' caractères.');
         buffer += chunk;
         for (let index = buffer.indexOf('\n'); index >= 0; index = buffer.indexOf('\n')) {
-          const line = buffer.slice(0, index);
+          handler(buffer.slice(0, index));
           buffer = buffer.slice(index + 1);
-          let message;
-          try { message = JSON.parse(line); } catch { continue; }
-          if (message.call) { void answer(message); continue; }
-          if (!message.done || settled) continue;
-          settled = true;
-          clearTimeout(timer);
-          const logs = (Array.isArray(message.logs) ? message.logs : []).map(String);
-          if (message.error) return reject(Object.assign(new Error(message.error), { logs }));
-          const text = clip(typeof message.result === 'string' ? message.result : JSON.stringify(message.result, null, 1), limit.maxResult);
-          resolve({ result: message.result, text, logs: clip(logs.join('\n'), limit.maxLogs).split('\n'), calls, readChars,
-            durationMs: Date.now() - started, backend: backend.kind, networkIsolated: backend.networkIsolated });
         }
+        // A line that never ends still counts towards the output limit.
+        if (buffer.length > limit.maxOutput) handler(buffer);
       });
-      child.stderr.setEncoding('utf8').on('data', chunk => {
-        if (/heap out of memory|Allocation failed|ERR_WORKER_OUT_OF_MEMORY/i.test(chunk)) outOfMemory = true;
-        errors = (errors + chunk).slice(-2000);
-      });
-      child.stdin.on('error', () => {});
-      child.on('error', error => stop('Impossible de lancer le bac à sable : ' + error.message));
-      child.on('close', code => {
-        if (settled) return;
-        const memory = outOfMemory || code === 137;
-        stop(memory ? 'Mémoire dépassée : le script a été arrêté (' + limit.memoryMb + ' Mo).'
-          : 'Le script s’est arrêté sans résultat (code ' + code + ').' + (errors.trim() ? ' ' + errors.trim().split('\n').slice(-3).join(' ') : ''));
-      });
-      write({ code, methods });
-    });
-  } finally {
-    await rm(workdir, { recursive: true, force: true });
-  }
+    },
+    onEnd: handler => {
+      child.on('error', error => handler('Impossible de lancer le bac à sable : ' + error.message));
+      child.on('close', code => handler(outOfMemory || code === 137 ? memoryError(limit)
+        : 'Le script s’est arrêté sans résultat (code ' + code + ').' + (errors.trim() ? ' ' + errors.trim().split('\n').slice(-3).join(' ') : '')));
+    },
+    kill: () => {
+      child.kill('SIGKILL');
+      void command(backend.engine, ['rm', '-f', name], { timeout: 8000 }).catch(() => {});
+    },
+  };
 }

@@ -17,7 +17,7 @@ export function extractScript(answer) {
 
 export function scriptPrompt({ task, context, methods, history }) {
   return [
-    'Code mode. Prépare les données utiles à la tâche ci-dessous en écrivant un script JavaScript. Il s’exécute dans un bac à sable sans réseau ni accès aux fichiers.',
+    'Code mode. Prépare les données utiles à la tâche ci-dessous en écrivant un script JavaScript. Il s’exécute dans un bac à sable sans réseau ni accès aux fichiers : JavaScript standard seulement, sans `fetch`, `require`, `import`, `process` ni minuteries.',
     'Le script est le corps d’une fonction async qui reçoit `api`. Utilise uniquement les fonctions listées : dans le script, chacune renvoie une promesse, appelle-la toujours avec `await`. Filtre, regroupe et résume dans le script, puis renvoie avec `return` seulement ce qui sert à la tâche : un objet JSON ou un texte de moins de ' + sandboxLimits.maxResult + ' caractères.',
     'Lire est libre. Les fonctions `propose…` créent des propositions que la personne devra valider : ne les appelle que si la tâche le demande. Aucune fonction n’envoie ni ne publie.',
     'Réponds uniquement par un bloc ```js```. Si la tâche ne demande aucune donnée de l’API, réponds exactement ' + noScript + '.',

@@ -100,7 +100,7 @@ for (const item of due) await api.mail.draftReply(item.id, 'Je me permets de te 
 return due.map(item => item.subject);`,
   };
 
-  Object.assign(process.env, { LOCAL_AI_TEAM_DATA_DIR: dir, LOCAL_AI_TEAM_SANDBOX: 'process' });
+  Object.assign(process.env, { LOCAL_AI_TEAM_DATA_DIR: dir, LOCAL_AI_TEAM_SANDBOX: 'quickjs' });
   delete process.env.LOCAL_AI_TEAM_GOOGLE_CLIENT_ID;
   const { server, capabilitiesFor } = await import('../server.mjs');
   const request = (url, payload) => new Promise(resolve => {
@@ -198,7 +198,7 @@ return due.map(item => item.subject);`,
   }
 
   const triage = await runRoutine('Tri des mails');
-  assert.equal(triage.script.backend, 'process');
+  assert.equal(triage.script.backend, 'quickjs');
   const gathered = JSON.parse(contexts.at(-1).scriptResult);
   assert.deepEqual(gathered.seen.sort(), ['Ancien chantier', 'Devis site', 'Lettre hebdo', 'Proposition de partenariat']);
   // The reply context carries the exchanges with the sender, not the rest of the mailbox.
@@ -274,7 +274,7 @@ return due.map(item => item.subject);`,
   const draftsBefore = google.drafts.length;
   const turn = await discuss(iris.id, 'Où en est le devis avec Ana ?');
   assert.ok(turn.discussion.reply);
-  assert.equal(turn.script.backend, 'process');
+  assert.equal(turn.script.backend, 'quickjs');
   assert.match(turn.script.code, /from:ana@client\.fr/);
   const read = JSON.parse(contexts.at(-1).scriptResult);
   assert.deepEqual(read.refused, ['api.mail.label', 'api.mail.draftReply', 'api.graph.proposeLink']);
