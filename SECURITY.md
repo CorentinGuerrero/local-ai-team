@@ -22,11 +22,11 @@ Par défaut, le service écoute uniquement sur `127.0.0.1`, contrôle strictemen
 
 En code mode ([sandbox.mjs](sandbox.mjs)), un agent fait exécuter au service un script qu’il a écrit. Le script est traité comme du code hostile.
 
-- **Isolation.** Le script ne s’exécute jamais dans le processus du service. En conteneur : `--network=none`, `--read-only`, `--cap-drop=ALL`, `no-new-privileges`, utilisateur 65534, mémoire, CPU et processus limités. Dans les deux modes, Node tourne avec `--permission`, sans autorisation de fichiers, de processus enfants, de workers ni d’addons. Le module `vm` n’est pas utilisé comme barrière.
-- **Réseau.** Il est coupé en conteneur. Sans conteneur, Node 24 ne peut pas le couper : un script pourrait alors envoyer à l’extérieur les données qu’il a lues par l’API. Ce mode exige donc `LOCAL_AI_TEAM_SANDBOX=process`, et l’interface l’indique sur chaque script. Il deviendra automatique avec une version de Node qui sait couper le réseau.
+- **Isolation.** Par défaut, le script s’exécute dans QuickJS compilé en WebAssembly, dans un worker thread du service. Il n’a accès qu’au langage et aux fonctions de l’API qu’on lui passe : ni Node, ni `fetch`, ni fichiers, ni processus, ni modules, ni minuteries. La frontière est celle de WebAssembly ; QuickJS est moins audité que V8, et une faille du moteur permettrait au plus d’agir dans le worker. Avec `LOCAL_AI_TEAM_SANDBOX=container`, le script tourne plutôt dans Node, en conteneur : `--network=none`, `--read-only`, `--cap-drop=ALL`, `no-new-privileges`, utilisateur 65534, mémoire, CPU et processus limités, et Node sous `--permission`, sans fichiers, processus enfants, workers ni addons. Le module `vm` n’est pas utilisé comme barrière.
+- **Réseau.** Il est coupé dans les deux modes : QuickJS n’a aucune fonction réseau, et le conteneur n’a pas de réseau. L’ancien mode « processus », dont le réseau restait ouvert, n’existe plus.
 - **Données.** Le script ne voit que l’API de capacités de son contexte (projet et module, ou assistant), avec les restrictions de dépôts de l’agent. Il ne reçoit ni variable d’environnement du service ni jeton : les appels à GitHub ou aux autres services sont faits par le service.
 - **Écritures.** Les fonctions exposées ne font que lire ou créer des propositions dans la boîte de réception. Aucune n’envoie, ne publie ou ne supprime.
-- **Limites.** 30 secondes, 256 Mo, 200 appels, 400 000 caractères de sortie et 200 lignes de journal par script. Les dépassements arrêtent le script.
+- **Limites.** 30 secondes (une boucle sans fin est interrompue par QuickJS, et le worker est arrêté à l’échéance), 256 Mo, 200 appels, 400 000 caractères de sortie et 200 lignes de journal par script. Les dépassements arrêtent le script.
 
 ## Assistant : comptes Google et mails
 

@@ -390,7 +390,7 @@ function onDecision(item, status, next) {
 }
 const { repo, repoRemove, repoTest, repoGithub, ...projects } = projectsActions({ serverMode: auth.serverMode, clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory: memory.clear, automationPolls, activeTask, tick });
 const { prepareTeam, ...agents } = agentsActions({ clean, required, commit, belongs, getState, drainQueue, now, activeTask, agentModels, modelName, tick, launch });
-const { retryAnalysis, decision, discussionSend, ...devAnalyses } = analysesActions({ clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, scopedRepos, launch, discussionTurns, discussionBusy, addJournal, sendIssue, recoverableProposals, issueDraft, launchingDrafts, launchDraft, onDecision });
+const { retryAnalysis, decision, discussionSend, discussionRemove, ...devAnalyses } = analysesActions({ clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, scopedRepos, launch, discussionTurns, discussionBusy, addJournal, sendIssue, recoverableProposals, issueDraft, launchingDrafts, launchDraft, onDecision });
 const { memoryImport, lessonReview, ...memoryRoutes } = memoryActions({ clean, required, commit, belongs, getState, now, memoryPath, projectNotes, addJournal, reviewLessons });
 const devActions = {
   repo, repoRemove, repoTest, repoGithub, prepareTeam, memoryImport, lessonReview, ...devAnalyses,
@@ -398,7 +398,7 @@ const devActions = {
   ...automationActions({ commit, belongs, getState, automationPolls, configureAutomation, pollAutomation, automationAllowed, taskUpdate }),
 };
 const actions = {
-  ...projects, ...agents, ...memoryRoutes, retryAnalysis, decision, discussionSend,
+  ...projects, ...agents, ...memoryRoutes, retryAnalysis, decision, discussionSend, discussionRemove,
   ...assistantActions({ assistant, commit, getState, now, tick }),
   ...communicationActions({ communication, commit, belongs, getState, clean, required }),
   projectBudget({ input, projectId, project }) {

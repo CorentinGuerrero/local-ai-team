@@ -2,7 +2,7 @@ import { isMerged } from './delivery.mjs';
 import { pendingItem } from './capabilities/inbox.mjs';
 import { isAssistant, workContext } from './project-modules.mjs';
 import { runSpaceAnalysis } from './space-analysis.mjs';
-import { gatherWithScript, scriptRecord } from './code-mode.mjs';
+import { gatherWithScript, readOnlyCapabilities, scriptRecord } from './code-mode.mjs';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -55,6 +55,28 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
         return total + proposals.filter(proposal => !decided.has(proposal.number)).length;
       }, 0);
   }
+  // Outside Dev, a discussion reads the mail, the calendar and the memory like a mission does: the agent writes a
+  // script for the last message, run in the sandbox on a read-only API, and answers from its result. A failure
+  // never stops the answer: the agent is told what it could not read, and why.
+  async function discussionData(project, agent, selected, module, messages) {
+    const capabilities = readOnlyCapabilities(capabilitiesFor(project.id, agent.id, module));
+    const mail = Boolean(capabilities.mail);
+    if (!agent.codeMode) return { access: mail ? 'codeModeOff' : 'none' };
+    const last = messages.at(-1)?.text || '';
+    const earlier = messages.slice(0, -1).slice(-6).map(({ role, text }) => (role === 'user' ? 'Personne : ' : 'Agent : ') + text.slice(0, 600)).join('\n');
+    try {
+      const gathered = await gatherWithScript({ agent: selected, capabilities,
+        task: { title: 'Discussion', brief: 'Rassemble les données utiles pour répondre au dernier message de la personne : ' + last + (earlier ? '\n\nDébut du fil :\n' + earlier : '') },
+        context: { module, project: project.name, description: project.description, discussion: true } });
+      return { access: !mail ? 'none' : gathered.skipped ? 'skipped' : 'read', script: scriptRecord(gathered), scriptResult: 'text' in gathered ? gathered.text : undefined };
+    } catch (error) {
+      const unavailable = /^Code mode (indisponible|est désactivé)|LOCAL_AI_TEAM_SANDBOX=off/.test(error.message);
+      return { access: mail ? 'failed' : 'none', failure: error.message,
+        script: error.script || (unavailable ? { attempts: 0, skipped: true, unavailable: error.message } : { code: '', attempts: 0, error: error.message }),
+      };
+    }
+  }
+
   async function executeRun(run) {
     const { id, title, instructions } = run;
     const temporaryBases = [];
@@ -92,12 +114,14 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
         const messages = discussionMessages(turns);
         const evidence = repos[0] ? await discussionEvidence(repos[0], selected, messages) : undefined;
         const memory = await memoryContext(project.id, instructions, repos, evidence?.fichiers.map(file => file.path));
-        const reply = await runDiscussion({ agent: selected, project, memory, messages, evidence, module });
+        const { access, script, scriptResult, failure } = !dev && !project.sample ? await discussionData(project, agent, selected, module, messages) : {};
+        const reply = await runDiscussion({ agent: selected, project, memory, messages, evidence, module, access, scriptResult, failure });
         commit(next => {
           const current = belongs(next.runs, id, project.id);
           current.status = 'done';
           current.discussion.reply = reply;
           current.memoryUsed = memory.trace;
+          if (script) current.script = script;
         });
         return;
       }

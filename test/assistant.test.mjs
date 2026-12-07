@@ -64,12 +64,23 @@ test('the personal assistant connects Google, triages mail into drafts, follows 
     const { prompt } = JSON.parse(options.body);
     if (prompt.startsWith('Code mode.')) {
       const { task } = JSON.parse(prompt.split('\n\n').at(-1));
+      scriptTasks.push(task);
       return Response.json({ response: '```js\n' + scripts[task.title] + '\n```' });
     }
     contexts.push(JSON.parse(prompt.split('\n\n').at(-1)));
+    prompts.push(prompt);
     return Response.json({ response: '## Synthèse\nUn mail à traiter, un brouillon prêt.' });
   });
+  const prompts = [];
+  const scriptTasks = [];
   const scripts = {
+    // A discussion reads only: the functions that label, draft or propose are not offered.
+    Discussion: `const found = await api.mail.search({ query: 'from:ana@client.fr' });
+const refused = [];
+for (const write of [() => api.mail.label(found[0].id, 'à lire'), () => api.mail.draftReply(found[0].id, 'Bonjour'), () => api.graph.proposeLink({ source: 'thread:t1', relation: 'project', target: 'x' })]) {
+  try { await write(); } catch (error) { refused.push(error.message.split(' n’existe')[0]); }
+}
+return { subjects: found.map(mail => mail.subject), refused };`,
     'Tri des mails': `const mails = await api.mail.search({ query: 'in:inbox newer_than:1h' });
 const handled = [];
 for (const mail of mails) {
@@ -89,7 +100,7 @@ for (const item of due) await api.mail.draftReply(item.id, 'Je me permets de te 
 return due.map(item => item.subject);`,
   };
 
-  Object.assign(process.env, { LOCAL_AI_TEAM_DATA_DIR: dir, LOCAL_AI_TEAM_SANDBOX: 'process' });
+  Object.assign(process.env, { LOCAL_AI_TEAM_DATA_DIR: dir, LOCAL_AI_TEAM_SANDBOX: 'quickjs' });
   delete process.env.LOCAL_AI_TEAM_GOOGLE_CLIENT_ID;
   const { server, capabilitiesFor } = await import('../server.mjs');
   const request = (url, payload) => new Promise(resolve => {
@@ -187,7 +198,7 @@ return due.map(item => item.subject);`,
   }
 
   const triage = await runRoutine('Tri des mails');
-  assert.equal(triage.script.backend, 'process');
+  assert.equal(triage.script.backend, 'quickjs');
   const gathered = JSON.parse(contexts.at(-1).scriptResult);
   assert.deepEqual(gathered.seen.sort(), ['Ancien chantier', 'Devis site', 'Lettre hebdo', 'Proposition de partenariat']);
   // The reply context carries the exchanges with the sender, not the rest of the mailbox.
@@ -248,6 +259,35 @@ return due.map(item => item.subject);`,
   const { free, busy } = await capabilities.calendar.availability({ from: new Date().toISOString(), to: new Date(Date.now() + 6 * hour).toISOString() });
   assert.equal(busy.length, 1);
   assert.equal(free.length, 2);
+
+  // A discussion reads the mail through a script before answering, on a read-only API, and shows the script.
+  async function discuss(agent, message, thread) {
+    const { id } = await action('discussionSend', { agent, message, ...(thread ? { id: thread } : {}) });
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const run = (await state()).runs.find(item => item.id === id);
+      assert.notEqual(run?.status, 'failed', run?.error);
+      if (run?.status === 'done') return run;
+      await delay(25);
+    }
+    assert.fail('La discussion ne répond pas.');
+  }
+  const draftsBefore = google.drafts.length;
+  const turn = await discuss(iris.id, 'Où en est le devis avec Ana ?');
+  assert.ok(turn.discussion.reply);
+  assert.equal(turn.script.backend, 'quickjs');
+  assert.match(turn.script.code, /from:ana@client\.fr/);
+  const read = JSON.parse(contexts.at(-1).scriptResult);
+  assert.deepEqual(read.refused, ['api.mail.label', 'api.mail.draftReply', 'api.graph.proposeLink']);
+  assert.ok(read.subjects.includes('Devis site'));
+  // Confidential mail stays out, and nothing is drafted.
+  assert.ok(!read.subjects.includes('Relevé de compte'), read.subjects.join(', '));
+  assert.equal(google.drafts.length, draftsBefore);
+  assert.match(prompts.at(-1), /ton script a lu les mails/);
+  assert.doesNotMatch(prompts.at(-1), /code mode est désactivé/);
+  // A follow-up message reads again, with the start of the thread in the script task.
+  const next = await discuss(iris.id, 'Et le chantier précédent ?', turn.discussion.id);
+  assert.equal(next.discussion.id, turn.discussion.id);
+  assert.match(scriptTasks.at(-1).brief, /dernier message de la personne : Et le chantier précédent \?[\s\S]*Personne : Où en est le devis avec Ana \?/);
 
   // Disconnecting revokes the token and removes the account.
   const accountId = (await state()).assistant.accounts[0].id;

@@ -126,7 +126,7 @@ export interface ScriptRecord {
   durationMs?: number;
   readChars?: number;
   resultChars?: number;
-  backend?: 'container' | 'process';
+  backend?: 'quickjs' | 'container' | 'process';
   networkIsolated?: boolean;
   logs?: string[];
   error?: string;

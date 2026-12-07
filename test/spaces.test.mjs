@@ -57,6 +57,8 @@ printf '%s' '{"number":4,"title":"Fixture","body":"Texte","state":"open"}'
     LOCAL_AI_TEAM_TEST_GH_LOG: ghLog,
     LOCAL_AI_TEAM_WEBHOOK_URL: 'https://hooks.example.test/spaces',
     LOCAL_AI_TEAM_WEBHOOK_IN_TESTS: '1',
+    // Code mode starts switched off: an agent without mail to read then works as before it existed.
+    LOCAL_AI_TEAM_SANDBOX: 'off',
     PATH: bin + delimiter + process.env.PATH,
   });
 
@@ -182,9 +184,19 @@ printf '%s' '{"number":4,"title":"Fixture","body":"Texte","state":"open"}'
         assert.equal(contexts.at(-1).module, module);
         await action('discussionDeliver', { id: thread, developer: agent, reviewer: agent }, 400);
         assert.ok(await notified(item => item.link.endsWith('/#inbox/' + project + '/' + result.id)));
+        if (!personal) {
+          // Removing a discussion removes all its messages.
+          const other = (await action('discussionSend', { agent, message: 'Une autre question' })).id;
+          for (let attempt = 0; attempt < 100 && (await state()).runs.find(item => item.id === other)?.status !== 'done'; attempt++) await delay(20);
+          await action('discussionRemove', { id: other });
+          const remaining = await state();
+          assert.ok(!remaining.runs.some(item => item.discussion?.id === other));
+          assert.ok(remaining.runs.some(item => item.discussion?.id === thread));
+          await action('discussionRemove', { id: other }, 400);
+        }
         if (personal) {
           // Code mode: the agent reads the API through a sandboxed script and receives only its result.
-          process.env.LOCAL_AI_TEAM_SANDBOX = 'process';
+          process.env.LOCAL_AI_TEAM_SANDBOX = 'quickjs';
           await action('agent', { id: agent, name: agentName, role: 'Spécialiste', cli: 'ollama', model: 'fixture', codeMode: 'on' });
           await action('schedule', { title: 'Script ' + module, agent, day: 'available', active: 'on', proposalMode: 'on' });
           const scripted = (await state()).runs.find(item => item.title === 'Script ' + module);
@@ -192,7 +204,7 @@ printf '%s' '{"number":4,"title":"Fixture","body":"Texte","state":"open"}'
           const done = (await state()).runs.find(item => item.id === scripted.id);
           assert.equal(done.script.calls, 1);
           assert.deepEqual(done.script.logs, ['lu']);
-          assert.equal(done.script.backend, 'process');
+          assert.equal(done.script.backend, 'quickjs');
           assert.equal(contexts.at(-1).scriptResult, 'Notes pour assistant');
           assert.equal(contexts.at(-1).projects, undefined);
           assert.ok(analysisContext.projects.some(item => item.name === 'Projet historique'));
