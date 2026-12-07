@@ -55,6 +55,16 @@ export async function gatherWithScript({ agent, task, context, capabilities, att
     { script: { code: last.code, attempts, error: last.error } });
 }
 
+// What a discussion may call: reading only. Proposals, labels and drafts belong to missions, which the person validates.
+const writing = /^(propose|label$|draft)/;
+
+/** The same capabilities without the functions that propose, label or draft. */
+export function readOnlyCapabilities(capabilities) {
+  return Object.fromEntries(Object.entries(capabilities || {}).map(([module, methods]) => [module, methods && typeof methods === 'object'
+    ? Object.fromEntries(Object.entries(methods).filter(([name, value]) => typeof value !== 'function' || !writing.test(name))) : methods])
+    .filter(([, methods]) => methods && typeof methods === 'object' && Object.values(methods).some(value => typeof value === 'function')));
+}
+
 /** What the interface and the journal keep of a script run. */
 export function scriptRecord(gathered) {
   if (!gathered || gathered.skipped) return gathered?.skipped ? { skipped: true, attempts: gathered.attempts } : undefined;

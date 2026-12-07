@@ -1,4 +1,4 @@
-import { button, chip, hasDev, modulesOf, dateLabel, quotaNote, empty, esc, heading, icon, isPreview, items, jobAgent, filesPanel, memoryPanel, prose, route, runLabels, section, taskLabels, view } from './ui.js';
+import { button, chip, hasDev, modulesOf, dateLabel, quotaNote, empty, esc, heading, icon, isPreview, items, jobAgent, filesPanel, memoryPanel, prose, route, scriptPanel, runLabels, section, taskLabels, view } from './ui.js';
 
 function taskRows(list, decisions = false) {
   if (!list.length) return empty('changes', 'Aucune mission de code', 'Confie une évolution à deux agents ou ouvre une revue sur une PR existante.');
@@ -111,7 +111,7 @@ function discussionPage(first) {
       (turn.discussion.reply ? prose(turn.discussion.reply) :
         '<p role="status">' + esc(turn.error || (turn.status === 'queued' ? quotaNote(turn) || 'En attente de l’agent…' : 'Réponse en cours…')) + '</p>' +
         (agent && !busy && turn.id === turns[0].id && turn.status === 'failed'
-          ? button('Réessayer', 'retry-analysis', 'play', 'secondary', turn.id) : '')) + memoryPanel(turn.memoryUsed) + '</article></li>').join('') + '</ol>' +
+          ? button('Réessayer', 'retry-analysis', 'play', 'secondary', turn.id) : '')) + scriptPanel(turn.script) + memoryPanel(turn.memoryUsed) + '</article></li>').join('') + '</ol>' +
     (agent ? '<form class="discussion-form" id="discussion-form" data-id="' + esc(first.id) + '"><label for="discussion-message">Ton message</label>' +
       '<textarea id="discussion-message" name="message" rows="3" maxlength="6000" required placeholder="Précise le périmètre ou pose une autre question.">' +
       esc(discussionDrafts.get(first.id)) + '</textarea><div class="form-actions"><button class="btn primary" type="submit"' +

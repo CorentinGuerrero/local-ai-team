@@ -18,7 +18,7 @@ Chaque projet peut activer **Dev**, **Communication**, ou les deux dans ses rég
 | Communication | Brouillons de posts LinkedIn, notes de version et billets, à partir des livraisons du projet et de tes idées, dans ta voix. |
 | Mon assistant | Espace personnel unique, accessible au-dessus des projets : tri des mails, brouillons de réponse, résumé du jour et relances, à partir de ton compte Google. |
 
-Les discussions avec un agent sont disponibles partout. Hors Dev, elles s’appuient sur la mémoire et ne proposent pas de PR. Dev et Communication partagent les agents et la mémoire du projet. Les projets et l’assistant utilisent les mêmes mécanismes de planification, de quotas, de notification et de validation. La boîte de réception peut afficher le contexte actif, les propositions Dev, Communication ou Assistant, ou l’ensemble.
+Les discussions avec un agent sont disponibles partout. Hors Dev, elles s’appuient sur la mémoire, lisent les mails et l’agenda avec le code mode (voir plus bas), et ne proposent pas de PR. Dev et Communication partagent les agents et la mémoire du projet. Les projets et l’assistant utilisent les mêmes mécanismes de planification, de quotas, de notification et de validation. La boîte de réception peut afficher le contexte actif, les propositions Dev, Communication ou Assistant, ou l’ensemble.
 
 ### API de capacités
 
@@ -70,7 +70,11 @@ Avec le code mode, l’agent rassemble d’abord la matière utile (journal, mé
 
 ### Code mode
 
-Dans l’assistant et le module Communication, un agent peut activer **Code mode** dans sa configuration. Au lieu de recevoir toutes les données dans son contexte, il écrit un court script JavaScript qui lit l’API de capacités, filtre et résume, puis renvoie seulement ce qui sert à la tâche. Pour trier 200 éléments, le modèle ne voit que les quelques lignes retenues. Le script s’exécute dans un bac à sable ([sandbox.mjs](sandbox.mjs)) :
+Dans l’assistant et le module Communication, un agent peut activer **Code mode** dans sa configuration. Au lieu de recevoir toutes les données dans son contexte, il écrit un court script JavaScript qui lit l’API de capacités, filtre et résume, puis renvoie seulement ce qui sert à la tâche. Pour trier 200 éléments, le modèle ne voit que les quelques lignes retenues.
+
+Dans une **discussion**, l’agent en code mode écrit un script à chaque message avant de répondre : pour une question sur un fil de mails, il cherche les mails concernés, puis répond à partir du résultat. Ce script ne dispose que des fonctions de lecture : il ne peut ni étiqueter, ni préparer de brouillon, ni créer de proposition. Les mails confidentiels restent exclus, et le script s’affiche sous la réponse. S’il échoue, l’agent le dit au lieu de répondre sans les mails.
+
+Le script s’exécute dans un bac à sable ([sandbox.mjs](sandbox.mjs)) :
 
 - **Conteneur** quand Docker ou Podman et une image Node sont disponibles : `--network=none`, système de fichiers en lecture seule, utilisateur sans droits, limites de mémoire et de processus. L’image par défaut est `node:22-alpine`, à charger avec `docker pull node:22-alpine`. `LOCAL_AI_TEAM_SANDBOX_IMAGE` en choisit une autre.
 - **Processus Node séparé** sinon, sous le modèle de permissions (aucun fichier, processus enfant, worker ni addon) avec un environnement vide. Node 24 ne sait pas couper le réseau d’un processus : ce mode reste désactivé sauf avec `LOCAL_AI_TEAM_SANDBOX=process`, et l’interface le signale sur chaque script. C’est le cas de l’image Docker du mode serveur, qui ne contient pas de moteur de conteneur.
