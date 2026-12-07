@@ -1,3 +1,5 @@
+import { deliverLocally } from './local-repo.mjs';
+import { detectTests } from './test-detection.mjs';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -385,12 +387,33 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
     Object.assign(run, { plan, patches, containerOnly });
   }
 
+  // A repository without test command gets the one its files reveal, saved for the next missions
+  // and editable in « Tests et CI ». Nothing is overwritten if a person configured the tests meanwhile.
+  async function detectedTests(project, repo, patch) {
+    if (!repo) return undefined;
+    const detected = await detectTests(patch.path, patch.sha, { trusted: Boolean(repo.created) }).catch(() => null);
+    if (!detected) return repo.test;
+    let saved = false;
+    commit(next => {
+      const current = belongs(next.repos, repo.id, project.id);
+      if (!current || current.test?.command) return;
+      current.test = detected;
+      saved = true;
+    });
+    if (saved) journalEntry(project.id, { kind: 'decision', title: 'Tests détectés pour ' + repo.name + ' : ' + detected.command,
+      detail: 'D’après ' + detected.detected + (detected.mode === 'local' ? ', sur cette machine.' : ', dans un conteneur ' + detected.image + ' sans réseau.') +
+        (detected.missing ? ' ' + detected.missing + ' n’est pas installé ici : mieux vaut l’installer, puis repasser les tests sur cette machine.' : '') +
+        ' Modifiable dans Dépôts → Tests et CI.' });
+    return saved ? detected : belongs(getState().repos, repo.id, project.id)?.test;
+  }
+
   async function testStep(run) {
-    const { task, repos, patches, containerOnly, resumeReview, canceled } = run;
+    const { task, project, repos, patches, containerOnly, resumeReview, canceled } = run;
     const tests = resumeReview ? [...task.tests] : [];
     for (const patch of resumeReview ? [] : patches) {
       const configuredRepo = repos.find(repo => repo.id === patch.id);
-      tests.push({ repo: patch.name, sha: patch.sha, ...await verifyPatch(patch, configuredRepo?.test, testDir, { containerOnly }) });
+      const config = configuredRepo?.test?.command ? configuredRepo.test : await detectedTests(project, configuredRepo, patch);
+      tests.push({ repo: patch.name, sha: patch.sha, ...await verifyPatch(patch, config, testDir, { containerOnly }) });
       if (canceled()) return false;
       taskUpdate(task.id, { tests: [...tests] });
     }
@@ -612,7 +635,12 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
     const text = required(input.text, 'Le texte à publier', 16000);
     const draft = task.publication?.draft ?? !(automatic && task.automatic.mode === 'merge' && project.autonomy.mode === 'merge');
     const publication = task.publication || { text, links: {}, draft };
-    if (task.kind === 'code' && task.patches.some(patch => !patch.origin || !patch.branch)) throw new Error('Chaque dépôt modifié doit avoir un remote origin GitHub et une branche locale active.');
+    // A repository without GitHub receives the validated commit directly on its branch, and only by a person.
+    const localRepo = patch => !patch.origin && belongs(getState().repos, patch.id, project.id)?.local;
+    if (task.kind === 'code' && task.patches.some(patch => !patch.branch || (!patch.origin && !localRepo(patch)))) {
+      throw new Error('Chaque dépôt modifié doit avoir un remote origin GitHub et une branche locale active.');
+    }
+    if (task.kind === 'code' && task.patches.some(localRepo) && !human) throw new Error('Valide toi-même l’intégration dans un dépôt local.');
     if (task.confidential && !draft) throw new Error('Une correction confidentielle se publie en brouillon.');
     if (publication.text !== text) throw new Error('La reprise doit utiliser le texte déjà validé.');
     taskUpdate(task.id, { publication: { ...publication, state: 'sending' }, error: null,
@@ -624,6 +652,14 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
       } else {
         for (const patch of task.patches) {
           if (links[patch.id]) continue;
+          if (localRepo(patch)) {
+            const outcome = await deliverLocally(belongs(getState().repos, patch.id, project.id).path, patch);
+            commit(next => {
+              const current = belongs(next.tasks, task.id, project.id);
+              (current.outcomes ||= {})[patch.id] = { ...outcome, date: now(), checkedAt: now() };
+            });
+            continue;
+          }
           if (mayWrite && !mayWrite()) throw new Error('Le workflow ou la configuration des tests a changé.');
           if (task.confidential) await requirePrivateGithubRepo(patch.origin);
           links[patch.id] = await publishDraft(task, patch, text, { draft, mayWrite });
@@ -660,7 +696,8 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
       } else {
         taskUpdate(task.id, { publication: { ...publication, links, state: 'done' } });
       }
-      if (!task.confidential) journalEntry(project.id, { kind: 'publication', title: (task.kind === 'pull' ? 'Revue publiée pour ' : 'PR publiée pour ') + '« ' + task.title + ' »' +
+      const delivered = task.kind === 'code' && task.patches.every(localRepo);
+      if (!task.confidential) journalEntry(project.id, { kind: 'publication', title: (task.kind === 'pull' ? 'Revue publiée pour ' : delivered ? 'Intégrée en local : ' : 'PR publiée pour ') + '« ' + task.title + ' »' +
         (automatic ? ' par le workflow' : ''), links: Object.values(links) });
       if (task.kind === 'code') releaseRevisions(task.patches);
     } catch (error) {

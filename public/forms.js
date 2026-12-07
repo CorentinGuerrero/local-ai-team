@@ -10,6 +10,10 @@ const select = (name, label, options, current, required = true) =>
     (String(current) === String(value) ? ' selected' : '') + '>' + esc(text) + '</option>').join('') + '</select></label>';
 const agentSelect = current => select('agent', 'Agent', items('agents').map(agent => [agent.id, agent.name + ' · ' + agent.role]), current);
 const agentsForRepo = repo => items('agents').filter(agent => !agent.repoIds || agent.repoIds.includes(repo));
+// A new repository starts with a README from the description: the team chooses the stack in its first objective.
+const newRepoFields = () => '<label class="check-field"><input type="checkbox" name="github"> Créer aussi le dépôt sur GitHub, en privé, avec gh</label>' +
+  '<p class="note">Le dépôt part d’un README tiré de la description : décris ce que tu veux construire dans un premier objectif, l’équipe choisit le langage et crée la structure. Sans GitHub, le dépôt reste sur ta machine : tu valides chaque mission, et elle est intégrée directement dans sa branche main. Tu pourras le relier à GitHub plus tard.</p>';
+
 // New agents start with the skills that fit their role; an existing agent keeps its choice.
 function skillFields(data) {
   const catalog = view.state.skills || [];
@@ -227,7 +231,10 @@ function openForm(action, id) {
         '<fieldset class="project-modules"><legend>Modules</legend>' +
         ['dev', 'communication'].map(module => '<label class="check-field"><input type="checkbox" name="module-' + module + '"' +
           (modules.includes(module) ? ' checked' : '') + '> ' + moduleLabels[module] + '</label>').join('') + '</fieldset>' +
-        (!data.id && !isPreview ? '<div data-dev-source>' + select('source', 'Dépôt initial', [['local', 'Dossier Git existant'], ['github', 'Cloner depuis GitHub'], ['none', 'Ajouter un dépôt plus tard']], 'local') +
+        (!data.id && !isPreview ? '<div data-dev-source>' + select('source', 'Dépôt initial', [['local', 'Dossier Git existant'], ['github', 'Cloner depuis GitHub'], ['new', 'Créer un nouveau dépôt'], ['none', 'Ajouter un dépôt plus tard']], 'local') +
+          '<div data-new-source hidden>' + field('repoName', 'Nom du dépôt', '', { required: false, placeholder: 'Par défaut, le nom du projet en minuscules' }) +
+          '<label class="check-field"><input type="checkbox" name="github"> Créer aussi le dépôt sur GitHub, en privé, avec gh</label>' +
+          '<p class="note">Le dépôt part d’un README tiré de la description : décris ce que tu veux construire dans un premier objectif, l’équipe choisit le langage et crée la structure. Sans GitHub, le projet reste sur ta machine : tu valides chaque mission, et elle est intégrée directement dans la branche main du dépôt. Tu pourras le relier à GitHub plus tard depuis Dépôts.</p></div>' +
           '<div data-github-source hidden>' + field('githubUrl', 'URL GitHub', '', { required: false, placeholder: 'https://github.com/organisation/depot' }) + '</div>' +
           '<div data-source-path>' + field('sourcePath', 'Chemin du dossier Git', '', { placeholder: '/Users/…/mon-depot' }) +
           (view.state.serverMode ? '' : '<button class="btn secondary" type="button" data-action="browse-folder">Choisir un dossier sur macOS</button>') +
@@ -290,21 +297,40 @@ function openForm(action, id) {
         { action: 'projectBudget' });
       break;
     case 'repo':
-      show('Ajouter un dépôt', 'L’analyse utilise un aperçu des fichiers et commits suivis par Git.',
+      show('Ajouter un dépôt', 'Associe un clone existant ou laisse Local AI Team en créer un nouveau.',
+        select('source', 'Dépôt', [['local', 'Dossier Git existant'], ['new', 'Créer un nouveau dépôt']], 'local') +
         field('name', 'Nom du dépôt', '', { placeholder: 'organisation / dépôt' }) +
-        field('path', 'Chemin local absolu', '', { placeholder: '/Users/…/mon-depot' }), { action, submit: 'Associer' });
+        field('path', 'Chemin local absolu', '', { placeholder: '/Users/…/mon-depot' }) +
+        '<div data-new-repo hidden>' + newRepoFields() + '</div>', { action, submit: 'Associer' });
       break;
+    case 'repo-github': {
+      const repo = items('repos').find(item => item.id === id);
+      if (!repo) return;
+      show('Relier à GitHub', repo.name + ' · ' + repo.path,
+        field('name', 'Nom du nouveau dépôt GitHub', repo.name, { required: false }) +
+        field('url', 'Ou l’URL d’un dépôt GitHub vide existant', '', { required: false, placeholder: 'https://github.com/organisation/depot' }) +
+        '<p class="note">Sans URL, gh crée un dépôt privé à ton nom. La branche actuelle y est poussée. Ensuite, les missions se publient en PR et le workflow GitHub devient disponible.</p>',
+        { action: 'repoGithub', id, submit: 'Relier' });
+      break;
+    }
     case 'repo-test': {
       const repo = items('repos').find(item => item.id === id);
       if (!repo) return;
       const mode = repo.test?.mode || (repo.test?.image ? 'container' : 'local');
       show('Tests et CI', repo.name,
+        (repo.test?.detected ? '<p class="note">Commande détectée automatiquement d’après ' + esc(repo.test.detected) + ' lors d’une mission. Modifie-la si besoin : ton réglage est conservé.</p>' : '') +
         select('mode', 'Exécution des tests', [['local', 'Sur cette machine'], ['container', 'Dans un conteneur Docker ou Podman']], mode) +
         '<p class="note" data-local-test' + (mode === 'local' ? '' : ' hidden') + '>Les tests tournent sur une copie temporaire du commit avec les droits de ton compte. Utilise ce mode pour les dépôts de confiance.</p>' +
         '<div class="template-row">' + select('testTemplate', 'Script de test de départ', [['', 'Choisir une stack'], ['node', 'Node.js'], ['python', 'Python'], ['maven', 'Java Maven'], ['go', 'Go']], '', false) +
         '<button class="btn secondary" type="button" data-action="apply-test-template">Utiliser ce script</button></div>' +
         '<div data-container-test' + (mode === 'container' ? '' : ' hidden') + '>' +
-        field('image', 'Image de conteneur locale', repo.test?.image, { required: false, placeholder: 'node:22-bookworm' }) + '</div>' +
+        field('image', 'Image de conteneur locale', repo.test?.image, { required: false, placeholder: 'node:22-bookworm' }) +
+        '<label class="check-field"><input type="checkbox" name="pull"' + (repo.test?.pull ? ' checked' : '') + '> Autoriser le téléchargement de l’image si elle manque</label>' +
+        '<p class="note">Seulement pour les images officielles node:22-alpine, python:3.12-slim, maven:3-eclipse-temurin-21, gradle:8-jdk21, golang:1-alpine et rust:1-slim, de 150 à 800 Mo.</p>' +
+        (repo.test?.missing ? '<p class="note">' + esc(repo.test.missing) + ' n’est pas installé sur cette machine, d’où le conteneur. Mieux vaut l’installer, puis choisir « Sur cette machine » : les tests sont plus rapides, sans image à télécharger.</p>' : '') +
+        '</div>' +
+        field('install', 'Installation des dépendances · avant les tests, avec réseau', repo.test?.install, { required: false, placeholder: 'auto, ou npm ci --ignore-scripts' }) +
+        '<p class="note">« auto » installe ce que déclarent package.json ou requirements.txt, sans scripts d’installation, et garde le résultat en cache tant qu’ils ne changent pas. Vide : rien n’est installé. Les tests restent sans réseau en conteneur.</p>' +
         area('command', 'Commande de test', repo.test?.command, 'npm test') +
         area('checks', 'Contrôles CI exigés pour le merge · un nom par ligne', (repo.test?.checks || []).join('\n'), 'test\nlint'),
         { action: 'repoTest', id });
@@ -388,6 +414,16 @@ function openForm(action, id) {
       const task = items('tasks').find(item => item.id === id);
       if (!task) return;
       const remote = task.kind === 'pull' ? task.pull?.origin : task.patches?.map(patch => patch.origin).filter(Boolean).join(', ');
+      // Repositories created without GitHub receive the reviewed commit directly on their branch.
+      const local = task.kind === 'code' && task.patches?.every(patch => !patch.origin && items('repos').find(repo => repo.id === patch.id)?.local);
+      if (local) {
+        show('Intégrer dans le dépôt', task.patches.map(patch => patch.name + ' · branche ' + patch.branch).join(', '),
+          '<input type="hidden" name="text" value="' + esc(task.summary || task.title) + '">' +
+          '<p class="note">Le commit relu est ajouté à la branche, comme une PR fusionnée. Si la branche a avancé ou si des modifications locales gênent, rien n’est changé et la mission l’explique.</p>' +
+          '<label class="check-field"><input type="checkbox" name="approved" required> J’ai vérifié le diff et j’autorise l’intégration.</label>',
+          { action: 'taskPublish', id, revision: task.candidate, submit: 'Intégrer' });
+        break;
+      }
       const title = task.kind === 'pull' ? 'Publier la revue GitHub' : 'Publier les PR en brouillon';
       show(title, (remote || 'GitHub') + (task.kind === 'pull' ? ' · PR #' + task.number : ''),
         '<label>Texte publié<textarea name="text" rows="7" maxlength="16000" required' + (task.publication ? ' readonly' : '') + '>' +

@@ -6,6 +6,14 @@ import { diagnostics } from '../scripts/doctor.mjs';
 import { gitRoot } from '../runner.mjs';
 import { githubOrigin } from '../git.mjs';
 import { command } from '../process.mjs';
+import { createRepository, linkGithub, projectsDir, repoSlug } from '../local-repo.mjs';
+
+// A repository created by Local AI Team, as recorded on the project: local until it has a GitHub origin.
+async function newRepository(parent, name, description, input) {
+  const created = await createRepository({ parent, name, description, github: input.github === 'on' });
+  // `created` lets the tests detected later run on this machine: the person asked Local AI Team for this repository.
+  return { path: created.path, record: { name: created.origin || name, path: created.path, created: true, ...(created.origin ? {} : { local: true }) } };
+}
 
 export function projectsActions({ serverMode, clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory, automationPolls, activeTask, tick }) {
   return {
@@ -39,7 +47,16 @@ export function projectsActions({ serverMode, clean, required, commit, belongs, 
       }
       let repo;
       let clonedPath;
-      if (!editing && input.source && input.source !== 'none') {
+      let createdPath;
+      if (!editing && input.source === 'new') {
+        // A new repository made by Local AI Team: a folder, Git and a first commit, and GitHub if asked.
+        if (!modules.includes('dev')) throw new Error('La création d’un dépôt requiert le module Dev.');
+        const parent = clean(input.sourcePath, 1000) || projectsDir();
+        if (!isAbsolute(parent)) throw new Error('Indique un chemin absolu vers un dossier.');
+        const created = await newRepository(parent, clean(input.repoName, 100) || repoSlug(name), description, input);
+        createdPath = created.path;
+        repo = { id: randomUUID(), project: projectId, ...created.record };
+      } else if (!editing && input.source && input.source !== 'none') {
         if (!modules.includes('dev')) throw new Error('L’association de dépôts requiert le module Dev.');
         const path = required(input.sourcePath, 'Le chemin du dossier', 1000);
         if (!isAbsolute(path)) throw new Error('Indique un chemin absolu vers un dossier.');
@@ -82,18 +99,40 @@ export function projectsActions({ serverMode, clean, required, commit, belongs, 
         });
       } catch (error) {
         if (clonedPath) throw new Error('Le dépôt a été cloné dans ' + clonedPath + ', mais le projet n’a pas pu être enregistré : ' + error.message);
+        if (createdPath) throw new Error('Le dépôt a été créé dans ' + createdPath + ', mais le projet n’a pas pu être enregistré : ' + error.message);
         throw error;
       }
       if (editing && modules.some(module => !project.modules.includes(module))) tick();
       return reply(200, { id: projectId });
     },
     async repo({ input, project, projectId, id }) {
+      if (input.source === 'new') {
+        if (project.sample || !hasDev(project)) throw new Error('La création d’un dépôt requiert un projet réel avec le module Dev.');
+        const parent = clean(input.path, 1000) || projectsDir();
+        if (!isAbsolute(parent)) throw new Error('Indique un chemin absolu vers un dossier.');
+        const created = await newRepository(parent, clean(input.name, 100) || repoSlug(project.name), project.description || '', input);
+        commit(next => next.repos.push({ id: randomUUID(), project: projectId, ...created.record }));
+        return;
+      }
       const name = required(input.name, 'Le nom du dépôt');
       const path = required(input.path, 'Le chemin du dépôt', 1000);
       if (!path.startsWith('/')) throw new Error('Indique un chemin absolu vers un dépôt cloné.');
       const gitPath = await gitRoot(path).catch(() => { throw new Error('Aucun dépôt Git lisible à ce chemin.'); });
       if (getState().repos.some(repo => repo.project === projectId && repo.path === gitPath)) throw new Error('Ce dépôt est déjà associé.');
       commit(next => next.repos.push({ id: randomUUID(), project: projectId, name, path: gitPath }));
+    },
+    async repoGithub({ input, projectId, id }) {
+      const repo = belongs(getState().repos, id, projectId);
+      if (!repo?.path) throw new Error('Dépôt introuvable.');
+      if (getState().tasks.some(task => task.project === projectId && activeTask(task) && task.repos.includes(id))) {
+        throw new Error('Attends la fin des missions en cours sur ce dépôt.');
+      }
+      const origin = await linkGithub(repo.path, { name: clean(input.name, 100) || repoSlug(basename(repo.path)), url: clean(input.url, 500) });
+      commit(next => {
+        const current = belongs(next.repos, id, projectId);
+        current.name = origin;
+        delete current.local;
+      });
     },
     repoRemove({ projectId, id, agent }) {
       if (!belongs(getState().repos, id, projectId)) throw new Error('Dépôt introuvable.');
@@ -136,10 +175,14 @@ export function projectsActions({ serverMode, clean, required, commit, belongs, 
       const image = mode === 'container' ? clean(input.image, 200) : '';
       const command = clean(input.command, 3000);
       const checks = [...new Set(clean(input.checks, 1500).split('\n').map(item => item.trim()).filter(Boolean))];
+      const install = clean(input.install, 1000);
+      const previous = belongs(getState().repos, id, projectId).test;
+      // The download of an official image is allowed per repository; a missing tool is remembered while the tests stay in a container.
+      const extra = mode === 'container' ? { ...(input.pull === 'on' ? { pull: true } : {}), ...(previous?.missing ? { missing: previous.missing } : {}) } : {};
       if (mode === 'container' && (Boolean(image) !== Boolean(command) || (image && !/^[a-zA-Z0-9][a-zA-Z0-9._/@:-]*$/.test(image)))) {
         throw new Error('Renseigne une image de conteneur valide et une commande, ou laisse les deux champs vides.');
       }
-      commit(next => { belongs(next.repos, id, projectId).test = { mode, image, command, checks }; });
+      commit(next => { belongs(next.repos, id, projectId).test = { mode, image, command, checks, ...(install ? { install } : {}), ...extra }; });
     },
     async diagnostics({ reply }) {
       return reply(200, { results: await diagnostics() });

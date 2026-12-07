@@ -92,7 +92,7 @@ export function command(file, args, { input, timeout = 30_000, maxBytes = 2_500_
     child.on('error', (/** @type {NodeJS.ErrnoException} */ error) => { failure = error.code === 'ENOENT' ? file + ' est introuvable.' : error.message; });
     child.on('close', code => {
       cancelTimeout();
-      if (failure || code !== 0) reject(new Error(failure || [includeOutputOnError && output.trim().slice(-14000), errors.trim()].filter(Boolean).join('\n') || file + ' a terminé avec le code ' + code + '.'));
+      if (failure || code !== 0) reject(Object.assign(new Error(failure || [includeOutputOnError && output.trim().slice(-14000), errors.trim()].filter(Boolean).join('\n') || file + ' a terminé avec le code ' + code + '.'), { exitCode: code }));
       else resolve(output);
     });
     child.stdin.end(input);

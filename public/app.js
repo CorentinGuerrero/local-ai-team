@@ -380,10 +380,20 @@ document.addEventListener('change', async event => {
     const source = form.querySelector('[data-dev-source]');
     if (source) {
       source.hidden = !event.target.checked;
-      const hasSource = event.target.checked && form.elements.source.value !== 'none';
+      const hasSource = event.target.checked && !['none', 'new'].includes(form.elements.source.value);
       form.elements.sourcePath.required = hasSource;
       form.elements.githubUrl.required = hasSource && form.elements.source.value === 'github';
     }
+    return;
+  }
+  if (event.target.name === 'source' && view.activeForm?.action === 'repo') {
+    const form = event.target.form;
+    const created = event.target.value === 'new';
+    form.querySelector('[data-new-repo]').hidden = !created;
+    form.elements.name.required = !created;
+    form.elements.path.required = !created;
+    form.querySelector('[name="name"]').placeholder = created ? 'Par défaut, le nom du projet' : 'organisation / dépôt';
+    form.querySelector('[name="path"]').closest('label').firstChild.textContent = created ? 'Dossier parent, ~/LocalAITeam par défaut' : 'Chemin local absolu';
     return;
   }
   if (event.target.name === 'source') {
@@ -394,10 +404,15 @@ document.addEventListener('change', async event => {
     form.elements.githubUrl.required = github;
     form.querySelector('[data-source-path]').hidden = !hasSource;
     form.elements.sourcePath.required = hasSource;
-    form.querySelector('[data-source-path] label').firstChild.textContent = github ? 'Dossier parent du clone' : 'Chemin du dossier Git';
+    const created = event.target.value === 'new';
+    form.querySelector('[data-new-source]').hidden = !created;
+    // A new repository goes to ~/LocalAITeam unless another parent folder is given.
+    form.elements.sourcePath.required = hasSource && !created;
+    form.querySelector('[data-source-path] label').firstChild.textContent = github || created ? 'Dossier parent' : 'Chemin du dossier Git';
     form.querySelector('[data-source-hint]').textContent = github
       ? 'Le dépôt sera cloné dans un nouveau sous-dossier portant son nom.'
-      : 'Choisis un dépôt déjà cloné ou saisis son chemin absolu.';
+      : created ? 'Laisse vide pour le créer dans ~/LocalAITeam. Le dossier du dépôt ne doit pas exister.'
+        : 'Choisis un dépôt déjà cloné ou saisis son chemin absolu.';
   }
   if (event.target.name === 'day') {
     dialog.querySelector('[data-fixed-time]').hidden = ['available', 'hourly'].includes(event.target.value);
@@ -498,7 +513,7 @@ document.addEventListener('submit', async event => {
       location.hash = config.action === 'run' ? workspaceRoute('activity') : 'changes';
       toast(missionToast(result.id, config.action === 'run' ? 'runs' : 'tasks'));
     } else toast(({ decision: 'Proposition écartée.', cancelDecision: 'Annulation enregistrée.', taskPublish: 'Publication terminée.', publishIssue: 'Issue créée sur GitHub.',
-      agentRemove: 'Agent supprimé.', lessonAdd: 'Leçon ajoutée à la mémoire.', scheduleRemove: 'Planification supprimée.', projectRemove: 'Projet supprimé.', repoRemove: 'Dépôt dissocié.' })[config.action] || 'Modifications enregistrées.');
+      agentRemove: 'Agent supprimé.', lessonAdd: 'Leçon ajoutée à la mémoire.', scheduleRemove: 'Planification supprimée.', projectRemove: 'Projet supprimé.', repoGithub: 'Dépôt relié à GitHub.', repoRemove: 'Dépôt dissocié.' })[config.action] || 'Modifications enregistrées.');
   } catch (error) {
     if (errorBox) {
       errorBox.textContent = error.message;

@@ -34,6 +34,9 @@ export function createAutomation(/** @type {import('./types.mjs').ServiceContext
       .map(id => belongs(getState().agents, id, project.id)).filter(Boolean);
     const reviewer = belongs(getState().agents, input.reviewer, project.id);
     const parallel = mode === 'merge' ? 1 : Number(input.parallel || 1);
+    if (mode !== 'manual' && configs.some(id => belongs(getState().repos, id, project.id)?.local)) {
+      throw new Error('Le workflow GitHub demande un dépôt sur GitHub : un dépôt local se pilote mission par mission.');
+    }
     if (mode !== 'manual') {
       if (!developers.length || !reviewer || !configs.length) throw new Error('Sélectionne au moins un développeur, un relecteur et un dépôt.');
       // An agent that develops and reviews in the same workflow could wait on itself through another mission.

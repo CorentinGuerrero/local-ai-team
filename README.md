@@ -148,6 +148,12 @@ npm start
 
 Ouvre [Local AI Team](http://127.0.0.1:4317) et choisis **Créer un projet**. Sélectionne un dossier Git déjà cloné, clone une URL GitHub dans un dossier parent ou ajoute un dépôt plus tard. Sur macOS, le bouton de sélection ouvre un dialogue. Ailleurs, saisis un chemin absolu. Le clone crée un sous-dossier portant le nom du dépôt et refuse d’écraser un dossier existant.
 
+Pour partir de zéro, choisis **Créer un nouveau dépôt**, à la création du projet ou plus tard dans **Dépôts → Ajouter un dépôt**. Local AI Team crée le dossier, initialise Git sur la branche `main` et enregistre un premier commit avec un README tiré de la description et un `.gitignore`. Le dépôt va dans `~/LocalAITeam`, ou dans `LOCAL_AI_TEAM_PROJECTS_DIR`, sauf si tu choisis un autre dossier parent. Son nom reprend celui du projet, en minuscules et sans accent. Tu n’as pas à choisir de langage : décris ce que tu veux construire dans un premier objectif. Tant que le dépôt ne contient que son README, le PM choisit la stack la plus simple adaptée à la description et la justifie dans son plan, que tu valides. Le développeur crée ensuite la structure minimale avec un premier test. Un dossier existant n’est jamais réutilisé.
+
+- **Avec GitHub** : coche **Créer aussi le dépôt sur GitHub**. Local AI Team lance `gh repo create --private` et pousse le premier commit. Le projet fonctionne ensuite comme un clone GitHub : workflow, issues et PR. Si GitHub refuse, le dossier créé est supprimé et rien n’est enregistré.
+- **Sans GitHub** : le dépôt reste sur ta machine. Les agents développent, testent et relisent comme d’habitude. Sur une mission prête, **Intégrer dans le dépôt** ajoute le commit relu à la branche `main`, comme une PR fusionnée, après ta validation. L’intégration se fait uniquement en avance rapide : si la branche a avancé ou si des modifications locales gênent, rien n’est changé et la mission l’explique. Le workflow GitHub, les issues et la publication automatique d’un objectif demandent GitHub.
+- **Relier à GitHub plus tard** : dans **Dépôts**, un dépôt local propose **Relier à GitHub**. Sans URL, `gh` crée un dépôt privé à ton nom ; avec l’URL d’un dépôt GitHub vide existant, la branche actuelle y est poussée. Le dépôt fonctionne ensuite comme un clone GitHub. Si l’envoi échoue, le dépôt reste local, sans remote à moitié configuré.
+
 - **Agents**. Installe le moteur que tu veux utiliser parmi Claude Code, Codex, GitHub Copilot et Ollama. Connecte-toi dans le CLI du fournisseur si nécessaire. Tu peux choisir le modèle par agent, mission ou planification. Pour Codex, les suggestions viennent du catalogue local du CLI lorsqu’il est disponible. Tu peux aussi saisir un identifiant ou laisser le CLI choisir son modèle par défaut.
 - **GitHub**. Pour accéder aux issues et aux PR, le remote `origin` du dépôt doit pointer sur `github.com`. Connecte GitHub CLI avec `gh auth login`. Pour cloner un dépôt privé en HTTPS, configure aussi l’authentification de Git, par exemple avec `gh auth setup-git`.
 - **Tests en conteneur**. Le moteur Docker ou Podman doit fonctionner et l’image choisie doit être disponible localement. `npm run doctor` vérifie la disponibilité des outils, l’authentification de GitHub CLI et l’accès au moteur.
@@ -219,6 +225,41 @@ L’accueil rassemble les décisions de tes projets et suit les fusions GitHub. 
 ## Équipe et scripts de départ
 
 Dans **Agents**, choisis un script Product Manager, Développeur, Tech Lead, QA ou Expert technique, puis adapte le rôle et les instructions au projet. Ces scripts sont des consignes éditables pour le modèle. Un agent peut être limité à certains dépôts. Sur Mac, Local AI Team empêche la mise en veille automatique pendant qu’un agent travaille, car elle interrompt ses appels. Un Mac dont le capot est fermé, ou dont l’écran est déjà éteint sur batterie, peut quand même s’endormir. Le temps de veille ne compte pas dans le délai des CLI. `LOCAL_AI_TEAM_KEEP_AWAKE=off` désactive ce comportement. Le délai maximal par appel au CLI vaut 5 minutes par défaut et se règle par agent (1 à 60 minutes), utile pour les missions où le développeur réécrit plusieurs fichiers. Un agent, une planification ou un projet se supprime depuis sa fenêtre de configuration, sauf pendant une mission en cours ou si le workflow GitHub l’utilise.
+
+### Tests détectés automatiquement
+
+Quand une mission arrive sur un dépôt sans commande de test, Local AI Team la déduit des fichiers à la racine du commit proposé, puis l’enregistre pour les missions suivantes. Un dépôt qui réunit plusieurs projets dans des sous-dossiers (monorepo) n’est pas encore reconnu : configure ses tests à la main dans **Tests et CI**.
+
+| Fichier | Commande | Image en conteneur |
+| --- | --- | --- |
+| `package.json` avec un script `test` | `npm test` | `node:22-alpine` |
+| `pom.xml` | `mvn -q test` | `maven:3-eclipse-temurin-21` |
+| `build.gradle` ou `build.gradle.kts` | `./gradlew test` ou `gradle test` | `gradle:8-jdk21` |
+| `go.mod` | `go test ./...` | `golang:1-alpine` |
+| `Cargo.toml` | `cargo test` | `rust:1-slim` |
+| `pyproject.toml`, `setup.py`, `requirements.txt` ou des fichiers `test_*.py` | `python3 -m pytest` si pytest est déclaré, sinon `unittest` | `python:3.12-slim` |
+
+Un dépôt créé par Local AI Team lance ces tests sur cette machine. Tout autre dépôt les lance dans un conteneur sans réseau, avec l’image indiquée, car personne n’a vérifié son code. Le journal signale la détection, et **Tests et CI** la montre : ton propre réglage la remplace et n’est jamais écrasé.
+
+### Installation des dépendances
+
+Le champ **Installation des dépendances** de **Tests et CI** lance une commande avant les tests, avec accès au réseau. La valeur `auto` lit les fichiers du commit :
+
+- `package.json` avec des dépendances : `npm ci` s’il y a un `package-lock.json`, sinon `npm install`, toujours avec `--ignore-scripts` ;
+- `requirements.txt` ou `requirements-dev.txt` : un environnement `.venv`, puis `pip install --only-binary=:all:`, placé en tête du `PATH` pendant les tests ;
+- rien de déclaré : rien n’est installé.
+
+Les paquets sont choisis par les agents : ils sont installés sans exécuter leur code d’installation, et le tech lead vérifie le nom et l’utilité de chaque nouvelle dépendance en revue. Un paquet qui a besoin de ses scripts d’installation demande une commande écrite à la main, par exemple `npm ci`. Le résultat est gardé en cache tant que ces fichiers ne changent pas : les 8 installations les plus récentes, dans la limite de 2 Go, réglable avec `LOCAL_AI_TEAM_DEPS_CACHE_MB`. En conteneur, l’installation tourne dans un premier conteneur avec réseau, et les tests dans un second sans réseau.
+
+Maven, Gradle, Go et Cargo téléchargent eux-mêmes leurs dépendances quand les tests tournent sur cette machine. En conteneur, `auto` les télécharge avant, dans un dossier gardé en cache, sans lancer de test : Maven passe Surefire sur un filtre qui ne trouve aucun test, Gradle résout toutes ses configurations, Go compile ses tests sans les lancer, Cargo lance `cargo fetch`.
+
+Un dépôt créé par Local AI Team reçoit `auto` avec ses tests détectés. Pour les autres, c’est toi qui l’actives.
+
+### Outil absent de cette machine
+
+Pour un dépôt créé par Local AI Team, si l’outil du projet manque, par exemple Go, les tests passent dans son image officielle. Local AI Team ne télécharge cette image qu’après ton accord, donné une fois dans **Tests et CI**, et seulement pour les images du tableau ci-dessus. **Mieux vaut installer l’outil** (`brew install go`) puis choisir **Sur cette machine** : les tests sont plus rapides, sans image de plusieurs centaines de Mo, et tu peux lancer le projet toi-même. Les messages de l’app le rappellent.
+
+Le PM sait quels outils sont installés quand il choisit la stack d’un dépôt neuf, et il préfère l’un d’eux. Une commande introuvable sur cette machine est signalée comme un problème d’environnement : le développeur ne tente pas de corriger un code qui n’y est pour rien.
 
 ### Compétences des agents
 
