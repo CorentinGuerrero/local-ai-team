@@ -309,7 +309,7 @@ function otherPage(notes) {
   switch (view.page) {
     case 'discussions': {
       const threads = items('runs').filter(run => run.discussion?.id === run.id);
-      return heading('Discussions', hasDev() ? 'Pose une question à l’équipe, puis transforme une décision en mission.' : 'Pose une question à un agent. Il répond en lecture seule et propose des actions à valider.', button('Nouvelle discussion', 'discussion-new', 'plus', 'primary')) +
+      return heading('Discussions', hasDev() ? 'Pose une question à l’équipe, puis transforme une décision en mission.' : 'Pose une question à un agent. Il ne modifie rien seul : il propose des actions, événements compris, que tu valides dans la boîte de réception.', button('Nouvelle discussion', 'discussion-new', 'plus', 'primary')) +
         '<section class="panel">' + (threads.length ? '<div class="rows">' + threads.map(run => {
           const status = discussionTurns(run.id)[0].status;
           return '<a class="data-row interactive" href="#' + detailRoute('discussion', run.id) + '"><span class="tile mint">' + icon('chat') +

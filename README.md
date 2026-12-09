@@ -72,7 +72,7 @@ Avec le code mode, l’agent rassemble d’abord la matière utile (journal, mé
 
 Dans l’assistant et le module Communication, un agent peut activer **Code mode** dans sa configuration. Au lieu de recevoir toutes les données dans son contexte, il écrit un court script JavaScript qui lit l’API de capacités, filtre et résume, puis renvoie seulement ce qui sert à la tâche. Pour trier 200 éléments, le modèle ne voit que les quelques lignes retenues.
 
-Dans une **discussion**, l’agent en code mode écrit un script à chaque message avant de répondre : pour une question sur un fil de mails, il cherche les mails concernés, puis répond à partir du résultat. Ce script ne dispose que des fonctions de lecture : il ne peut ni étiqueter, ni préparer de brouillon, ni créer de proposition. Les mails confidentiels restent exclus, et le script s’affiche sous la réponse. S’il échoue, l’agent le dit au lieu de répondre sans les mails.
+Dans une **discussion**, l’agent en code mode écrit un script à chaque message avant de répondre : pour une question sur un fil de mails, il cherche les mails concernés, puis répond à partir du résultat. Ce script ne dispose que des fonctions de lecture et, sur demande explicite de la personne, de `calendar.proposeEvent` : elle dépose une proposition d’événement dans la boîte de réception, où la validation reste humaine. Le module `github` reste réservé à Dev. Le script ne peut ni étiqueter, ni préparer de brouillon, ni créer d’autre proposition. Les mails confidentiels restent exclus, et le script s’affiche sous la réponse. S’il échoue, l’agent le dit au lieu de répondre sans les mails.
 
 Le script s’exécute dans un bac à sable ([sandbox.mjs](sandbox.mjs)) :
 
