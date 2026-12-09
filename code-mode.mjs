@@ -55,10 +55,11 @@ export async function gatherWithScript({ agent, task, context, capabilities, att
     { script: { code: last.code, attempts, error: last.error } });
 }
 
-// What a discussion may call: reading only. Proposals, labels and drafts belong to missions, which the person validates.
-const writing = /^(propose|label$|draft)/;
+// What a discussion may call: reading, plus issue and event proposals, which only queue an item the person validates
+// in the inbox. Labels, drafts and other proposals belong to missions.
+const writing = /^(propose(?!(Issue|Event)$)|label$|draft)/;
 
-/** The same capabilities without the functions that propose, label or draft. */
+/** The same capabilities without the functions that label, draft or propose, except issue and event proposals. */
 export function readOnlyCapabilities(capabilities) {
   return Object.fromEntries(Object.entries(capabilities || {}).map(([module, methods]) => [module, methods && typeof methods === 'object'
     ? Object.fromEntries(Object.entries(methods).filter(([name, value]) => typeof value !== 'function' || !writing.test(name))) : methods])

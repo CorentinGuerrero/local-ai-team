@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
-import { extractScript, gatherWithScript, scriptRecord } from '../code-mode.mjs';
+import { extractScript, gatherWithScript, readOnlyCapabilities, scriptRecord } from '../code-mode.mjs';
 import { capabilityMethods, runScript, sandboxBackend } from '../sandbox.mjs';
 
 const quickjsEnv = { ...process.env, LOCAL_AI_TEAM_SANDBOX: 'quickjs' };
@@ -64,6 +64,21 @@ for (const [backend, env] of backends) {
     await assert.rejects(run("return api.mail.send('x');"), /api\.mail n’existe pas dans ce contexte\. Modules disponibles : inbox, memory/);
   });
 }
+
+test('a discussion keeps reading and issue or event proposals, and loses every other write', () => {
+  const noop = () => {};
+  const readable = readOnlyCapabilities({
+    github: { list: noop, proposeIssue: noop },
+    calendar: { availability: noop, proposeEvent: noop },
+    mail: { search: noop, label: noop, draftReply: noop },
+    graph: { proposeLink: noop },
+    inbox: { propose: noop },
+    posts: { proposeDraft: noop },
+    empty: {},
+  });
+  assert.deepEqual(capabilityMethods(readable), ['github.list', 'github.proposeIssue', 'calendar.availability', 'calendar.proposeEvent', 'mail.search']);
+  assert.deepEqual(readOnlyCapabilities(undefined), {});
+});
 
 test('a script reaches only the listed API functions, and writes go through proposals', async () => {
   assert.deepEqual(capabilityMethods(capabilities), ['inbox.list', 'inbox.propose', 'memory.read']);
