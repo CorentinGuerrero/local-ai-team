@@ -385,7 +385,7 @@ const capabilitiesFor = createCapabilities({ getState, commit, now, required, sc
 const communication = createCommunication({ getState, commit, now, notify, addJournal, capabilitiesFor });
 // Decisions taken in the inbox on proposals that have their own effect: graph links, post drafts.
 function onDecision(item, status, next) {
-  if (item.kind === 'graph.link' && status === 'accepted') assistant.applyProposal(item);
+  if (['graph.link', 'calendar.event'].includes(item.kind) && status === 'accepted') assistant.applyProposal(item);
   if (item.kind === 'post.draft') communication.decide(next, item, status);
 }
 const { repo, repoRemove, repoTest, repoGithub, ...projects } = projectsActions({ serverMode: auth.serverMode, clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory: memory.clear, automationPolls, activeTask, tick });

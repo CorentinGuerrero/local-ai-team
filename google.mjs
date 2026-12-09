@@ -1,12 +1,13 @@
 // Google OAuth (authorization code with PKCE) and the calls of the mail and calendar providers.
-// The scopes allow reading mail, creating drafts and reading the calendar. Sending is never called:
-// there is no function here that reaches the Gmail send endpoints.
+// The scopes allow reading mail, creating drafts, reading the calendar and creating events (only after
+// validation in the inbox). Sending is never called: there is no function here that reaches the Gmail send endpoints.
 import { createHash, randomBytes } from 'node:crypto';
 
 export const googleScopes = Object.freeze([
   'https://www.googleapis.com/auth/gmail.readonly',
   'https://www.googleapis.com/auth/gmail.compose',
   'https://www.googleapis.com/auth/calendar.readonly',
+  'https://www.googleapis.com/auth/calendar.events',
 ]);
 const authorizeEndpoint = 'https://accounts.google.com/o/oauth2/v2/auth';
 const tokenEndpoint = 'https://oauth2.googleapis.com/token';
@@ -115,6 +116,9 @@ export function googleClient(accessToken) {
     read: async id => normalizeMessage(await call(gmail + '/messages/' + encodeURIComponent(id) + '?format=full')),
     thread: async id => ((await call(gmail + '/threads/' + encodeURIComponent(id) + '?format=full')).messages || []).map(normalizeMessage),
     createDraft: (raw, threadId) => call(gmail + '/drafts', { method: 'POST', body: JSON.stringify({ message: { raw, ...(threadId ? { threadId } : {}) } }) }),
+    /** Creates an event on the primary calendar; guests are invited by Google when there are any. */
+    createEvent: ({ title, start, end, attendees = [], text = '' }) => call(calendar + '/events?' + new URLSearchParams({ sendUpdates: attendees.length ? 'all' : 'none' }),
+      { method: 'POST', body: JSON.stringify({ summary: title, description: text, start: { dateTime: start }, end: { dateTime: end }, attendees: attendees.map(email => ({ email })) }) }),
     async events(from, to, max) {
       const listed = await call(calendar + '/events?' + new URLSearchParams({ timeMin: from, timeMax: to, singleEvents: 'true', orderBy: 'startTime', maxResults: String(max) }));
       return (listed.items || []).filter(item => item.status !== 'cancelled').map(item => ({ id: item.id, title: item.summary || '(sans titre)',

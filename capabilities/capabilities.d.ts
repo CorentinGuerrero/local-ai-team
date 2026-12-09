@@ -83,7 +83,7 @@ export interface CalendarCapability {
   /** Defaults to the next 7 days. */
   events(input?: { from?: string; to?: string; max?: number }): Promise<CalendarEvent[]>;
   availability(input?: { from?: string; to?: string }): Promise<{ busy: { start: string; end: string }[]; free: { start: string; end: string }[] }>;
-  /** Proposes an event; the person creates it from the inbox. */
+  /** Queues the event for validation in the inbox; Google Calendar is only written once it is accepted. */
   proposeEvent(input: { title: string; start: string; end: string; attendees?: string[]; text?: string }): { id: string };
 }
 
