@@ -31,7 +31,7 @@ Le service prépare une API interne par projet ou assistant et par agent via `ca
 | `journal` | Projets et assistant | `list()` lit les entrées récentes accessibles. |
 | `github` | Dev | `readIssue(repoId, number)` lit une issue. `proposeIssue({ repoId, title, text })` prépare un brouillon dans la boîte de réception. |
 | `mail` | Assistant, compte connecté | `search`, `read`, `thread`, `label` (étiquette locale), `draft` et `draftReply` (brouillons Gmail), `followUps()`. Aucune fonction d’envoi. |
-| `calendar` | Assistant, compte connecté | `events`, `availability`. `proposeEvent` dépose un lien de création à valider. |
+| `calendar` | Assistant, compte connecté | `events`, `availability`. `proposeEvent` dépose une proposition dans la boîte de réception : l’événement n’est créé dans Google Agenda (avec invitation des participants) qu’une fois la proposition acceptée, le lien de création pré-rempli restant disponible en repli. |
 | `posts` | Communication | `list`, `examples` (textes validés), `check` (tics d’écriture), `formats`. `proposeDraft({ format, idea })` lance un brouillon à relire. Aucune fonction de publication. |
 | `graph` | Assistant, compte connecté | `contact(email)`, `neighbors(entité, { limit, since })`. `proposeLink` dépose un lien à valider. |
 

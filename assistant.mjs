@@ -200,6 +200,18 @@ export function createAssistant({ directory, env = process.env, getState, now, r
     },
     /** Applies an accepted proposal whose effect stays local to the assistant. */
     applyProposal(item) {
+      if (item.kind === 'calendar.event' && item.event) {
+        // Created through the API only now that the person validated; any failure leaves the creation link in the item as fallback.
+        // The returned promise never rejects.
+        return (async () => {
+          try {
+            const created = await provider().client.createEvent(item.event);
+            journal({ title: 'Événement créé dans Google Agenda', detail: item.event.title + ' · ' + item.event.start + (created.htmlLink ? ' · ' + created.htmlLink : '') });
+          } catch (error) {
+            journal({ title: 'Événement non créé dans Google Agenda', detail: item.title + ' · ' + String(error.message).slice(0, 300) + ' · utilise le lien de création de la proposition.' });
+          }
+        })();
+      }
       if (item.kind !== 'graph.link') return;
       const { source, relation, target } = item.link || {};
       store.link(entityFor(source), relation, entityFor(target), now(), 'agent');
@@ -289,7 +301,9 @@ export function createAssistant({ directory, env = process.env, getState, now, r
             const link = 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text: String(title || ''),
               dates: stamp(begin) + '/' + stamp(finish), add: [].concat(attendees).join(','), details: String(text || '').slice(0, 1500) });
             return enqueue('calendar.event', { title, text: (text ? text + '\n\n' : '') + 'Du ' + begin.toISOString() + ' au ' + finish.toISOString() +
-              (attendees.length ? '\nParticipants : ' + [].concat(attendees).join(', ') : '') + '\n\n[Créer l’événement dans Google Agenda](' + link + ')' });
+              (attendees.length ? '\nParticipants : ' + [].concat(attendees).join(', ') : '') + '\n\n[Créer l’événement dans Google Agenda](' + link + ')' },
+            item => { item.event = { title: String(title || '').slice(0, 300), start: begin.toISOString(), end: finish.toISOString(),
+              attendees: [].concat(attendees).map(normalizeAddress).filter(Boolean), text: String(text || '').slice(0, 5000) }; });
           },
         },
         graph: {

@@ -26,7 +26,7 @@ const gmailMessage = (message, full) => ({ id: message.id, threadId: message.thr
 test('the personal assistant connects Google, triages mail into drafts, follows up and keeps a validated contact graph', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-assistant-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const google = { tokens: [], revoked: [], drafts: [], calls: [] };
+  const google = { tokens: [], revoked: [], drafts: [], calls: [], created: [], refuseEvents: false };
   const contexts = [];
   t.mock.method(globalThis, 'fetch', async (input, options = {}) => {
     const url = new URL(String(input));
@@ -36,7 +36,7 @@ test('the personal assistant connects Google, triages mail into drafts, follows 
       google.tokens.push(Object.fromEntries(params));
       if (params.get('grant_type') === 'authorization_code' && params.get('code') !== 'code-ok') return Response.json({ error: 'invalid_grant' }, { status: 400 });
       return Response.json({ access_token: 'access-' + google.tokens.length, expires_in: 3600, refresh_token: 'refresh-secret-123',
-        scope: 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/calendar.readonly' });
+        scope: 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events' });
     }
     if (url.href === 'https://oauth2.googleapis.com/revoke') {
       google.revoked.push(new URLSearchParams(options.body).get('token'));
@@ -55,6 +55,11 @@ test('the personal assistant connects Google, triages mail into drafts, follows 
         return Response.json({ id: 'draft-' + google.drafts.length });
       }
       return Response.json({ error: { message: 'Route inconnue ' + path } }, { status: 404 });
+    }
+    if (url.hostname === 'www.googleapis.com' && url.pathname.endsWith('/events') && options.method === 'POST') {
+      google.created.push({ query: url.search, body: JSON.parse(options.body) });
+      if (google.refuseEvents) return Response.json({ error: { message: 'Insufficient Permission' } }, { status: 403 });
+      return Response.json({ id: 'new-event', htmlLink: 'https://calendar.google.com/event?eid=new' });
     }
     if (url.hostname === 'www.googleapis.com' && url.pathname.endsWith('/events')) {
       return Response.json({ items: [{ id: 'e1', summary: 'Point devis', start: { dateTime: new Date(Date.now() + 2 * hour).toISOString() },
@@ -148,7 +153,7 @@ return due.map(item => item.subject);`,
   const consent = new URL(url);
   assert.equal(consent.origin + consent.pathname, 'https://accounts.google.com/o/oauth2/v2/auth');
   assert.equal(consent.searchParams.get('code_challenge_method'), 'S256');
-  assert.equal(consent.searchParams.get('scope'), 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/calendar.readonly');
+  assert.equal(consent.searchParams.get('scope'), 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events');
   const forged = await request('/oauth/google/callback?state=forged&code=code-ok');
   assert.equal(forged.status, 302);
   assert.match((await state()).assistant.connection.error, /inconnue ou expirée/);
@@ -256,6 +261,31 @@ return due.map(item => item.subject);`,
   // Calendar events proposed by an agent become an inbox item with a creation link, nothing is written.
   const event = capabilities.calendar.proposeEvent({ title: 'Signature', start: '2026-12-10T10:00:00Z', end: '2026-12-10T11:00:00Z', attendees: ['ana@client.fr'] });
   assert.match((await state()).inbox.find(item => item.id === event.id).text, /calendar\.google\.com\/calendar\/render\?action=TEMPLATE/);
+  assert.equal(google.created.length, 0);
+  assert.throws(() => capabilities.calendar.proposeEvent({ title: 'Inversé', start: '2026-12-10T11:00:00Z', end: '2026-12-10T10:00:00Z' }), /début et une fin valides/);
+  await action('decision', { id: event.id, status: 'accepted' });
+  for (let attempt = 0; attempt < 100 && !google.created.length; attempt++) await delay(10);
+  assert.equal(google.created.length, 1);
+  assert.equal(google.created[0].query, '?sendUpdates=all');
+  assert.deepEqual(google.created[0].body, { summary: 'Signature', description: '', start: { dateTime: '2026-12-10T10:00:00.000Z' },
+    end: { dateTime: '2026-12-10T11:00:00.000Z' }, attendees: [{ email: 'ana@client.fr' }] });
+  // Dismissed, or refused by Google (scope not granted yet): nothing is created, the link stays available.
+  const dismissed = capabilities.calendar.proposeEvent({ title: 'Écarté', start: '2026-12-11T10:00:00Z', end: '2026-12-11T11:00:00Z' });
+  await action('decision', { id: dismissed.id, status: 'dismissed' });
+  google.refuseEvents = true;
+  const refused = capabilities.calendar.proposeEvent({ title: 'Refusé', start: '2026-12-12T10:00:00Z', end: '2026-12-12T11:00:00Z' });
+  await action('decision', { id: refused.id, status: 'accepted' });
+  for (let attempt = 0; attempt < 100 && google.created.length < 2; attempt++) await delay(10);
+  assert.equal(google.created.length, 2);
+  assert.equal(google.created[1].query, '?sendUpdates=none');
+  let refusedState = await state();
+  for (let attempt = 0; attempt < 100 && !refusedState.journal.some(entry => entry.title === 'Événement non créé dans Google Agenda'); attempt++) {
+    await delay(10);
+    refusedState = await state();
+  }
+  assert.match(refusedState.inbox.find(item => item.id === refused.id).text, /calendar\.google\.com\/calendar\/render/);
+  assert.ok(refusedState.journal.some(entry => entry.title === 'Événement non créé dans Google Agenda' && /Refusé/.test(entry.detail) && /Insufficient Permission/.test(entry.detail)));
+  assert.ok(!refusedState.journal.some(entry => entry.title === 'Événement non créé dans Google Agenda' && /Signature/.test(entry.detail)));
   const { free, busy } = await capabilities.calendar.availability({ from: new Date().toISOString(), to: new Date(Date.now() + 6 * hour).toISOString() });
   assert.equal(busy.length, 1);
   assert.equal(free.length, 2);
