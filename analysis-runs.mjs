@@ -217,9 +217,9 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
           issueError });
         const question = run.objective && next.runs.find(item => item.id === id).objective.question;
         if (question) notify({ project: project.name, title: 'Arbitrage attendu · ' + title, detail: question, path: 'objectif/' + project.id + '/' + id });
-        else if (security && (!scheduled || finalProposals.length)) notify({ project: project.name, title: 'Rapport de sécurité dans la boîte de réception', path: 'inbox' });
+        else if (security && (!scheduled || finalProposals.length)) notify({ project: project.name, title: 'Rapport de sécurité dans la boîte de réception', path: 'inbox/' + project.id + '/' + result.id });
         if (!security) addJournal(next, project.id, { kind: 'analysis', agent: agent.id, title: '« ' + title + ' » rendue par ' + agent.name,
-          attention: !run.objective && (!scheduled || finalProposals.length > 0), path: dev ? 'inbox' : 'inbox/' + project.id + '/' + result.id,
+          attention: !run.objective && (!scheduled || finalProposals.length > 0), path: 'inbox/' + project.id + '/' + result.id,
           detail: issueDrafts.length ? issueDrafts.length + ' proposition(s) d’issue' : issueError, repo: repos.length === 1 ? repos[0].id : undefined });
         if (!security) addLessons(next, project.id, analysisLessons(text), { agent: agent.id, origin: title, repo: repos.length === 1 ? repos[0].id : undefined });
       });

@@ -106,7 +106,7 @@ export function createCommunication({ getState, commit, now, notify, addJournal,
         next.inbox.unshift(item);
         addJournal(next, projectId, { kind: 'communication', agent: agent.id, title: 'Brouillon prêt · ' + draft.title, attention: true, path: 'inbox/' + projectId + '/' + item.id });
       });
-      notify({ project: project.name, title: 'Brouillon à relire · ' + draft.title, path: 'communication' });
+      notify({ project: project.name, title: 'Brouillon à relire · ' + draft.title, path: 'communication/' + projectId });
     } catch (error) {
       commit(next => {
         const current = find(next, id, projectId);

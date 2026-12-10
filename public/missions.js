@@ -65,7 +65,7 @@ function goalRows(goals, decisions = false) {
 function objectivePage(run) {
   const goal = run.objective;
   const task = items('tasks').find(item => item.id === goal.task);
-  return (goal.discussionId ? route(detailRoute('discussion', goal.discussionId), 'Revenir à la discussion') : route('objectives', 'Tous les objectifs')) + heading(run.title, goalState(run)[1],
+  return (goal.discussionId ? route(detailRoute('discussion', goal.discussionId), 'Revenir à la discussion') : route('work', 'Tous les travaux')) + heading(run.title, goalState(run)[1],
     !isPreview && goalState(run)[0] === 'decision' ? button('Annuler l’objectif', 'goal-cancel', '', 'secondary', run.id) : '') +
     section('Brief', [run.agent, goal.developer, goal.reviewer].map(id => esc(jobAgent(id)?.name || 'Agent supprimé')).join(' → '),
       prose(run.instructions) + (goal.criterion ? '<p><strong>Critère de réussite</strong></p><p>' +
@@ -167,7 +167,7 @@ function taskDetail(task) {
     : /modèle|model|cli|ollama/i.test(failure) ? 'Vérifie le moteur et le modèle de l’agent avant de relancer.'
     : task.publication ? 'Les liens déjà publiés sont conservés. Reprends la publication depuis cette page.'
     : 'Consulte les résultats et la revue disponibles ci-dessous avant de relancer la mission.';
-  return (task.objectiveId ? route(detailRoute('objectif', task.objectiveId), 'Revenir à l’objectif') : route('changes', 'Toutes les missions')) + heading(task.title, [label, 'Passage ' + task.attempt, task.developerModelUsed, task.reviewerModelUsed].filter(Boolean).join(' · ')) +
+  return (task.objectiveId ? route(detailRoute('objectif', task.objectiveId), 'Revenir à l’objectif') : route('work', 'Tous les travaux')) + heading(task.title, [label, 'Passage ' + task.attempt, task.developerModelUsed, task.reviewerModelUsed].filter(Boolean).join(' · ')) +
     '<div class="panel task-detail"><ol class="timeline">' + (task.events || []).map(event =>
       '<li><time>' + esc(dateLabel(event.date)) + '</time> · ' + esc(event.label) + '</li>').join('') + '</ol>' + (task.error ? '<p class="form-error">' + esc(task.error) + '</p>' : '') +
     (blocked ? '<p class="note">' + esc(recovery) + '</p>' + button('Diagnostic local', 'diagnostics', 'check') +

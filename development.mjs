@@ -46,6 +46,33 @@ const noChange = summary => {
   return Object.assign(new Error('Le développeur a terminé sans modification' + (explanation ? ' : ' + explanation : '.')), { noChange: true, explanation });
 };
 
+export const developmentModes = ['auto', 'workspace', 'agentic', 'files'];
+
+/**
+ * Turns the development mode of an agent into the flags used by `develop`. Agents saved before the
+ * modes keep their own flags. In auto, Codex works natively in a Git copy for a single repository:
+ * its sandbox has no network. Everything else goes through the step-by-step tool loop, which runs
+ * the tests when the repository has a container. Claude Code's native mode, whose isolation is
+ * weaker, is only used when chosen.
+ */
+export function resolveDevelopment(developer, repoCount) {
+  if (!developer?.developmentMode) return developer;
+  const { agenticDevelopment, workspaceDevelopment, ...rest } = developer;
+  const mode = developer.developmentMode === 'auto'
+    ? developer.cli === 'codex' && repoCount === 1 ? 'workspace' : 'agentic'
+    : developer.developmentMode;
+  return { ...rest, workspaceDevelopment: mode === 'workspace', agenticDevelopment: mode === 'agentic' };
+}
+
+/**
+ * A retry that follows a call timeout doubles the timeout for this mission (5, 10, 20 min… up to 60).
+ * The CLI, native Codex and Ollama word their timeouts differently.
+ */
+export const nextTimeoutBoost = previous => /dépassé le délai|délai dépassé/i.test(previous?.error || '')
+  ? Math.min(12, (previous.timeoutBoost || 1) * 2) : previous?.timeoutBoost;
+/** Raises the call timeout of an agent by the boost of its mission, up to 60 minutes. */
+export const escalatedTimeout = (agent, boost = 1) => boost > 1 ? { ...agent, timeoutMinutes: Math.min(60, (agent.timeoutMinutes || 5) * boost) } : agent;
+
 export function usesNativeDevelopment(developer, repoCount) {
   return developer.workspaceDevelopment && repoCount === 1 && ['codex', 'claude'].includes(developer.cli);
 }

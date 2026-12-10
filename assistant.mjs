@@ -11,7 +11,7 @@ export const linkRelations = Object.freeze({ project: 'concerne le projet', coll
 const day = 86_400_000;
 const clip = (text, max) => String(text || '').length > max ? String(text).slice(0, max) + '\n… tronqué.' : String(text || '');
 
-/** @param {{ directory: string, env?: any, getState: () => any, now: () => string, redirectUri: string, journal: (entry: { title: string, detail?: string }) => void }} options */
+/** @param {{ directory: string, env?: any, getState: () => any, now: () => string, redirectUri: string, journal: (entry: { title: string, detail?: string, attention?: boolean, path?: string }) => void }} options */
 export function createAssistant({ directory, env = process.env, getState, now, redirectUri, journal }) {
   const store = openAssistantStore(directory, env);
   const pending = new Map();
@@ -45,8 +45,11 @@ export function createAssistant({ directory, env = process.env, getState, now, r
     try {
       const fresh = await refreshAccess({ clientId, clientSecret, refreshToken: store.open(row.token) });
       access.set(id, { token: fresh.access_token, expires: Date.now() + Number(fresh.expires_in || 3600) * 1000 });
+      if (row.error) store.accountError(id, null);
       return fresh.access_token;
     } catch (error) {
+      // The first failure tells the person at once: routines would otherwise fail in silence until they look.
+      if (!row.error) journal({ title: 'Compte Google à reconnecter', detail: row.email + ' · ' + error.message, attention: true, path: 'assistant/accounts' });
       store.accountError(id, error.message);
       throw error;
     }
@@ -136,6 +139,40 @@ export function createAssistant({ directory, env = process.env, getState, now, r
         labels: mailLabels, connection };
     },
     connectionResult(error) { connection = { date: now(), error }; },
+    /**
+     * Checks each step of the Google setup and says which one to fix: the client, the account, then a
+     * real call to Gmail and to Google Agenda (an API left disabled in Google Cloud answers 403).
+     * @returns {Promise<{ label: string, ok: boolean, detail: string }[]>}
+     */
+    async checkGoogle() {
+      const google = googleSettings();
+      const checks = [{ label: 'Client OAuth', ok: Boolean(google.clientId && google.clientSecret),
+        detail: google.clientId && google.clientSecret ? google.clientId : 'Renseigne le Client ID et le secret.' }];
+      const current = account();
+      checks.push({ label: 'Compte connecté', ok: Boolean(current), detail: current ? current.email : 'Connecte ton compte Google.' });
+      if (!checks.every(check => check.ok)) return checks;
+      const client = googleClient(() => token(current.id));
+      const disabled = (error, api) => /HTTP 403/.test(error.message) && /has not been used|disabled|SERVICE_DISABLED|accessNotConfigured/i.test(error.message)
+        ? 'Active ' + api + ' dans Google Cloud Console (API et services › Bibliothèque), attends une minute, puis vérifie à nouveau.' : error.message;
+      try {
+        await token(current.id);
+        checks.push({ label: 'Autorisation', ok: true, detail: 'Jeton valide.' });
+      } catch (error) {
+        checks.push({ label: 'Autorisation', ok: false, detail: error.message + ' Si l’application est en statut « Testing », publie-la depuis l’écran de consentement, puis reconnecte le compte.' });
+        return checks;
+      }
+      for (const [label, api, probe] of /** @type {[string, string, () => Promise<unknown>][]} */ ([
+        ['Gmail', 'Gmail API', () => client.profile()],
+        ['Google Agenda', 'Google Calendar API', () => client.events(new Date().toISOString(), new Date(Date.now() + 86_400_000).toISOString(), 1)]])) {
+        try {
+          await probe();
+          checks.push({ label, ok: true, detail: 'Accessible.' });
+        } catch (error) {
+          checks.push({ label, ok: false, detail: disabled(error, api) });
+        }
+      }
+      return checks;
+    },
     saveGoogleClient({ clientId, clientSecret }) {
       if (googleSettings().fromEnv) throw new Error('Le client Google est défini par les variables d’environnement.');
       const id = String(clientId || '').trim();

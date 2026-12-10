@@ -98,8 +98,7 @@ async function api(command) {
       const { name, role, cli, instructions, repoScope } = command;
       const repoIds = repoScope === 'selected' ? Object.keys(command).filter(key => key.startsWith('repo:')).map(key => key.slice(5)) : null;
       if (repoIds && !repoIds.length) throw new Error('Sélectionne au moins un dépôt.');
-      put('agents', { name, role, cli, instructions, repoIds, agenticDevelopment: command.agenticDevelopment === 'on',
-        workspaceDevelopment: ['codex', 'claude'].includes(cli) && command.workspaceDevelopment === 'on',
+      put('agents', { name, role, cli, instructions, repoIds, developmentMode: command.developmentMode || 'auto',
         tokenRates: command.inputTokenRate && command.outputTokenRate ? { input: Number(command.inputTokenRate), output: Number(command.outputTokenRate) } : null, model: command.model || '', githubBacklog: command.githubBacklog === 'on', timeoutMinutes: Number(command.timeoutMinutes) || null, createIssues: command.createIssues === 'on' });
       break;
     }
@@ -164,6 +163,24 @@ async function api(command) {
       by('tasks', task.id).objectiveId = run.id;
       previewSave();
       return task;
+    }
+    case 'ask': {
+      const request = classifyRequest(command.text, { dev: (project.modules ?? ['dev']).includes('dev'), intent: command.intent });
+      if (request.kind === 'question') throw new Error('Les discussions sont disponibles dans le service local. Formule une demande d’évolution pour l’essayer ici.');
+      const team = defaultTeam(store.agents.filter(agent => agent.project === project.id));
+      const repo = requestRepo(store.repos.filter(item => item.project === project.id), command.text, request.origin || '');
+      if (!team.developer || !team.reviewer || !repo) throw new Error('Associe un dépôt et deux agents à ce projet.');
+      if (request.kind !== 'objective') {
+        const task = await api({ action: 'task', project: project.id, kind: request.kind === 'pull' ? 'pull' : 'code', number: request.number,
+          title: '#' + request.number + ' · Issue d’exemple', developer: team.developer.id, reviewer: team.reviewer.id, repo: repo.id, ['repo:' + repo.id]: 'on' });
+        return { kind: 'mission', id: task.id };
+      }
+      const run = { id: 'goal-' + Date.now(), project: project.id, title: requestTitle(command.text), agent: team.planner.id, status: 'done', date: new Date().toISOString(),
+        trigger: 'Manuel', instructions: command.text, objective: { repo: repo.id, developer: team.developer.id, reviewer: team.reviewer.id, mode: 'manual',
+          plan: '1. Reprendre la demande dans le dépôt ' + repo.name + '.\n2. Ajouter un test qui la vérifie.', question: '' } };
+      store.runs.unshift(run);
+      previewSave();
+      return { kind: 'objective', id: run.id };
     }
     case 'diagnostics': return { results: ['Aperçu hors ligne · lance npm run doctor dans le projet réel.'] };
     case 'openPullRequests':

@@ -2,6 +2,16 @@ import { chosenSkills } from '../skills.mjs';
 import { hasDev, workContext, isAssistant } from '../project-modules.mjs';
 import { randomUUID } from 'node:crypto';
 import { runPrompt } from '../runner.mjs';
+import { developmentModes } from '../development.mjs';
+
+// The form sends a development mode; older clients and scripts still send the two flags.
+function developmentChoice(input) {
+  if (input.developmentMode === undefined) return { agenticDevelopment: input.agenticDevelopment === 'on',
+    workspaceDevelopment: ['codex', 'claude'].includes(input.cli) && input.workspaceDevelopment === 'on' };
+  if (!developmentModes.includes(input.developmentMode)) throw new Error('Mode de développement inconnu.');
+  if (input.developmentMode === 'workspace' && !['codex', 'claude'].includes(input.cli)) throw new Error('La copie Git est réservée à Codex et Claude Code.');
+  return { developmentMode: input.developmentMode };
+}
 
 export function agentsActions({ clean, required, commit, belongs, getState, drainQueue, now, activeTask, agentModels, modelName, tick, launch }) {
   return {
@@ -28,7 +38,7 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
       commit(next => {
         if (!next.projects.some(item => item.id === projectId)) throw new Error('Projet introuvable.');
         for (const preset of roles.filter(item => missing(next.agents, item.role))) {
-          next.agents.push({ ...preset, project: projectId, id: randomUUID(), cli: input.cli, model, timeoutMinutes: 15, repoIds: null });
+          next.agents.push({ ...preset, project: projectId, id: randomUUID(), cli: input.cli, model, timeoutMinutes: 15, repoIds: null, developmentMode: 'auto' });
           added++;
         }
       });
@@ -53,12 +63,12 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
       const value = { project: projectId, name, role, cli: input.cli, model: modelName(input.model),
         timeoutMinutes: timeout ? Number(timeout) : null, instructions: clean(input.instructions, 6000), codeMode: personal || input.codeMode === 'on',
         ...(dev ? { security, repoIds, githubBacklog: input.githubBacklog === 'on',
-          agenticDevelopment: input.agenticDevelopment === 'on',
-          workspaceDevelopment: ['codex', 'claude'].includes(input.cli) && input.workspaceDevelopment === 'on',
+          ...developmentChoice(input),
           createIssues: !security && input.createIssues === 'on', skills: chosenSkills(input) } : {}) };
 
       commit(next => {
         const existing = belongs(next.agents, id, projectId);
+        if (existing && dev && input.developmentMode !== undefined) { delete existing.agenticDevelopment; delete existing.workspaceDevelopment; }
         if (existing) Object.assign(existing, value);
         else next.agents.push({ id: randomUUID(), ...value });
       });

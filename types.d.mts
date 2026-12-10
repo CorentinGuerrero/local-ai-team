@@ -26,6 +26,8 @@ export interface Project {
   sample?: boolean;
   /** Calls per local day this project may use, reserving the rest of the subscription quota. */
   budget?: { dailyCalls?: number };
+  /** Objectives started from the request box: validate the plan first, or go straight to a draft PR. */
+  objectiveMode?: 'manual' | 'draft';
   autonomy?: { id: string; mode: 'manual' | 'draft' | 'merge'; label: string; issueSource?: 'unassigned'; repos: string[]; developer: string;
     /** The team of developers; a workflow saved before has only `developer`. */ developers?: string[];
     /** Missions of the workflow in progress at once, 1 to 4; always 1 in autonomous merge. */ parallel?: number;
@@ -72,6 +74,9 @@ export interface Agent {
   timeoutMinutes?: number;
   createIssues?: boolean;
   agenticDevelopment?: boolean;
+  workspaceDevelopment?: boolean;
+  /** Chosen by the service in auto; agents saved before keep their two flags (development.mjs). */
+  developmentMode?: 'auto' | 'workspace' | 'agentic' | 'files';
   /** Skill ids from skills.mjs, added to its prompt at the development or review step. */
   skills?: string[];
   githubBacklog?: boolean;
@@ -116,6 +121,8 @@ export interface Task {
   review?: { verdict: 'ready' | 'changes'; comment: string; comments?: { body: string }[]; suggestions?: string[] };
   correctionsRequested?: boolean;
   reviewRemarks?: string[];
+  /** Multiplies the developer's call timeout after a retry that follows a timeout. */
+  timeoutBoost?: number;
   [key: string]: any;
 }
 

@@ -28,6 +28,10 @@ export function assistantActions({ assistant, commit, getState, now, tick }) {
       only(project);
       assistant.saveGoogleClient({ clientId: input.clientId, clientSecret: input.clientSecret });
     },
+    async googleCheck({ project, reply }) {
+      only(project);
+      return reply(200, { checks: await assistant.checkGoogle() });
+    },
     googleConnect({ project, reply }) {
       only(project);
       return reply(200, { url: assistant.startGoogle() });

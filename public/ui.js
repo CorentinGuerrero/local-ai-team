@@ -31,13 +31,17 @@ const icon = name => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
 // Agent text (results, plans, reviews, replies) is rendered as Markdown; logs and diffs stay monospace.
 const prose = text => '<div class="prose">' + markdown(text) + '</div>';
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+// Daily pages first, then the settings: what serves once does not compete with what serves every day.
 const pages = [
-  ['overview', 'grid', 'Accueil'], ...(!isPreview ? [['discussions', 'chat', 'Discussions']] : []), ['objectives', 'layers', 'Objectifs'], ['changes', 'changes', 'Missions de code'], ['workflow', 'activity', 'Workflow GitHub'], ['agents', 'users', 'Agents'], ['repos', 'branch', 'Dépôts'],
-  ['schedules', 'calendar', 'Planification'], ['inbox', 'inbox', 'Boîte de réception'],
-  ['memory', 'book', 'Mémoire'], ['activity', 'activity', 'Activité'],
+  ['overview', 'grid', 'Accueil'], ['inbox', 'inbox', 'À décider'], ...(!isPreview ? [['discussions', 'chat', 'Discussions']] : []), ['work', 'layers', 'Travaux'],
+  ['agents', 'users', 'Agents'], ['repos', 'branch', 'Dépôts'], ['workflow', 'activity', 'Workflow GitHub'],
+  ['schedules', 'calendar', 'Planification'], ['memory', 'book', 'Mémoire'], ['activity', 'activity', 'Activité'],
 ];
+// Former pages, kept for links and bookmarks: objectives and code missions now share Travaux.
+const pageAliases = { objectives: 'work', changes: 'work' };
 const moduleLabels = { dev: 'Dev', communication: 'Communication', assistant: 'Mon assistant' };
-const sharedPages = new Set(['overview', 'discussions', 'agents', 'schedules', 'inbox', 'memory', 'activity']);
+const devPages = new Set(['work', 'repos', 'workflow']);
+const settingsPages = ['agents', 'repos', 'workflow', 'schedules', 'memory', 'activity'];
 const modulesOf = project => project?.type === 'assistant' ? [] : project?.modules ?? ['dev'];
 const hasDev = () => modulesOf(view.project).includes('dev');
 const page = key => pages.find(([name]) => name === key);
@@ -46,10 +50,11 @@ const assistantGroups = () => [
   ['', [page('overview'), ['mails', 'mail', 'Mails'], page('discussions'), page('inbox')].filter(Boolean)],
   ['Réglages', [['agents', 'users', 'Assistante'], ['schedules', 'calendar', 'Routines'], page('memory'), ['accounts', 'key', 'Comptes']]],
 ];
-const pageGroups = () => view.project?.type === 'assistant' ? assistantGroups() : [
-  ['', pages.filter(([key]) => sharedPages.has(key) && (view.project || key === 'overview'))],
-  ...(view.project && hasDev() ? [['Dev', pages.filter(([key]) => !sharedPages.has(key))]] : []),
-  ...(view.project && modulesOf(view.project).includes('communication') ? [['Communication', [['communication', 'chat', 'Publications']]]] : []),
+const available = key => !devPages.has(key) || hasDev();
+const pageGroups = () => view.project?.type === 'assistant' ? assistantGroups() : !view.project ? [['', [page('overview')]]] : [
+  ['', ['overview', 'inbox', 'discussions', 'work'].map(page).filter(entry => entry && available(entry[0]))],
+  ...(modulesOf(view.project).includes('communication') ? [['Communication', [['communication', 'chat', 'Publications']]]] : []),
+  ['Réglages', settingsPages.map(page).filter(entry => available(entry[0]))],
 ];
 const workspaceRoute = key => view.project?.type === 'assistant' ? 'assistant/' + key : key;
 const workspaceById = id => view.state.projects.find(project => project.id === id) || (view.state.assistant?.id === id ? view.state.assistant : undefined);
@@ -184,4 +189,4 @@ function toast(message, error = false) {
   timer = setTimeout(() => { box.hidden = true; }, 4500);
 }
 
-export { api, avatar, button, byId, chip, filesPanel, scriptPanel, memoryPanel, prose, paint, dateLabel, quotaNote, days, dialog, empty, engines, esc, heading, icon, isPreview, items, jobAgent, modelSuggestions, modes, pages, moduleLabels, modulesOf, hasDev, pageGroups, workspaceRoute, workspaceById, inboxItems, removeButton, responseBody, roleScripts, route, runLabels, section, taskLabels, testScripts, toast, view };
+export { api, pageAliases, avatar, button, byId, chip, filesPanel, scriptPanel, memoryPanel, prose, paint, dateLabel, quotaNote, days, dialog, empty, engines, esc, heading, icon, isPreview, items, jobAgent, modelSuggestions, modes, pages, moduleLabels, modulesOf, hasDev, pageGroups, workspaceRoute, workspaceById, inboxItems, removeButton, responseBody, roleScripts, route, runLabels, section, taskLabels, testScripts, toast, view };

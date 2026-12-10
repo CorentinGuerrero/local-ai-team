@@ -5,16 +5,19 @@ import { join } from 'node:path';
 import { previewSeed } from './preview-seed.mjs';
 
 const modules = ['vendor/idiomorph', 'markdown', 'ui', 'memory-view', 'missions', 'dashboard', 'forms', 'app'];
-const [html, css, favicon, adapter, delivery, lessonAnalysis, ...sources] = await Promise.all([
+const [html, css, favicon, adapter, delivery, lessonAnalysis, ask, ...sources] = await Promise.all([
   'public/index.html', 'public/style.css', 'public/favicon.svg', 'scripts/preview-adapter.js',
-  'delivery.mjs', 'lesson-analysis.mjs',
+  'delivery.mjs', 'lesson-analysis.mjs', 'routes/ask.mjs',
   ...modules.map(name => 'public/' + name + '.js'),
 ].map(path => readFile(path, 'utf8')));
 const withoutImports = text => text.replace(/^(?:import|export) \{[^\n]+\}[^\n]*;\n/gm, '');
 const source = sources.map(withoutImports).join('\n');
 const shared = [delivery, lessonAnalysis].map(text => withoutImports(text).replace(/^export /gm, '')).join('\n');
 const previewMemory = 'const { lessonOutcomes, lessonDuplicates, relateLessons, restoreLesson } = (() => {\n' +
-  shared + '\nreturn { lessonOutcomes, lessonDuplicates, relateLessons, restoreLesson };\n})();\n';
+  shared + '\nreturn { lessonOutcomes, lessonDuplicates, relateLessons, restoreLesson };\n})();\n' +
+  // The request box of the preview classifies requests like the service.
+  'const { classifyRequest, defaultTeam, requestRepo, requestTitle } = (() => {\n' + withoutImports(ask).replace(/^export /gm, '') +
+  '\nreturn { classifyRequest, defaultTeam, requestRepo, requestTitle };\n})();\n';
 const script = 'const previewSeed = ' + JSON.stringify(previewSeed).replace(/</g, '\\u003c') + ';\n' + previewMemory + source
   .replace('const isPreview = false;', 'const isPreview = true;')
   .replace(/async function api\(payload\) \{[\s\S]*?\n\}/, () => adapter);

@@ -2,8 +2,15 @@ import { memoryPage, usagePanel, workflowPage } from './memory-view.js';
 import { cancellableRow, detailRoute, discussionTurns, goalRows, goalState, taskRows, taskState } from './missions.js';
 import { avatar, button, byId, chip, dateLabel, days, empty, engines, esc, heading, icon, isPreview, items, jobAgent, inboxItems, hasDev, moduleLabels, modulesOf, pageGroups, workspaceById, workspaceRoute, paint, route, runLabels, section, view } from './ui.js';
 
+// What waits for the person in this workspace: proposals, plans to validate and missions to examine.
+function decisionWork() {
+  if (!view.project || !hasDev()) return { goals: [], tasks: [] };
+  return { goals: items('runs').filter(run => run.objective && goalState(run)[0] === 'decision'),
+    tasks: items('tasks').filter(task => !task.objectiveId && taskState(task)[0] === 'decision') };
+}
 function sidebar() {
-  const count = inboxItems().filter(item => item.status === 'pending').length;
+  const work = decisionWork();
+  const count = inboxItems().filter(item => item.status === 'pending').length + work.goals.length + work.tasks.length;
   const lessons = items('lessons').filter(item => item.status === 'pending').length;
   const personal = view.project?.type === 'assistant';
   const navigation = pageGroups().map(([label, entries]) => '<div class="workspace-nav-group">' +
@@ -123,8 +130,8 @@ function teamDeck() {
 
 function overview() {
   if (view.project.type === 'assistant') return studioCover('Mon assistant', assistantIntro, !items('agents').length ? button('Préparer mon assistant', 'prepare-assistant', 'users', 'primary')
-    : view.project.accounts?.length ? route('mails', 'Voir mes mails') : route('accounts', 'Connecter ma messagerie'));
-  if (!hasDev()) return studioCover(view.project.name, view.project.description, route('communication', 'Ouvrir Communication'));
+    : view.project.accounts?.length ? route('mails', 'Voir mes mails') : route('accounts', 'Connecter ma messagerie')) + (items('agents').length && !isPreview ? askBox() : '');
+  if (!hasDev()) return studioCover(view.project.name, view.project.description, route('communication', 'Ouvrir Communication')) + (items('agents').length && !isPreview ? askBox() : '');
   const goals = items('runs').filter(run => run.objective);
   const grouped = { decision: [], active: [], delivered: [] };
   for (const goal of goals) grouped[goalState(goal)[0]]?.push(goal);
@@ -139,18 +146,19 @@ function overview() {
     return '<div class="lane lane-' + key + '">' + section(title, subtitle, rows || '<p class="quiet">' + fallback + '</p>',
       '<span class="lane-count">' + total + '</span>') + '</div>';
   };
+  const ready = items('repos').length && items('agents').length >= 2;
   const next = !items('repos').length ? button('Associer un dépôt', 'repo', 'branch', 'primary') :
-    items('agents').length < 2 ? button('Préparer mon équipe', 'prepare-team', 'users', 'primary') :
-    !items('runs').length && !items('tasks').length ? button('Examiner mon dépôt', 'first-audit', 'book', 'primary', items('repos')[0].id) :
-    button('Confier un objectif', 'goal-new', 'plus', 'primary');
+    !ready ? button('Préparer le projet', 'setup-project', 'users', 'primary') :
+    !items('runs').length && !items('tasks').length ? button('Examiner mon dépôt', 'first-audit', 'book', 'primary', items('repos')[0].id) : '';
   const restart = !isPreview && !view.state.onboardingVersion
     ? '<p class="note">L’interface Local AI Team a été mise à jour. Dans le terminal du serveur, appuie sur Ctrl+C puis relance npm start depuis le dossier local-ai-team pour activer les nouvelles actions.</p>' : '';
-  return restart + studioCover(view.project.name, view.project.description, isPreview ? route('objectives', 'Explorer les objectifs') : next) +
+  return restart + studioCover(view.project.name, view.project.description, isPreview ? route('work', 'Explorer les travaux') : next) +
+    (ready || isPreview ? askBox() : !view.project.sample ? section('Préparer le projet', items('repos').length
+      ? 'Un seul écran : le moteur détecté sur cette machine, le développeur et le relecteur, la commande de test du dépôt.'
+      : 'Associe d’abord un dépôt, puis prépare l’équipe et les tests en un seul écran.',
+      '<div class="page-actions">' + (items('repos').length ? button('Préparer le projet', 'setup-project', 'users', 'primary') : button('Associer un dépôt', 'repo', 'branch', 'primary')) +
+      button('Diagnostic local', 'diagnostics', 'check') + '</div>') : '') +
     decisionPortfolio() +
-    (!view.project.sample && (!items('repos').length || items('agents').length < 2) ?
-      section('Préparer la première mission', 'Associe un dépôt et configure un développeur et un relecteur.',
-        '<div class="page-actions">' + button('Associer un dépôt', 'repo', 'branch') + button('Préparer mon équipe', 'prepare-team', 'users') +
-        button('Diagnostic local', 'diagnostics', 'check') + '</div>') : '') +
     board('decision', 'À décider', 'Les réponses et validations attendues.', 'Aucune décision en attente.') +
     '<div class="columns">' + board('active', 'En cours', 'Le travail pris en charge par les agents.', 'L’équipe est disponible.') +
     board('delivered', 'Livré', 'Les missions publiées.', 'Les premières livraisons apparaîtront ici.') + '</div>' +
@@ -254,6 +262,7 @@ function communicationPage() {
         : 'Note une idée : un agent prépare un brouillon avec trois accroches.') + '</section>') +
     '<p class="note">Rien n’est publié automatiquement. Copie le texte vers LinkedIn ou une autre plateforme. Une note de version gardée peut devenir une release GitHub. Les textes gardés servent d’exemples de voix aux brouillons suivants.</p>';
 }
+const day = 86_400_000;
 const googleSteps = ['Dans Google Cloud Console, crée un projet et active les API Gmail et Google Calendar.',
   'Configure l’écran de consentement OAuth (type Externe), puis ajoute ton adresse comme utilisateur de test.',
   'Crée un identifiant « ID client OAuth » de type Application Web, avec l’URI de redirection ci-dessous.',
@@ -265,16 +274,19 @@ function accountsPage() {
     (google.fromEnv ? chip('Variables d’environnement', 'neutral') : button(google.configured ? 'Modifier le client' : 'Renseigner le client', 'google-client', 'key', google.configured ? 'secondary' : 'primary')) + '</div>' +
     '<p class="note">Local AI Team est auto-hébergé : il se connecte avec ton propre client Google. Les mails restent sur ta machine ou ton serveur.</p>' +
     '<ol class="steps">' + googleSteps.map(step => '<li>' + esc(step) + '</li>').join('') + '</ol>' +
-    '<p>URI de redirection à déclarer : <code>' + esc(google.redirectUri) + '</code></p>' +
+    '<p>URI de redirection à déclarer : <code>' + esc(google.redirectUri) + '</code> <button class="btn secondary" type="button" data-action="copy-text" data-text="' + esc(google.redirectUri) + '">Copier</button></p>' +
     '<p class="note">Gmail fait partie des API « restreintes » de Google : une application non vérifiée affiche un avertissement au consentement, ce qui est normal pour un usage personnel. ' +
     'En statut « Testing », Google retire l’accès au bout de 7 jours : publie l’application (bouton « Publier » de l’écran de consentement) pour garder la connexion.</p></section>';
-  const list = '<section class="panel standalone"><div class="panel-heading"><h2>Comptes connectés</h2>' +
-    (google.configured ? button(connected ? 'Changer de compte' : 'Connecter Google', 'google-connect', 'mail', connected ? 'secondary' : 'primary') : '') + '</div>' +
+  const list = '<section class="panel standalone"><div class="panel-heading"><h2>Comptes connectés</h2><div class="page-actions">' +
+    (google.configured ? button('Vérifier la configuration', 'google-check', 'check', 'secondary') + button(connected ? 'Changer de compte' : 'Connecter Google', 'google-connect', 'mail', connected ? 'secondary' : 'primary') : '') + '</div></div>' +
     (connection?.error ? '<p class="form-error">' + esc(connection.error) + '</p>' : '') +
     (connected ? '<div class="rows">' + accounts.map(account => '<div class="data-row"><span class="tile mint">' + icon('mail') + '</span><span class="row-text"><strong>' +
       esc(account.email) + '</strong><small>' + (account.error ? esc(account.error) : 'Connecté le ' + esc(dateLabel(account.connected)) + ' · lecture des mails et de l’agenda, brouillons') +
       '</small></span>' + (account.error ? chip('À reconnecter', 'amber') : chip('Actif', 'green')) + button('Déconnecter', 'google-disconnect', '', 'secondary', account.id) + '</div>').join('') + '</div>'
       : empty('mail', 'Aucun compte connecté', google.configured ? 'Connecte ton compte Google pour que l’assistant trie tes mails et prépare tes journées.' : 'Renseigne d’abord ton client OAuth Google.')) +
+    accounts.filter(account => !account.error && Date.now() - Date.parse(account.connected) < 7 * day).map(account =>
+      '<p class="note">Si ton application Google est encore en statut « Testing », Google coupera l’accès de ' + esc(account.email) + ' vers le ' +
+      esc(dateLabel(new Date(Date.parse(account.connected) + 7 * day).toISOString())) + '. Publie-la depuis l’écran de consentement pour l’éviter. En cas de coupure, tu es prévenu ici et par notification.</p>').join('') +
     '<p class="note">Aucun mail n’est envoyé par Local AI Team : l’assistant prépare des brouillons, que tu relis et envoies depuis Gmail.</p></section>';
   const routines = view.state.schedules.some(item => item.project === view.project.id && item.routine);
   const team = connected && !routines ? '<section class="panel standalone"><div class="panel-heading"><h2>Routines de l’assistant</h2>' +
@@ -283,7 +295,8 @@ function accountsPage() {
     '<p>Les mails de ces adresses et domaines, et les conversations marquées confidentielles dans Mails, sont exclus du traitement par les agents.</p>' +
     '<p class="note">' + esc([...(confidential.addresses || []), ...(confidential.domains || []).map(domain => '@' + domain)].join(', ') || 'Aucune règle pour l’instant.') + '</p>' +
     '<p class="note">Le contenu des mails lus par un agent part vers le moteur de cet agent (Claude, Codex, Copilot). Un agent Ollama garde tout sur ta machine.</p></section>';
-  return heading('Comptes', 'Connecte ta messagerie et ton agenda.') + list + team + setup + privacy;
+  // Until the client is set, its setup comes first: nothing else on the page works without it.
+  return heading('Comptes', 'Connecte ta messagerie et ton agenda.') + (google.configured ? list + team + setup : setup + list) + privacy;
 }
 function mailsPage() {
   const { accounts = [], mails = [] } = view.project;
@@ -317,14 +330,17 @@ function otherPage(notes) {
             '</small></span>' + (status !== 'done' ? chip(...runLabels[status].slice(0, 2)) : '') + icon('chevron') + '</a>';
         }).join('') + '</div>' : empty('chat', 'Aucune discussion', 'Choisis un agent et envoie ton premier message.')) + '</section>';
     }
-    case 'objectives':
-      return heading('Objectifs', 'Du brief à la livraison.', isPreview ? '' : button('Confier un objectif', 'goal-new', 'plus', 'primary')) +
-        '<section class="panel">' + (goalRows(items('runs').filter(run => run.objective)) ||
-        empty('layers', 'Aucun objectif', 'Le responsable prépare le plan et le transmet aux agents.')) + '</section>';
-    case 'changes':
-      return heading('Missions de code', 'Suis tes changements, les retours de revue et les publications GitHub.', '<div class="page-actions">' +
-        button('Relire une PR', 'task-pull', 'branch') + button('Depuis une issue', 'task-issue', 'inbox') + button('Nouvelle mission', 'task-code', 'plus', 'primary') + '</div>') +
-        '<section class="panel standalone">' + taskRows(items('tasks')) + '</section>';
+    case 'work': {
+      const goals = items('runs').filter(run => run.objective);
+      const tasks = items('tasks').filter(task => !task.objectiveId);
+      return heading('Travaux', 'Objectifs et missions de code, du brief à la livraison. Pour démarrer, écris ta demande sur l’accueil.', '<div class="page-actions">' +
+        button('Relire une PR', 'task-pull', 'branch') + button('Depuis une issue', 'task-issue', 'inbox') + button('Mission sans plan', 'task-code', 'changes') +
+        (isPreview ? '' : button('Confier un objectif', 'goal-new', 'plus', 'primary')) + '</div>') +
+        section('Objectifs', 'Le responsable prépare le plan, le développeur livre, un autre agent relit.',
+          '<div class="rows">' + (goalRows(goals) || empty('layers', 'Aucun objectif', 'Décris le résultat attendu : le plan t’est soumis avant le développement.')) + '</div>') +
+        '<div class="spacer"></div>' +
+        section('Missions de code', 'Les missions lancées directement : depuis une issue, une PR à relire ou sans plan.', taskRows(tasks));
+    }
     case 'communication':
       return communicationPage();
     case 'accounts':
@@ -360,13 +376,22 @@ function otherPage(notes) {
       const activeScope = personal && view.inboxScope === 'assistant' ? 'project' : view.inboxScope;
       const scope = '<label class="inbox-scope">Afficher <select id="inbox-scope">' + scopes.map(([key, label]) =>
         '<option value="' + key + '"' + (key === activeScope ? ' selected' : '') + '>' + label + '</option>').join('') + '</select></label>';
-      return heading('Boîte de réception', 'Consulte les propositions et décide lesquelles approfondir.', scope) +
-        savedProposals(inbox) +
+      const work = decisionWork();
+      const pending = view.filter === 'pending';
+      const plans = pending && view.inboxScope === 'project' && work.goals.length + work.tasks.length ? section('Plans et missions', 'Une réponse, une validation ou une publication attend.',
+        '<div class="rows decision-list">' + goalRows(work.goals, true) + (work.tasks.length ? taskRows(work.tasks, true).replace(/^<div class="rows">|<\/div>$/g, '') : '') + '</div>') + '<div class="spacer"></div>' : '';
+      const batch = pending && visible.length && !isPreview ? '<div class="batch-bar" role="toolbar" aria-label="Décider sur la sélection">' +
+        '<label class="check-field"><input type="checkbox" data-select-all> Tout sélectionner</label>' +
+        '<button class="btn secondary" type="button" data-action="batch-decision" data-status="dismissed" disabled>Écarter la sélection</button>' +
+        '<button class="btn primary" type="button" data-action="batch-decision" data-status="accepted" disabled>' + icon('check') + 'Retenir la sélection</button></div>' : '';
+      return heading('À décider', 'Les plans, missions et propositions qui attendent ta réponse.', scope) +
+        plans + savedProposals(inbox) +
         '<div class="tabs" aria-label="Filtrer les propositions">' + options.map(([key, label]) => '<button data-action="filter" data-id="' + key +
           '" aria-pressed="' + (key === view.filter) + '">' + label + ' <span>' + inbox.filter(item => item.status === key).length + '</span></button>').join('') + '</div>' +
-        '<section class="panel standalone">' + (visible.length ? '<div class="rows">' + visible.map(item =>
-          inboxRow(item, item.title, jobAgent(item.agent)?.name || 'Agent')).join('') + '</div>' :
-          empty('inbox', 'Aucune proposition ici', 'Le contenu s’affichera ici dès qu’une proposition aura ce statut.')) + '</section>';
+        '<section class="panel standalone">' + batch + (visible.length ? '<div class="rows decision-list">' + visible.map(item =>
+          inboxRow(item, item.title, jobAgent(item.agent)?.name || 'Agent', pending)).join('') + '</div>' :
+          empty('inbox', 'Rien à décider ici', 'Les propositions des agents arrivent ici. Tu les retiens ou tu les écartes.')) + '</section>' +
+        (pending && visible.length && !isPreview ? '<p class="note shortcuts">Clavier : <kbd>j</kbd> <kbd>k</kbd> pour naviguer, <kbd>Entrée</kbd> pour ouvrir, <kbd>x</kbd> pour sélectionner, <kbd>a</kbd> pour retenir, <kbd>e</kbd> pour écarter.</p>' : '');
     }
     case 'memory':
       return memoryPage(notes);
@@ -376,16 +401,35 @@ function otherPage(notes) {
   }
 }
 
-function inboxRow(item, title, subtitle) {
+function inboxRow(item, title, subtitle, quick = false) {
   const project = workspaceById(item.project);
   const local = item.project === view.project.id;
   const tag = local ? 'button' : 'a';
   const target = local ? 'data-action="proposal" data-id="' + esc(item.id) + '"' :
     'href="#inbox/' + encodeURIComponent(item.project) + '/' + encodeURIComponent(item.id) + '"';
-  return '<' + tag + ' class="data-row interactive" ' + target + '>' + avatar(jobAgent(item.agent)) +
+  const row = '<' + tag + ' class="data-row interactive" ' + target + '>' + avatar(jobAgent(item.agent)) +
     '<span class="row-text"><strong>' + esc(title) + '</strong><small>' +
     esc([subtitle, view.inboxScope !== 'project' ? project?.name : ''].filter(Boolean).join(' · ')) +
     '</small></span>' + icon('chevron') + '</' + tag + '>';
+  if (!quick || isPreview) return row;
+  // Quick decisions: retain or dismiss without opening the proposal, alone or with the selection.
+  const decide = (status, label, glyph) => '<button class="icon-btn quick-decision" type="button" data-action="quick-decision" data-status="' + status + '" data-id="' + esc(item.id) +
+    '" data-project="' + esc(item.project) + '" aria-label="' + esc(label + ' · ' + title) + '" title="' + label + '">' + icon(glyph) + '</button>';
+  return '<div class="decision-row" data-decision="' + esc(item.id) + '" data-project="' + esc(item.project) + '">' +
+    '<input type="checkbox" class="row-select" data-select aria-label="' + esc('Sélectionner · ' + title) + '">' + row +
+    decide('dismissed', 'Écarter', 'close') + decide('accepted', 'Retenir', 'check') + '</div>';
+}
+
+// The request box: one field for a question, an evolution, an issue or a pull request to review.
+function askBox() {
+  const dev = hasDev() && view.project.type !== 'assistant';
+  const hint = dev ? 'Une question ouvre une discussion. Une demande devient un objectif' + (view.project.objectiveMode === 'draft' ? ', exécuté jusqu’à une PR brouillon' : ' dont tu valides le plan') +
+    '. #42 ou un lien d’issue lance une mission, un lien de PR une relecture.' : 'Ta demande ouvre une discussion avec ' + (view.project.type === 'assistant' ? 'ton assistante.' : 'l’agent du projet.');
+  return '<form id="ask-form" class="panel ask-box"><label for="ask-text"><strong>Que veux-tu faire ?</strong></label>' +
+    '<textarea id="ask-text" name="text" rows="3" maxlength="6000" required placeholder="' + esc(dev ? 'Ex. Afficher « Jour de repos » quand le planning est vide' : 'Ex. Qu’est-ce qui m’attend aujourd’hui ?') + '"></textarea>' +
+    '<div class="ask-actions"><p class="note">' + esc(hint) + '</p>' +
+    (dev ? '<select name="intent" aria-label="Type de demande"><option value="auto">Laisser choisir</option><option value="question">Question</option><option value="objective">Objectif</option></select>' : '') +
+    '<button class="btn primary" type="submit">' + icon('arrow') + 'Envoyer</button></div><p class="form-error" role="alert" hidden></p></form>';
 }
 
 function savedProposals(inbox) {

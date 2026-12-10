@@ -62,6 +62,7 @@ test('the personal assistant connects Google, triages mail into drafts, follows 
       return Response.json({ id: 'new-event', htmlLink: 'https://calendar.google.com/event?eid=new' });
     }
     if (url.hostname === 'www.googleapis.com' && url.pathname.endsWith('/events')) {
+      if (google.calendarDisabled) return Response.json({ error: { message: 'Google Calendar API has not been used in project 123 before or it is disabled.' } }, { status: 403 });
       return Response.json({ items: [{ id: 'e1', summary: 'Point devis', start: { dateTime: new Date(Date.now() + 2 * hour).toISOString() },
         end: { dateTime: new Date(Date.now() + 3 * hour).toISOString() }, attendees: [{ email: 'ana@client.fr' }, { email: 'moi@exemple.fr' }] }] });
     }
@@ -169,6 +170,15 @@ return due.map(item => item.subject);`,
   assistant = (await state()).assistant;
   assert.match(assistant.connection.error, /inconnue ou expirée/);
   assert.deepEqual(assistant.accounts.map(item => item.email), ['moi@exemple.fr']);
+  // The setup check calls Gmail and Google Agenda, and names the API left disabled in Google Cloud.
+  const check = async () => Object.fromEntries((await action('googleCheck')).checks.map(item => [item.label, item]));
+  assert.ok(Object.values(await check()).every(item => item.ok));
+  google.calendarDisabled = true;
+  const disabled = await check();
+  assert.equal(disabled.Gmail.ok, true);
+  assert.equal(disabled['Google Agenda'].ok, false);
+  assert.match(disabled['Google Agenda'].detail, /Active Google Calendar API dans Google Cloud Console/);
+  google.calendarDisabled = false;
 
   // The refresh token and the client secret are encrypted at rest and never reach the state or the agents.
   const database = await readFile(join(dir, 'assistant.sqlite'));

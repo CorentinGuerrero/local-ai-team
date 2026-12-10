@@ -48,7 +48,9 @@ L’assistant trie tes mails, prépare des brouillons de réponse, résume ta jo
 3. Crée un **ID client OAuth** de type *Application Web*. Déclare comme URI de redirection `http://127.0.0.1:4317/oauth/google/callback` en local, ou `LOCAL_AI_TEAM_PUBLIC_URL` suivi de `/oauth/google/callback` en mode serveur.
 4. Dans **Mon assistant › Comptes**, renseigne le Client ID et le secret (ou `LOCAL_AI_TEAM_GOOGLE_CLIENT_ID` et `LOCAL_AI_TEAM_GOOGLE_CLIENT_SECRET`), puis clique sur **Connecter Google**.
 
-Les autorisations demandées sont `gmail.readonly`, `gmail.compose` (brouillons) et `calendar.readonly`. Gmail fait partie des API « restreintes » de Google : une application non vérifiée affiche un avertissement au consentement et reste limitée à 100 utilisateurs, ce qui suffit pour un usage personnel. En statut « Testing », Google retire l’accès au bout de 7 jours : publie l’application depuis l’écran de consentement pour garder la connexion. Ces règles dépendent de Google : vérifie-les dans sa documentation.
+Les autorisations demandées sont `gmail.readonly`, `gmail.compose` (brouillons) et `calendar.readonly`. Gmail fait partie des API « restreintes » de Google : une application non vérifiée affiche un avertissement au consentement et reste limitée à 100 utilisateurs, ce qui suffit pour un usage personnel. En statut « Testing », Google retire l’accès au bout de 7 jours : publie l’application depuis l’écran de consentement pour garder la connexion. Pendant les 7 jours qui suivent une connexion, **Comptes** rappelle la date de coupure. Si Google refuse le jeton, une notification te demande de reconnecter le compte au lieu de laisser les routines échouer en silence. Ces règles dépendent de Google : vérifie-les dans sa documentation.
+
+**Vérifier la configuration**, dans **Comptes**, contrôle chaque étape dans l’ordre : client OAuth, compte connecté, jeton, puis un appel réel à Gmail et à Google Agenda. Une API restée désactivée dans Google Cloud est nommée, avec l’endroit où l’activer. L’URI de redirection se copie d’un clic.
 
 **Routines.** Une fois le compte connecté, **Préparer mon assistant** ajoute une assistante en code mode et trois planifications : **Tri des mails** toutes les heures (à traiter, à lire, sans action, avec un brouillon pour chaque mail à traiter), **Résumé du jour** à 8 h (agenda, mails importants, relances) et **Relances** à 9 h. Chaque passage dépose une synthèse dans la boîte de réception. Dans **Mails**, marque un mail « Attendre une réponse » : sans réponse après le délai, une relance est préparée. Tu peux aussi y lier une conversation à un projet ou la rendre confidentielle.
 
@@ -216,12 +218,31 @@ L’image ne contient ni Docker ni Podman : choisis **Sur cette machine** dans *
 ## Ton premier objectif
 
 1. Lance `npm run exercise` et sélectionne le chemin affiché dans **Créer un projet**. Ce dépôt temporaire contient deux tests dont un échoue sur le planning vide.
-2. Dans **Agents → Préparer mon équipe**, choisis un moteur puis **Tester et préparer**. Un message de test vérifie le moteur avant la création du développeur et du relecteur. Les rôles existants sont conservés. Le relecteur peut aussi préparer le plan. Pour un modèle local, sélectionne **Ollama · local** et choisis un modèle dans la liste locale. Le serveur contacte Ollama sur `127.0.0.1:11434`. Les autres moteurs suivent la configuration de leur CLI.
-3. Dans **Dépôts → Tests et CI**, choisis **Sur cette machine** et saisis `node --test`.
-4. Pour une première analyse en lecture seule, sélectionne **Examiner ce dépôt** dans **Dépôts**. Le brief tient compte du script de test Node quand il est présent. Pour passer au développement, ouvre **Objectifs → Confier un objectif** et demande « Afficher Jour de repos quand le planning est vide ». Choisis la validation manuelle pour cet exercice local.
+2. Sur l’accueil, clique sur **Préparer le projet**. Un seul écran réunit le diagnostic de la machine (ce que faisait `npm run doctor`), le moteur des agents, avec ceux détectés en tête, et la commande de test, pré-remplie quand elle est reconnue dans le dépôt. Un message de test vérifie le moteur avant la création du développeur et du relecteur. Les rôles existants sont conservés. Le relecteur peut aussi préparer le plan. Pour un modèle local, sélectionne **Ollama · local** et choisis un modèle dans la liste locale. Le serveur contacte Ollama sur `127.0.0.1:11434`. Les autres moteurs suivent la configuration de leur CLI.
+3. Pour ce dépôt d’exercice, choisis **Sur cette machine** et saisis `node --test` comme commande de test.
+4. Pour une première analyse en lecture seule, clique sur **Examiner mon dépôt**. Le brief tient compte du script de test Node quand il est présent. Pour passer au développement, écris dans **Que veux-tu faire ?** sur l’accueil : « Afficher Jour de repos quand le planning est vide ».
 5. Examine le plan, réponds à un éventuel arbitrage et lance le développement. La page de mission conserve les étapes, le diff et les résultats des tests. Télécharge le patch pour l’appliquer au dépôt d’exercice.
 
 Chaque objectif concerne un dépôt. Le PM prépare la prochaine livraison, le développeur la réalise et un autre agent la relit. Sur un dépôt GitHub, tu peux autoriser la publication en PR brouillon dès le brief.
+
+### Que veux-tu faire ?
+
+L’accueil d’un projet prêt affiche un seul champ de demande. Le service choisit la suite à ta place :
+
+| Ta demande | Ce qui démarre |
+| --- | --- |
+| Une question (« Pourquoi… », « Comment… », ou une phrase qui finit par « ? ») | Une discussion avec le responsable du plan, dans le contexte du dépôt |
+| `#42`, « issue 42 » ou le lien d’une issue GitHub | Une mission de code depuis cette issue |
+| « PR 12 » ou le lien d’une pull request | La relecture de cette PR |
+| Tout autre texte | Un objectif : le responsable prépare le plan, le développeur livre, un autre agent relit |
+
+Le dépôt est celui que nomme le lien ou le texte, sinon le premier du projet. L’équipe est celle que les formulaires proposent par défaut : le Product Manager planifie, le développeur livre, le Tech Lead relit. Le sélecteur à côté du champ force une question ou un objectif. Les formulaires détaillés restent dans **Travaux**, qui regroupe les objectifs et les missions de code.
+
+Dans **Réglages du projet**, **Demandes confiées depuis l’accueil** fixe la politique des objectifs : valider le plan avant le développement, ou laisser l’équipe exécuter le plan jusqu’à une PR brouillon. Une question posée par l’équipe dans son plan, ou une modification de la CI, attend toujours ta réponse.
+
+### À décider
+
+**À décider** (l’ancienne boîte de réception) rassemble ce qui attend ta réponse dans le projet : plans à valider, arbitrages, missions prêtes ou bloquées, puis les propositions des agents. Chaque proposition se retient ou s’écarte directement depuis la liste. Coche plusieurs propositions, ou **Tout sélectionner**, pour décider en une fois, y compris sur plusieurs projets avec **Tout afficher**. Au clavier : `j` et `k` pour naviguer, `Entrée` pour ouvrir, `x` pour sélectionner, `a` pour retenir, `e` pour écarter. Le compteur de la barre latérale additionne toutes ces décisions.
 
 Renseigne un **critère de réussite** pour suivre un objectif sur plusieurs livraisons. Après la fusion de la PR ou l’application locale du patch, enregistre le résultat observé pour terminer l’objectif ou lancer une nouvelle planification. Si la PR est fermée sans fusion, choisis **Préparer une autre livraison**. L’agence conserve l’historique. Sur GitHub, une **commande de vérification** facultative s’exécute sur le commit fusionné avec le mode de test du dépôt. Un succès clôt l’objectif. Après un échec, tu peux **Relancer la vérification** sur le même commit.
 
@@ -229,7 +250,9 @@ L’accueil rassemble les décisions de tes projets et suit les fusions GitHub. 
 
 ## Équipe et scripts de départ
 
-Dans **Agents**, choisis un script Product Manager, Développeur, Tech Lead, QA ou Expert technique, puis adapte le rôle et les instructions au projet. Ces scripts sont des consignes éditables pour le modèle. Un agent peut être limité à certains dépôts. Sur Mac, Local AI Team empêche la mise en veille automatique pendant qu’un agent travaille, car elle interrompt ses appels. Un Mac dont le capot est fermé, ou dont l’écran est déjà éteint sur batterie, peut quand même s’endormir. Le temps de veille ne compte pas dans le délai des CLI. `LOCAL_AI_TEAM_KEEP_AWAKE=off` désactive ce comportement. Le délai maximal par appel au CLI vaut 5 minutes par défaut et se règle par agent (1 à 60 minutes), utile pour les missions où le développeur réécrit plusieurs fichiers. Un agent, une planification ou un projet se supprime depuis sa fenêtre de configuration, sauf pendant une mission en cours ou si le workflow GitHub l’utilise.
+La barre latérale d’un projet garde en haut ce qui sert chaque jour (**Accueil**, **À décider**, **Discussions**, **Travaux**) et range sous **Réglages** ce qui se configure une fois : agents, dépôts, workflow GitHub, planification, mémoire et activité.
+
+Dans **Agents**, choisis un script Product Manager, Développeur, Tech Lead, QA ou Expert technique, puis adapte le rôle et les instructions au projet. Ces scripts sont des consignes éditables pour le modèle. Un agent peut être limité à certains dépôts. Sur Mac, Local AI Team empêche la mise en veille automatique pendant qu’un agent travaille, car elle interrompt ses appels. Un Mac dont le capot est fermé, ou dont l’écran est déjà éteint sur batterie, peut quand même s’endormir. Le temps de veille ne compte pas dans le délai des CLI. `LOCAL_AI_TEAM_KEEP_AWAKE=off` désactive ce comportement. Le délai maximal par appel au CLI vaut 5 minutes par défaut et se règle par agent (1 à 60 minutes), dans **Options avancées**. Une mission relancée après un dépassement de délai double ce délai pour elle seule, à chaque nouveau dépassement, jusqu’à 60 minutes : inutile de modifier l’agent pour une mission plus longue que les autres. Un agent, une planification ou un projet se supprime depuis sa fenêtre de configuration, sauf pendant une mission en cours ou si le workflow GitHub l’utilise.
 
 ### Tests détectés automatiquement
 
@@ -287,7 +310,7 @@ Dans **Dépôts → Tests et CI**, configure le mode et la commande par dépôt.
 
 ## Workflow de développement
 
-1. Dans **Missions de code**, lance une mission multi-dépôts ou indique le numéro d’une issue d’un dépôt associé. Une mission depuis une issue récupère la branche GitHub par défaut dans une copie dédiée.
+1. Dans **Travaux**, lance une mission multi-dépôts (**Mission sans plan**) ou indique le numéro d’une issue d’un dépôt associé. Une mission depuis une issue récupère la branche GitHub par défaut dans une copie dédiée.
 2. Avant le développement, Local AI Team vérifie la branche distante suivie, ou la branche du même nom sur `origin`. Si le clone est en retard, l’agent utilise le dernier commit distant dans une copie temporaire. Si des commits locaux restent à intégrer au distant, la mission attend une synchronisation. Les tests et la revue portent sur le commit proposé dans une copie isolée.
 3. Tu peux autoriser un aller-retour automatique pour corriger un échec de test ou répondre à une revue bloquante. Si le moteur de conteneurs est indisponible et que la revue est favorable, Local AI Team conserve le patch. **Relancer les tests** reprend alors la même révision.
 4. En mode manuel, tu relis la proposition et confirmes la création des PR en brouillon. Tu peux aussi télécharger les patchs depuis la mission.
@@ -309,19 +332,23 @@ Depuis chaque mission, le tableau compare le verdict de revue, les tests, le nom
 
 ### Relire une PR existante
 
-Dans **Missions de code → Relire une PR**, sélectionne le dépôt puis une PR ouverte. Le formulaire affiche jusqu’à 100 PR récentes et signale les brouillons. La saisie du numéro reste possible si la liste est indisponible ou si la PR recherchée n’y figure pas. L’agent relit le diff du commit actuel et prépare un commentaire que tu peux publier après validation.
+Colle le lien de la PR dans **Que veux-tu faire ?**, ou, dans **Travaux → Relire une PR**, sélectionne le dépôt puis une PR ouverte. Le formulaire affiche jusqu’à 100 PR récentes et signale les brouillons. La saisie du numéro reste possible si la liste est indisponible ou si la PR recherchée n’y figure pas. L’agent relit le diff du commit actuel et prépare un commentaire que tu peux publier après validation.
+
+### Façon de développer
+
+Dans **Agents › Options avancées**, **Façon de développer** vaut **Automatique** pour un nouvel agent : sur une mission à un seul dépôt, Codex travaille dans une copie Git, dont le bac à sable n’a pas de réseau. Les autres moteurs, et Codex sur une mission à plusieurs dépôts, avancent outil par outil. Le mode natif de Claude Code, moins isolé, n’est jamais choisi automatiquement. Un agent enregistré avant ce réglage garde son comportement, affiché dans le formulaire, jusqu’à ce que tu le changes.
 
 ### Développer dans une copie Git
 
-Pour un agent Codex ou Claude Code, active **Développement dans une copie Git** depuis **Agents**. Sur une mission à un seul dépôt, ce mode est prioritaire si **Développement agentique** est aussi coché. L’agent natif modifie une copie temporaire du commit de départ. Local AI Team extrait le diff de la copie et le soumet aux tests et à la revue habituels. Aucun push n’est effectué depuis cette copie.
+Pour un agent Codex ou Claude Code, choisis **Copie Git native**, ou **Automatique** pour Codex. Ce mode s’applique aux missions à un seul dépôt ; les autres passent outil par outil. L’agent natif modifie une copie temporaire du commit de départ. Local AI Team extrait le diff de la copie et le soumet aux tests et à la revue habituels. Aucun push n’est effectué depuis cette copie.
 
 Codex peut lancer des tests dans son bac à sable d’écriture, avec le réseau coupé. Claude Code s’exécute sur l’hôte avec les seuls outils Read, Edit, Write, Glob et Grep. Son isolation est plus faible que celle de Codex. En l’absence de bac à sable système, ses outils de fichiers peuvent accéder à des chemins hors de la copie Git. Claude Code ne dispose d’aucun shell, même pour lancer les tests. Configure le mode de test **Conteneur** du dépôt pour que Local AI Team vérifie ensuite le diff dans Docker ou Podman sans réseau. Réserve ce mode aux dépôts de confiance.
 
 En mode natif Claude Code, les tests configurés en mode **Local** sont ignorés (`skipped`). Sur une PR ouverte par l’équipe, les Check Runs renseignés dans **Tests et CI** les remplacent alors (voir **Niveaux d’autonomie**). Une correction déclenchée depuis une PR GitHub existante échoue alors à l’étape des tests, car elle exige un résultat `passed`.
 
-Active **Développement agentique** dans la configuration de l’agent pour Claude Code, Codex, Copilot ou Ollama. Le même moteur d’outils permet de rechercher des fichiers dans le commit sélectionné, de lire des extraits, de modifier du texte et de lancer les tests configurés sur une copie éphémère. Chaque retour est renvoyé au modèle, une action par appel, dans la limite de 20 étapes par passage. Une lecture rend 120 lignes au plus, et le modèle reçoit la liste des plages déjà lues. Si la limite est atteinte, les modifications en cours sont conservées : **Relancer** reprend au même point avec 20 étapes de plus, tant que le commit de départ n’a pas changé. Le service appelle les modèles. Les tests s’exécutent dans Docker ou Podman sans réseau. Pour cette boucle, configure un dépôt avec un mode de test **Conteneur** et une image locale.
+Le mode **Outil par outil** fonctionne avec Claude Code, Codex, Copilot ou Ollama. Le même moteur d’outils permet de rechercher des fichiers dans le commit sélectionné, de lire des extraits, de modifier du texte et de lancer les tests configurés sur une copie éphémère. Chaque retour est renvoyé au modèle, une action par appel, dans la limite de 20 étapes par passage. Une lecture rend 120 lignes au plus, et le modèle reçoit la liste des plages déjà lues. Si la limite est atteinte, les modifications en cours sont conservées : **Relancer** reprend au même point avec 20 étapes de plus, tant que le commit de départ n’a pas changé. Le service appelle les modèles. Les tests s’exécutent dans Docker ou Podman sans réseau. Pour cette boucle, configure un dépôt avec un mode de test **Conteneur** et une image locale.
 
-Le mode par sélection de fichiers texte reste disponible pour les autres agents et pour les missions multi-dépôts. Pour celles-ci, Local AI Team prépare et publie une PR par dépôt modifié.
+Le mode **Sélection de fichiers** reste disponible : l’agent choisit les fichiers à lire, puis propose le changement en un passage. Pour celles-ci, Local AI Team prépare et publie une PR par dépôt modifié.
 
 ## Niveaux d’autonomie
 
@@ -408,7 +435,7 @@ Dans **Mémoire › Partager la mémoire**, **Exporter** télécharge les notes 
 
 ### Notifications
 
-Sur macOS, Local AI Team affiche une notification quand une décision t’attend : mission prête à valider en mode manuel, arbitrage demandé par un objectif, résultat d’analyse dans la boîte de réception, échec de mission ou de vérification, PR fermée sans fusion, leçon à revalider. Pour recevoir les mêmes événements ailleurs, définis `LOCAL_AI_TEAM_WEBHOOK_URL` avec une URL HTTPS : le service y envoie un JSON dont le champ `text` convient aux webhooks entrants de Slack, avec le lien vers la page concernée. `LOCAL_AI_TEAM_NOTIFY=off` désactive les notifications.
+Sur macOS, Local AI Team affiche une notification quand une décision t’attend : mission prête à valider en mode manuel, arbitrage demandé par un objectif, résultat d’analyse dans **À décider**, échec de mission ou de vérification, PR fermée sans fusion, leçon à revalider, compte Google à reconnecter. Chaque notification mène à l’élément concerné, dans le bon projet, et non à une liste. Pour recevoir les mêmes événements ailleurs, définis `LOCAL_AI_TEAM_WEBHOOK_URL` avec une URL HTTPS : le service y envoie un JSON dont le champ `text` convient aux webhooks entrants de Slack, avec le lien vers la page concernée. `LOCAL_AI_TEAM_NOTIFY=off` désactive les notifications.
 
 ### Mémoire dans tes sessions Claude Code ou Codex
 
