@@ -53,7 +53,9 @@ for (const [backend, env] of backends) {
   test('the ' + backend + ' sandbox stops scripts that exceed their limits', async () => {
     const run = (code, limits) => runScript(code, capabilities, { env, limits });
     await assert.rejects(run('while (true) {}', { timeoutMs: 1500 }), /Délai dépassé/);
-    await assert.rejects(run("const kept = []; while (true) kept.push('x'.repeat(1e6));", { memoryMb: 64, timeoutMs: 20_000 }), /Mémoire dépassée/);
+    // In QuickJS, 'x'.repeat is slow enough that a CI runner could reach the deadline before the memory limit.
+    await assert.rejects(run(backend === 'quickjs' ? 'const kept = []; while (true) kept.push(new ArrayBuffer(1e7));'
+      : "const kept = []; while (true) kept.push('x'.repeat(1e6));", { memoryMb: 64, timeoutMs: 20_000 }), /Mémoire dépassée/);
     await assert.rejects(run('for (let index = 0; index < 20; index++) await api.inbox.list(); return 1;', { maxCalls: 5 }), /Trop d’appels/);
     await assert.rejects(run(backend === 'quickjs' ? "return 'x'.repeat(500_000);" : "for (;;) process.stdout.write('x'.repeat(1000) + '\\n');",
       { maxOutput: 50_000, timeoutMs: 10_000 }), /Sortie trop volumineuse/);
