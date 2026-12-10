@@ -430,3 +430,9 @@ a.data-row { color: inherit; text-decoration: none; }
 .check-list strong, .check-list small { display: block; }
 .check-list small { color: var(--muted); font-size: 12px; margin-top: 2px; }
 .form-fields h3 { font-size: 14px; margin: 6px 0 -2px; }
+.discussion-issue { margin-top: 10px; padding: 10px 12px; background: #fff; border: 1px solid #e4dff0; border-radius: 10px; }
+.discussion-issue > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; cursor: pointer; }
+.discussion-issue > summary svg { width: 16px; height: 16px; flex: none; }
+.discussion-issue .form-actions { margin-top: 8px; }
+.chip.success { background: #e0f3e9; color: #276650; }
+.chip.danger { background: #fbe4e4; color: #9b2c2c; }

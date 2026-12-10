@@ -3,7 +3,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
-import { analysisLessons, analysisProposals, claudeConversation, cliEnvelope, runPrompt, structuredAnalysis } from '../runner.mjs';
+import { analysisLessons, analysisProposals, claudeConversation, discussionIssues, cliEnvelope, runPrompt, structuredAnalysis } from '../runner.mjs';
 import { startUsage, withUsage } from '../usage.mjs';
 
 test('the Claude envelope gives the structured answer, every input token and the reported cost', () => {
@@ -79,4 +79,13 @@ echo '{"type":"result","is_error":false,"result":"","structured_output":{"ok":tr
     process.env.PATH = originalPath;
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('discussion replies turn ```issue blocks into at most three issues and keep only the text', () => {
+  const one = discussionIssues('Voici.\n\n```issue\n{"repo":"web","title":"  Titre\\n court ","body":"Corps"}\n```');
+  assert.deepEqual(one, { text: 'Voici.', issues: [{ repo: 'web', title: 'Titre court', text: 'Corps' }] });
+  const list = JSON.stringify(Array.from({ length: 5 }, (_, index) => ({ title: 'T' + index, body: 'B' })));
+  assert.equal(discussionIssues('```issue\n' + list + '\n```').issues.length, 3);
+  assert.deepEqual(discussionIssues('```issue\nnot json\n```\n```issue\n{"title":"","body":"x"}\n```').issues, []);
+  assert.deepEqual(discussionIssues('Sans bloc.'), { text: 'Sans bloc.', issues: [] });
 });

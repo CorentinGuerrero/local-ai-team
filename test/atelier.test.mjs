@@ -57,6 +57,7 @@ else if (prompt.startsWith('Propose') && prompt.includes('Corrige la proposition
 else if (prompt.startsWith('Propose')) console.log('Voici :\\n' + JSON.stringify({summary:'Two repository changes',changes:files.map(file=>({...file,content:'# Updated\\n'})),lessons:['Le README sert de vitrine.']}));
 else if (prompt.startsWith('Tu relis')) console.log(JSON.stringify({verdict:process.env.LOCAL_AI_TEAM_TEST_VERDICT,comment:'Vérifier le cas vide.',lessons:['Le README sert de vitrine.']}));
 else if (prompt.startsWith('Sélectionne au plus six')) console.log(JSON.stringify({files:['README.md','../hors-perimetre']}));
+else if (prompt.startsWith('Tu discutes directement') && prompt.includes('Crée une issue')) console.log('Voici l’issue.\\n\\n' + String.fromCharCode(96).repeat(3) + 'issue\\n' + JSON.stringify({title:'Documenter le démarrage',body:'Contexte et critères.'}) + '\\n' + String.fromCharCode(96).repeat(3));
 else if (prompt.startsWith('Tu discutes directement')) console.log('Impact identifié sur README.md. Conserver la procédure existante.');
 else if (prompt.includes('## Proposition 1 : Titre')) console.log([
   '## Proposition 1 : Piste déjà proposée\\n- **Dépôt :** web\\nDéjà ouverte.',
@@ -586,6 +587,26 @@ if (args[0] === 'pr' && args[1] === 'list') {
     assert.match(replyCall.prompt, /Conserver la procédure existante/);
     assert.match(replyCall.prompt, /"path":"README\.md","content":/);
     assert.doesNotMatch(replyCall.prompt, /hors-perimetre/);
+    assert.doesNotMatch(replyCall.prompt, /lecture seule/);
+    // An issue asked in the discussion is preparedIssue in the thread; nothing reaches GitHub before the person publishes it there.
+    const issueThread = await update('discussionSend', { agent: pmAgent.id, repo: repoId, message: 'Crée une issue pour documenter le démarrage.' });
+    const withIssue = await completed(current => current.runs.find(run => run.id === issueThread.id)?.status === 'done');
+    const issueTurn = withIssue.runs.find(run => run.id === issueThread.id);
+    assert.equal(issueTurn.discussion.reply, 'Voici l’issue.');
+    const [preparedIssue] = issueTurn.discussion.issues;
+    assert.deepEqual([preparedIssue.title, preparedIssue.repo, preparedIssue.status], ['Documenter le démarrage', repoId, 'draft']);
+    assert.ok(!withIssue.inbox.some(item => item.title === 'Documenter le démarrage'));
+    assert.equal(await readFile(githubLog, 'utf8'), initialGithubLog);
+    await update('discussionIssue', { id: issueThread.id, issue: preparedIssue.id, status: 'dismissed' });
+    await update('discussionIssue', { id: issueThread.id, issue: preparedIssue.id, status: 'publish' }, 400);
+    await update('discussionIssue', { id: issueThread.id, issue: preparedIssue.id, status: 'draft' });
+    await update('discussionIssue', { id: issueThread.id, issue: preparedIssue.id, status: 'publish' });
+    const publishedIssue = (await state()).runs.find(run => run.id === issueThread.id).discussion.issues[0];
+    assert.equal(publishedIssue.status, 'done');
+    assert.equal(publishedIssue.url, 'https://github.com/acme/web/issues/7');
+    assert.match(await readFile(githubLog, 'utf8'), /Documenter le démarrage/);
+    await update('discussionIssue', { id: issueThread.id, issue: preparedIssue.id, status: 'publish' }, 400);
+    await update('discussionRemove', { id: issueThread.id });
     const deliver = () => update('discussionDeliver', { id: thread.id, title: 'Documenter le démarrage',
       repo: repoId, developer: developer.id, reviewer: agent, mode: 'draft' });
     const [draftGoal, sameGoal] = await Promise.all([deliver(), deliver()]);

@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { discussionEvidence, draftIssues } from './development.mjs';
 import { checkoutBranch } from './git.mjs';
 import { openBacklogs, remoteGithub, scheduledGithubContext } from './github.mjs';
-import { analysisLessons, analysisProposals, limitAnalysisProposals, runAnalysis, runDiscussion, scheduledSnapshot } from './runner.mjs';
+import { analysisLessons, analysisProposals, discussionIssues, limitAnalysisProposals, runAnalysis, runDiscussion, scheduledSnapshot } from './runner.mjs';
 
 export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceContext} */ { notify, getState, commit, belongs, now, memory, missionDir, intakeDir, scopedRepos, drainQueue, nextQueueOrder, memoryContext, addJournal, addLessons, capabilitiesFor, dispatchObjective }) {
   function analysisRepos(project, agent) {
@@ -43,7 +43,8 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
     const context = turns.length > 4 ? [...turns.slice(0, 3), turns.at(-1)] : [...turns];
     return context.reverse().flatMap(turn => [
       { role: 'user', text: turn.instructions },
-      ...(turn.discussion.reply ? [{ role: 'assistant', text: turn.discussion.reply.slice(0, 4500) }] : []),
+      ...(turn.discussion.reply ? [{ role: 'assistant', text: (turn.discussion.reply.slice(0, 4500) + (turn.discussion.issues || []).map(issue =>
+        '\n[Issue « ' + issue.title + ' » : ' + ({ done: 'publiée ' + issue.url, dismissed: 'écartée', failed: 'non publiée' }[issue.status] || 'en attente de publication') + ']').join('')) }] : []),
     ]);
   }
   function pendingProposals(project, agent) {
@@ -75,6 +76,25 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
         script: error.script || (unavailable ? { attempts: 0, skipped: true, unavailable: error.message } : { code: '', attempts: 0, error: error.message }),
       };
     }
+  }
+
+  // Turns the ```issue blocks of a Dev discussion reply into drafts shown in the thread: the person publishes
+  // each one on GitHub from the discussion, or sets it aside. The reply keeps only the text.
+  async function discussionIssueDrafts(answer, issueRepos, fallbackRepo) {
+    const { text, issues } = discussionIssues(answer);
+    const drafts = [];
+    for (const issue of issues) {
+      const repo = issueRepos.find(item => item.id === issue.repo) || (!issue.repo || issue.repo === fallbackRepo?.name ? fallbackRepo : undefined);
+      const draft = { id: randomUUID(), repo: repo?.id || '', title: issue.title, text: issue.text, date: now(), status: 'draft' };
+      try {
+        if (!repo) throw new Error('Dépôt « ' + (issue.repo || 'non précisé') + ' » inaccessible à cet agent.');
+        draft.origin = await remoteGithub(repo);
+      } catch (error) {
+        Object.assign(draft, { status: 'failed', error: error.message.slice(0, 300) });
+      }
+      drafts.push(draft);
+    }
+    return { reply: issues.length ? text || 'Voici l’issue préparée.' : answer, drafts };
   }
 
   async function executeRun(run) {
@@ -115,11 +135,17 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
         const evidence = repos[0] ? await discussionEvidence(repos[0], selected, messages) : undefined;
         const memory = await memoryContext(project.id, instructions, repos, evidence?.fichiers.map(file => file.path));
         const { access, script, scriptResult, failure } = !dev && !project.sample ? await discussionData(project, agent, selected, module, messages) : {};
-        const reply = await runDiscussion({ agent: selected, project, memory, messages, evidence, module, access, scriptResult, failure });
+        const issueRepos = dev && !project.sample ? scopedRepos(project, agent).filter(repo => repo.path) : [];
+        const answer = await runDiscussion({ agent: selected, project, memory, messages, evidence, module, access, scriptResult, failure,
+          repos: issueRepos.map(repo => ({ id: repo.id, name: repo.name })) });
+        const { reply, drafts } = issueRepos.length
+          ? await discussionIssueDrafts(answer, issueRepos, repos[0] || (issueRepos.length === 1 ? issueRepos[0] : undefined))
+          : { reply: answer, drafts: [] };
         commit(next => {
           const current = belongs(next.runs, id, project.id);
           current.status = 'done';
           current.discussion.reply = reply;
+          if (drafts.length) current.discussion.issues = drafts;
           current.memoryUsed = memory.trace;
           if (script) current.script = script;
         });
