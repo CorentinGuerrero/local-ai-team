@@ -15,6 +15,9 @@ test('a request is routed to a pull request review, an issue mission, a discussi
     ['Pourquoi les tests sont lents', { kind: 'question' }],
     ['Qu’est-ce qui bloque la release', { kind: 'question' }],
     ['Le planning vide affiche une erreur, tu sais pourquoi ?', { kind: 'question' }],
+    ['Crée une issue pour revoir l’UX du front', { kind: 'question' }],
+    ['cree moi deux petites issues sur le cache', { kind: 'question' }],
+    ['Rédige les issues GitHub du lot 2', { kind: 'question' }],
     ['Afficher « Jour de repos » quand le planning est vide', { kind: 'objective' }],
     ['Quelque chose à corriger dans le README', { kind: 'objective' }],
   ];
