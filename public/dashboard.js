@@ -423,7 +423,7 @@ function inboxRow(item, title, subtitle, quick = false) {
 // The request box: one field for a question, an evolution, an issue or a pull request to review.
 function askBox() {
   const dev = hasDev() && view.project.type !== 'assistant';
-  const hint = dev ? 'Une question ouvre une discussion. Une demande devient un objectif' + (view.project.objectiveMode === 'draft' ? ', exécuté jusqu’à une PR brouillon' : ' dont tu valides le plan') +
+  const hint = dev ? 'Une question ou une issue à rédiger ouvre une discussion. Une demande devient un objectif' + (view.project.objectiveMode === 'draft' ? ', exécuté jusqu’à une PR brouillon' : ' dont tu valides le plan') +
     '. #42 ou un lien d’issue lance une mission, un lien de PR une relecture.' : 'Ta demande ouvre une discussion avec ' + (view.project.type === 'assistant' ? 'ton assistante.' : 'l’agent du projet.');
   return '<form id="ask-form" class="panel ask-box"><label for="ask-text"><strong>Que veux-tu faire ?</strong></label>' +
     '<textarea id="ask-text" name="text" rows="3" maxlength="6000" required placeholder="' + esc(dev ? 'Ex. Afficher « Jour de repos » quand le planning est vide' : 'Ex. Qu’est-ce qui m’attend aujourd’hui ?') + '"></textarea>' +

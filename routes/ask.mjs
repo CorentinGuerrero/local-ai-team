@@ -4,9 +4,11 @@ import { hasDev } from '../project-modules.mjs';
 // among Discussions, Objectives and code missions.
 //   a pull request link or "PR 12"          → review of that pull request
 //   an issue link, "#12" or "issue 12"      → code mission from the issue
-//   a question                               → discussion with the planner
+//   a question, or issues to write           → discussion with the planner, who drafts the issues
 //   anything else                            → objective, whose plan follows the project policy
 const questionStart = /^(?:(?:comment|pourquoi|quel(?:le)?s?|qui|où|quand|combien|est-ce|y a-t-il|as-tu|peux-tu m[’']expliquer|explique|c[’']est quoi|que)(?=[\s’'-]|$)|qu[’'])/i;
+// "Crée une issue pour…", "rédige deux issues…": issues to write, not work to start.
+const issueRequest = /\b(?:une|des|deux|trois|quelques|mes|nos)\s+(?:\p{L}+\s+)?issues?\b|\bissues?\s+(?:github|pour|sur|qui)\b/iu;
 export const askIntents = ['auto', 'question', 'objective'];
 
 /** @returns {{ kind: 'pull' | 'issue', number: string, origin: string } | { kind: 'question' | 'objective' }} */
@@ -20,7 +22,7 @@ export function classifyRequest(text, { dev = true, intent = 'auto' } = {}) {
   if (pull) return { kind: 'pull', number: pull[1], origin: '' };
   const issue = /^#(\d{1,10})\b/.exec(value) || /\bissue\s*#?(\d{1,10})\b/i.exec(value);
   if (issue) return { kind: 'issue', number: issue[1], origin: '' };
-  if (/\?\s*$/.test(value) || questionStart.test(value)) return { kind: 'question' };
+  if (/\?\s*$/.test(value) || questionStart.test(value) || issueRequest.test(value)) return { kind: 'question' };
   return { kind: 'objective' };
 }
 
