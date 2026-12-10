@@ -1,6 +1,7 @@
 // Personal assistant: Google account connection, and the mail, calendar and graph capabilities that its
 // agents reach in code mode. Reading is free; drafts are created in Gmail, where the person sends them.
-// Calendar events and graph links proposed by agents wait for validation in the inbox.
+// Calendar events and graph links proposed by agents wait for validation in the inbox, except an event the person
+// asks for explicitly in a discussion, which is created right away.
 import { randomBytes } from 'node:crypto';
 import { normalizeAddress, openAssistantStore, organizationOf } from './assistant-store.mjs';
 import { authorizationUrl, exchangeCode, googleClient, googleScopes, pkcePair, rawMessage, refreshAccess, revokeToken } from './google.mjs';
@@ -219,9 +220,10 @@ export function createAssistant({ directory, env = process.env, getState, now, r
     /**
      * The capabilities of the assistant context, present once an account is connected.
      * @param {(kind: string, proposal: { title: string, text: string }, decorate?: (item: any) => void) => { id: string }} enqueue
+     * @param {{ direct?: boolean }} [options] direct: the person asked live, in a discussion; calendar.createEvent is offered.
      * @returns {Partial<import('./capabilities/capabilities.js').AssistantCapabilities>}
      */
-    capabilities(enqueue) {
+    capabilities(enqueue, { direct = false } = {}) {
       if (!account()) return {};
       return {
         mail: {
@@ -294,6 +296,19 @@ export function createAssistant({ directory, env = process.env, getState, now, r
             if (cursor < new Date(to).toISOString()) free.push({ start: cursor, end: new Date(to).toISOString() });
             return { busy, free };
           },
+          ...(direct ? {
+            // Only in a discussion: the person's own message is the validation, so the inbox step is skipped.
+            async createEvent({ title, start, end, attendees = [], text = '' }) {
+              const [begin, finish] = [new Date(start), new Date(end)];
+              if (Number.isNaN(begin.getTime()) || Number.isNaN(finish.getTime()) || finish <= begin) throw new Error('Indique un début et une fin valides.');
+              if (!String(title || '').trim()) throw new Error('Donne un titre à l’événement.');
+              const event = { title: String(title).slice(0, 300), start: begin.toISOString(), end: finish.toISOString(),
+                attendees: [].concat(attendees).map(normalizeAddress).filter(Boolean), text: String(text || '').slice(0, 5000) };
+              const created = await provider().client.createEvent(event);
+              journal({ title: 'Événement créé dans Google Agenda', detail: event.title + ' · ' + event.start + (created.htmlLink ? ' · ' + created.htmlLink : '') });
+              return { id: created.id, link: created.htmlLink || '', ...event };
+            },
+          } : {}),
           proposeEvent({ title, start, end, attendees = [], text = '' }) {
             const [begin, finish] = [new Date(start), new Date(end)];
             if (Number.isNaN(begin.getTime()) || Number.isNaN(finish.getTime()) || finish <= begin) throw new Error('Indique un début et une fin valides.');

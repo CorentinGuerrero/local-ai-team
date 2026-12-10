@@ -59,7 +59,7 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
   // script for the last message, run in the sandbox on a read-only API, and answers from its result. A failure
   // never stops the answer: the agent is told what it could not read, and why.
   async function discussionData(project, agent, selected, module, messages) {
-    const capabilities = readOnlyCapabilities(capabilitiesFor(project.id, agent.id, module));
+    const capabilities = readOnlyCapabilities(capabilitiesFor(project.id, agent.id, module, { direct: true }));
     const mail = Boolean(capabilities.mail);
     if (!agent.codeMode) return { access: mail ? 'codeModeOff' : 'none' };
     const last = messages.at(-1)?.text || '';
