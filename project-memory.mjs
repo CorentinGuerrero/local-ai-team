@@ -269,7 +269,7 @@ export function createProjectMemory(/** @type {import('./types.mjs').ServiceCont
           if (!lesson || !activeLesson(lesson)) continue;
           const becameStale = review.stale && !lesson.review?.stale;
           lesson.review = review;
-          if (becameStale) addJournal(next, projectId, { kind: 'lesson', title: 'Leçon à revalider', repo: lesson.repo, attention: true, path: 'memory',
+          if (becameStale) addJournal(next, projectId, { kind: 'lesson', title: 'Leçon à revalider', repo: lesson.repo, attention: true, path: 'memory/' + projectId,
             detail: lesson.text.slice(0, 200) + ' — ' + (review.missing.length === lesson.files.length ? 'fichiers supprimés' : review.commits + ' commits sur ses fichiers') });
         }
       });

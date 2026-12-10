@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isMerged, modifiesCI } from './delivery.mjs';
 import { verifyPatch } from './containers.mjs';
-import { develop, review, usesNativeDevelopment } from './development.mjs';
+import { develop, escalatedTimeout, nextTimeoutBoost, resolveDevelopment, review, usesNativeDevelopment } from './development.mjs';
 import { checkoutPull } from './review-context.mjs';
 import { checkoutBranch, diffBytes, maxDiffBytes, prepareRevision, repoBase, revisionPattern } from './git.mjs';
 import { checkoutIssue, commentOnPull, commitChecks, fetchPullRequest, markPullReady, matchesWorkflowIssue, postPullReview, publishDraft, pullHeadAfter, publishReview, pullBranch, requirePrivateGithubRepo, readIssue, updatePullBranch } from './github.mjs';
@@ -92,6 +92,8 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
       interventions: (previous?.interventions || 0) + Number(!!objective?.manual),
       blockedSince: null,
       manualRetries: previous?.manualRetries || 0,
+      // A retry after a call timeout doubles the agent's timeout for this mission, up to 60 minutes.
+      timeoutBoost: nextTimeoutBoost(previous),
       // The developer receives the whole review: its text, line remarks and non-blocking suggestions.
       // A pass that failed before its review still answers the last one.
       feedback: previous?.patches?.length || previous?.review ? { ...(previous.review ? { verdict: previous.review.verdict, review: previous.review.comment,
@@ -208,7 +210,8 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
       return context;
     };
     Object.assign(run, { project, reviewer, developer, repos, brief, relatedMemory,
-      lead: { ...reviewer, model: task.reviewerModelUsed }, dev: developer && { ...developer, model: task.developerModelUsed } });
+      lead: { ...reviewer, model: task.reviewerModelUsed },
+      dev: developer && escalatedTimeout(resolveDevelopment({ ...developer, model: task.developerModelUsed }, repos.length), task.timeoutBoost) });
     const tested = ['test', 'review', 'publish'].includes(from);
     taskUpdate(task.id, { status: task.kind === 'pull' ? 'reviewing' : tested || task.retryTests || task.resumeReview ? 'testing' : 'building',
       step: from || (task.resumeReview ? 'review' : task.retryTests ? 'test' : 'prepare'), resumeFrom: null,
@@ -719,12 +722,13 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
       const base = await access.checkout(path, repo);
       const brief = { ...task, instructions: task.instructions + '\nCorrige le retour GitHub sur la PR existante.',
         memory: recordMemory(task.id, await memoryContext(task.project, task.title, [repo], task.patches[0].files)) };
-      const plan = await develop(brief, [base], { ...developer, model: task.developerModelUsed, agenticDevelopment: true }, feedback);
+      const correction = { ...resolveDevelopment({ ...developer, model: task.developerModelUsed }, 1), agenticDevelopment: true };
+      const plan = await develop(brief, [base], correction, feedback);
       patches = await prepareRevision(task, plan, revisionsDir);
       const [patch] = patches;
       if (patch.files.some(modifiesCI)) throw new Error('Les modifications de CI exigent une validation manuelle.');
       const result = await verifyPatch(patch, repo.test, testDir,
-        { containerOnly: developer.cli === 'claude' && usesNativeDevelopment(developer, 1) });
+        { containerOnly: developer.cli === 'claude' && usesNativeDevelopment(correction, 1) });
       if (result.state !== 'passed') throw new Error('Les tests de la correction échouent : ' + String(result.note || result.output || result.state).slice(0, 300));
       const tests = [{ ...result, repo: patch.name, sha: patch.sha }];
       const verdict = await review({ ...brief, tests, githubFeedback: feedback }, { ...reviewer, model: task.reviewerModelUsed }, patches);

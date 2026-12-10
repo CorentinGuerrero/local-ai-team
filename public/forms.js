@@ -28,6 +28,13 @@ function skillFields(data) {
     '<p class="note">Des fiches de méthode courtes, ajoutées à son prompt seulement à cette étape. Adaptées d’ECC (licence MIT).</p>';
 }
 
+const developmentModeOptions = [['auto', 'Automatique · recommandé'], ['workspace', 'Copie Git native · Codex ou Claude Code, un seul dépôt'],
+  ['agentic', 'Outil par outil · exploration, édition et tests en conteneur'], ['files', 'Sélection de fichiers · un seul passage']];
+// Agents saved before the modes keep what their two flags did.
+const developmentModeOf = agent => agent.developmentMode || (!agent.id ? 'auto' : agent.workspaceDevelopment ? 'workspace' : agent.agenticDevelopment ? 'agentic' : 'files');
+
+const objectiveModes = [['manual', 'Je valide le plan, puis la publication'], ['draft', 'L’équipe exécute le plan et ouvre une PR brouillon']];
+
 function discussionRepoField(agent) {
   if (!hasDev()) return '<input type="hidden" name="repo" value="">';
   const repos = items('repos').filter(repo => repo.path && (!agent.repoIds || agent.repoIds.includes(repo.id)));
@@ -157,6 +164,9 @@ function openForm(action, id) {
         '<div id="team-model">' + modelField('model', 'Modèle facultatif', '', 'cli', 'claude', false) + '</div>' +
         '<p class="note">Avec Ollama, le contenu des mails reste sur ta machine. Les autres moteurs l’envoient à leur fournisseur.</p>', { action: 'prepareAssistant', submit: 'Préparer' });
       break;
+    case 'setup-project':
+      void openSetup();
+      break;
     case 'prepare-team':
       show('Préparer mon équipe', 'Un court message teste le moteur avant la création des rôles manquants. Les agents existants sont conservés.',
         select('cli', 'Moteur', Object.entries(engines), 'codex') +
@@ -180,7 +190,7 @@ function openForm(action, id) {
         select('repo', 'Dépôt', repos.map(repo => [repo.id, repo.name]), repos[0].id) +
         select('agent', 'Responsable du plan', options, (team.find(member => /product|manager/i.test(member.role)) || lead).id) +
         select('developer', 'Développeur', options, dev.id) + select('reviewer', 'Relecteur', options, lead.id) +
-        select('mode', 'Autonomie', [['manual','Je valide le plan et la publication'], ['draft','Exécuter le plan et ouvrir une PR brouillon']], 'manual'),
+        select('mode', 'Autonomie', [['manual','Je valide le plan et la publication'], ['draft','Exécuter le plan et ouvrir une PR brouillon']], view.project.objectiveMode || 'manual'),
         { action: 'objective', submit: 'Confier à l’équipe' });
       break;
     }
@@ -231,6 +241,8 @@ function openForm(action, id) {
         '<fieldset class="project-modules"><legend>Modules</legend>' +
         ['dev', 'communication'].map(module => '<label class="check-field"><input type="checkbox" name="module-' + module + '"' +
           (modules.includes(module) ? ' checked' : '') + '> ' + moduleLabels[module] + '</label>').join('') + '</fieldset>' +
+        (!isPreview && (!data.id || modules.includes('dev')) ? select('objectiveMode', 'Demandes confiées depuis l’accueil', objectiveModes, data.objectiveMode || 'manual') +
+          '<p class="note">Le plan reste visible dans l’objectif. Une question de l’équipe ou une modification de la CI demande toujours ta réponse.</p>' : '') +
         (!data.id && !isPreview ? '<div data-dev-source>' + select('source', 'Dépôt initial', [['local', 'Dossier Git existant'], ['github', 'Cloner depuis GitHub'], ['new', 'Créer un nouveau dépôt'], ['none', 'Ajouter un dépôt plus tard']], 'local') +
           '<div data-new-source hidden>' + field('repoName', 'Nom du dépôt', '', { required: false, placeholder: 'Par défaut, le nom du projet en minuscules' }) +
           '<label class="check-field"><input type="checkbox" name="github"> Créer aussi le dépôt sur GitHub, en privé, avec gh</label>' +
@@ -271,23 +283,23 @@ function openForm(action, id) {
         field('role', 'Rôle', data.role, { placeholder: 'Ex. Product Manager' }) + '</div>' +
         select('cli', 'Moteur d’exécution', Object.entries(engines), data.cli) +
         modelField('model', 'Modèle', data.model, 'cli', data.cli || 'claude', false) +
-        (modulesOf(view.project).includes('communication') ? '<label class="check-field"><input name="codeMode" type="checkbox"' + (data.codeMode ? ' checked' : '') +
-        '> Code mode · l’agent lit les données par un script en bac à sable et ne reçoit que le résultat utile (communication)</label>' : '') +
-        (hasDev() ? '<label class="check-field"><input name="agenticDevelopment" type="checkbox"' + (data.agenticDevelopment ? ' checked' : '') +
-        '> Développement agentique · exploration, édition et tests en conteneur hors réseau</label>' +
-        '<label class="check-field" data-workspace-development' + (['codex', 'claude'].includes(data.cli) ? '' : ' hidden') +
-        '><input name="workspaceDevelopment" type="checkbox"' + (data.workspaceDevelopment ? ' checked' : '') +
-        '> Développement dans une copie Git (mission à un seul dépôt)</label>' : '') +
         (hasDev() ? '<div class="template-row">' + select('roleTemplate', 'Script de départ', [['', 'Choisir un rôle'], ...Object.entries(roleScripts).map(([key, script]) => [key, script.role])], '', false) +
         '<button class="btn secondary" type="button" data-action="apply-agent-template">Utiliser ce script</button></div>' : '') +
         area('instructions', 'Instructions', data.instructions, 'Explique à l’agent ce qu’il doit rechercher et restituer.') +
+        '<details class="advanced"><summary>Options avancées</summary>' +
+        (hasDev() ? select('developmentMode', 'Façon de développer', developmentModeOptions, developmentModeOf(data)) +
+          '<p class="note">Automatique : Codex travaille dans une copie Git sur une mission à un dépôt, les autres moteurs avancent outil par outil et lancent les tests en conteneur quand le dépôt en a un.</p>' : '') +
+        (modulesOf(view.project).includes('communication') ? '<label class="check-field"><input name="codeMode" type="checkbox"' + (data.codeMode ? ' checked' : '') +
+        '> Code mode · l’agent lit les données par un script en bac à sable et ne reçoit que le résultat utile (communication)</label>' : '') +
         (hasDev() ? skillFields(data) : '') +
         field('timeoutMinutes', 'Délai maximal par appel au CLI · minutes', data.timeoutMinutes || '', { required: false, type: 'number', placeholder: '5' }) +
+        '<p class="note">Une mission relancée après un dépassement de délai double ce délai, jusqu’à 60 minutes.</p>' +
         (hasDev() ? '<label class="check-field"><input name="githubBacklog" type="checkbox"' + (data.githubBacklog ? ' checked' : '') + '> Inclure les issues GitHub ouvertes dans ses analyses</label>' +
         '<label class="check-field"><input name="createIssues" type="checkbox"' + (data.createIssues ? ' checked' : '') + '> Préparer jusqu’à trois propositions d’issues par analyse. Tu choisis lesquelles publier sur GitHub.</label>' : '') +
         (items('repos').length ? select('repoScope', 'Dépôts accessibles', [['all', 'Tous les dépôts du projet'], ['selected', 'Une sélection de dépôts']], data.repoIds ? 'selected' : 'all') +
           '<div class="repo-choices"' + (data.repoIds ? '' : ' hidden') + '>' + items('repos').map(repo => '<label class="check-field"><input type="checkbox" name="repo:' + esc(repo.id) + '"' +
             (data.repoIds?.includes(repo.id) ? ' checked' : '') + '> ' + esc(repo.name) + '</label>').join('') + '</div>' : '') +
+        '</details>' +
         removeButton('Supprimer l’agent', 'agent-remove', data.id), { action, id: data.id });
       break;
     }
@@ -525,6 +537,40 @@ function openForm(action, id) {
       show('Dissocier le dépôt', 'Il sera retiré du projet. Le clone Git reste sur ta machine.', '<p>Confirmer la dissociation du dépôt.</p>', { action: 'repoRemove', id, submit: 'Dissocier' });
       break;
   }
+}
+// The first setup in one dialog: the engines found here, the team, then the tests read from the repository.
+async function openSetup() {
+  show('Préparer le projet', 'Vérification de cette machine et du dépôt…', '<p class="loading" role="status">Recherche des moteurs et de la commande de test…</p>');
+  let found;
+  try {
+    found = await api({ action: 'setupSuggestion', project: view.project.id });
+  } catch (error) {
+    if (dialog.open) show('Préparer le projet', '', '<p class="form-error">' + esc(error.message) + '</p>');
+    return;
+  }
+  if (!dialog.open) return;
+  const ordered = Object.entries(engines).sort(([left], [right]) => Number(found.available.includes(right)) - Number(found.available.includes(left)))
+    .map(([cli, label]) => [cli, label + (found.available.includes(cli) ? ' · détecté' : ' · non détecté')]);
+  const cli = found.available.find(engine => engine !== 'ollama') || found.available[0] || 'claude';
+  const test = found.test || {};
+  const mode = test.mode || 'container';
+  const team = found.agents >= 2 ? '<p class="note">Ton équipe compte déjà ' + found.agents + ' agents : elle est conservée.</p>' :
+    '<h3>1 · L’équipe</h3><p class="note">Un développeur et un relecteur, sur le moteur choisi. Un court message le teste d’abord.</p>' +
+    select('cli', 'Moteur', ordered, cli) + '<div id="team-model">' + modelField('model', 'Modèle facultatif', '', 'cli', cli, false) + '</div>';
+  const tests = !found.repo ? '' : '<h3>' + (found.agents >= 2 ? '1' : '2') + ' · Les tests de ' + esc(found.repo.name) + '</h3>' +
+    '<input type="hidden" name="testRepo" value="' + esc(found.repo.id) + '">' +
+    (test.configured ? '<p class="note">Déjà configurés. Tu peux les ajuster ici.</p>' : test.detected ? '<p class="note">Détectés d’après ' + esc(test.detected) + '.</p>' :
+      '<p class="note">Aucune commande reconnue. Saisis-la, ou laisse vide pour la régler plus tard dans Dépôts.</p>') +
+    select('testMode', 'Exécution', [['local', 'Sur cette machine'], ['container', 'Dans un conteneur sans réseau']], mode) +
+    '<div data-container-test' + (mode === 'container' ? '' : ' hidden') + '>' + field('image', 'Image de conteneur', test.image, { required: false, placeholder: 'node:22-alpine' }) + '</div>' +
+    field('command', 'Commande de test', test.command, { required: false, placeholder: 'npm test' }) +
+    (test.install ? '<input type="hidden" name="install" value="' + esc(test.install) + '">' : '');
+  const problems = found.results.filter(line => !/· disponible/.test(line));
+  const doctor = '<details class="advanced"><summary>Diagnostic de la machine · ' + (problems.length ? problems.length + ' point(s) à vérifier' : 'tout est disponible') + '</summary>' +
+    '<div class="result">' + esc(found.results.join('\n')) + '</div></details>';
+  show('Préparer le projet', 'Un seul écran pour l’équipe et les tests. Tu pourras tout ajuster ensuite.', team + tests + doctor,
+    { action: 'setupProject', submit: 'Préparer le projet' });
+  if (found.agents < 2 && cli === 'ollama') document.dispatchEvent(new CustomEvent('load-models'));
 }
 function openTaskForm(kind, id) {
   const source = items('inbox').find(item => item.id === id);

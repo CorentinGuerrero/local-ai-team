@@ -9,6 +9,8 @@ import { assistantId, hasDev, isAssistant, moduleEnabled } from './project-modul
 import { dailyBlock, dailyCallLimit, engineStatus, quotaBlock, usageSummary, withUsage } from './usage.mjs';
 import { produce } from './draft.mjs';
 import { splitHistory } from './history.mjs';
+import { askActions } from './routes/ask.mjs';
+import { setupActions } from './routes/setup.mjs';
 import { projectsActions } from './routes/projects.mjs';
 import { agentsActions } from './routes/agents.mjs';
 import { analysesActions } from './routes/analyses.mjs';
@@ -393,6 +395,7 @@ const { prepareTeam, ...agents } = agentsActions({ clean, required, commit, belo
 const { retryAnalysis, decision, discussionSend, discussionRemove, ...devAnalyses } = analysesActions({ clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, scopedRepos, launch, discussionTurns, discussionBusy, addJournal, sendIssue, recoverableProposals, issueDraft, launchingDrafts, launchDraft, onDecision });
 const { memoryImport, lessonReview, ...memoryRoutes } = memoryActions({ clean, required, commit, belongs, getState, now, memoryPath, projectNotes, addJournal, reviewLessons });
 const devActions = {
+  ...setupActions({ getState, belongs, prepareTeam, repoTest }),
   repo, repoRemove, repoTest, repoGithub, prepareTeam, memoryImport, lessonReview, ...devAnalyses,
   ...missionsActions({ addressReview, requestReview, clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, releaseRevisions, now, automationPolls, activeTask, scopedRepos, launch, discussionTurns, discussionBusy, discussionMessages, dispatchObjective, addJournal, criterionChecks, checkObjective, recordObjectiveResult, refreshOutcomes, startTask, compareTask, taskFromIssue, sendTask }),
   ...automationActions({ commit, belongs, getState, automationPolls, configureAutomation, pollAutomation, automationAllowed, taskUpdate }),
@@ -401,6 +404,7 @@ const actions = {
   ...projects, ...agents, ...memoryRoutes, retryAnalysis, decision, discussionSend, discussionRemove,
   ...assistantActions({ assistant, commit, getState, now, tick }),
   ...communicationActions({ communication, commit, belongs, getState, clean, required }),
+  ...askActions({ required, getState, scopedRepos, belongs, handlers: () => ({ ...actions, ...devActions }) }),
   projectBudget({ input, projectId, project }) {
     const dailyCalls = dailyCallLimit(input.dailyCalls, project.budget?.dailyCalls);
     commit(next => { next.projects.find(item => item.id === projectId).budget = { dailyCalls }; });

@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+// The pages are plain functions of the state: they are rendered here without a browser.
+const dialogNode = { showModal() {}, querySelector: () => null };
+globalThis.document = { getElementById: id => id === 'dialog' ? dialogNode : { classList: { toggle() {} } } };
+const { view } = await import('../public/ui.js');
+const { otherPage, overview, accountsPage } = await import('../public/dashboard.js');
+const { openForm } = await import('../public/forms.js');
+
+const project = { id: 'p', name: 'Planning', modules: ['dev'], objectiveMode: 'draft' };
+const other = { id: 'o', name: 'Site', modules: ['dev'] };
+const agents = [{ id: 'dev', project: 'p', name: 'Camille', role: 'Développeur', cli: 'codex' }, { id: 'tl', project: 'p', name: 'Sam', role: 'Tech Lead', cli: 'claude' }];
+function reset() {
+  view.state = { projects: [project, other], agents, lessons: [], schedules: [], journal: [], posts: [],
+    repos: [{ id: 'web', project: 'p', name: 'acme/web', path: '/tmp/web' }],
+    runs: [{ id: 'goal', project: 'p', agent: 'tl', title: 'Jour de repos', status: 'done', date: '2026-12-10T09:00:00Z', objective: { plan: 'Plan', question: 'Quel texte ?' } }],
+    tasks: [{ id: 't1', project: 'p', kind: 'code', title: 'Corriger le cache', status: 'ready', repos: ['web'], attempt: 1, developer: 'dev', reviewer: 'tl', date: '2026-12-10T10:00:00Z' }],
+    inbox: [{ id: 'i1', project: 'p', agent: 'tl', title: 'Proposer un export', status: 'pending', text: '' },
+      { id: 'i2', project: 'o', agent: 'tl', title: 'Revoir le README', status: 'pending', text: '' }] };
+  Object.assign(view, { project, page: 'inbox', filter: 'pending', inboxScope: 'project' });
+}
+
+test('« À décider » gathers plans, missions and proposals, with quick and grouped decisions', () => {
+  reset();
+  const page = otherPage();
+  assert.match(page, /<h1>À décider<\/h1>/);
+  assert.match(page, /Plans et missions[\s\S]*Jour de repos[\s\S]*Corriger le cache/);
+  assert.match(page, /data-action="batch-decision" data-status="accepted" disabled/);
+  assert.match(page, /data-decision="i1" data-project="p"[\s\S]*data-select[\s\S]*data-action="quick-decision" data-status="dismissed"[\s\S]*data-status="accepted"/);
+  assert.doesNotMatch(page, /Revoir le README/);
+  assert.match(page, /<kbd>j<\/kbd>/);
+  // Across projects, each row keeps its own project for the decision.
+  view.inboxScope = 'all';
+  const all = otherPage();
+  assert.match(all, /data-decision="i2" data-project="o"/);
+  assert.doesNotMatch(all, /Plans et missions/);
+  // Decided proposals have neither selection nor quick actions.
+  view.filter = 'accepted';
+  view.state.inbox[0].status = 'accepted';
+  assert.doesNotMatch(otherPage(), /data-select|batch-decision/);
+});
+
+test('the home page asks what to do once the team is ready, and offers the setup before', () => {
+  reset();
+  view.page = 'overview';
+  view.state.onboardingVersion = 1;
+  const home = overview();
+  assert.match(home, /id="ask-form"[\s\S]*Que veux-tu faire[\s\S]*exécuté jusqu’à une PR brouillon[\s\S]*name="intent"/);
+  assert.doesNotMatch(home, /Préparer le projet/);
+  view.state.agents = agents.slice(0, 1);
+  const setup = overview();
+  assert.doesNotMatch(setup, /id="ask-form"/);
+  assert.match(setup, /data-action="setup-project"/);
+});
+
+test('objectives and code missions share Travaux, and the agent form keeps rare settings folded', () => {
+  reset();
+  view.page = 'work';
+  const work = otherPage();
+  assert.match(work, /<h1>Travaux<\/h1>[\s\S]*Objectifs[\s\S]*Jour de repos[\s\S]*Missions de code[\s\S]*Corriger le cache/);
+  assert.match(work, /data-action="goal-new"/);
+  // A new agent starts in auto; an agent saved before the modes shows what it did until then.
+  openForm('agent');
+  assert.match(dialogNode.innerHTML, /<details class="advanced"><summary>Options avancées<\/summary>[\s\S]*name="developmentMode"[\s\S]*value="auto" selected/);
+  openForm('agent', 'dev');
+  assert.match(dialogNode.innerHTML, /value="files" selected/);
+  assert.doesNotMatch(dialogNode.innerHTML, /name="workspaceDevelopment"|name="agenticDevelopment"/);
+  view.state.agents = [{ ...agents[0], workspaceDevelopment: true }];
+  openForm('agent', 'dev');
+  assert.match(dialogNode.innerHTML, /value="workspace" selected/);
+  view.state.agents = agents;
+  openForm('goal-new');
+  assert.match(dialogNode.innerHTML, /value="draft" selected/);
+  openForm('edit-project');
+  assert.match(dialogNode.innerHTML, /name="objectiveMode"/);
+});
+
+test('a recent Google connection warns of the 7-day cut of apps left in Testing', () => {
+  reset();
+  const connected = new Date(Date.now() - 86_400_000).toISOString();
+  view.project = { id: 'a', type: 'assistant', name: 'Mon assistant', google: { configured: true, redirectUri: 'http://127.0.0.1:4317/oauth/google/callback' },
+    accounts: [{ id: 'g', email: 'moi@exemple.fr', connected }], mails: [] };
+  const page = accountsPage();
+  assert.match(page, /Vérifier la configuration/);
+  assert.match(page, /Google coupera l’accès de moi@exemple\.fr vers le/);
+  assert.match(page, /data-action="copy-text" data-text="http:\/\/127\.0\.0\.1:4317\/oauth\/google\/callback"/);
+  view.project.accounts[0].connected = new Date(Date.now() - 8 * 86_400_000).toISOString();
+  assert.doesNotMatch(accountsPage(), /Google coupera/);
+});

@@ -403,3 +403,30 @@ a.data-row { color: inherit; text-decoration: none; }
 .post-hook[aria-pressed="true"] { border-color: #8c7ad6; background: #f3effd; font-weight: 600; }
 .advanced { margin-top: 4px; }
 .advanced summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+
+/* Request box of the home page: one field for questions, objectives, issues and pull requests. */
+.ask-box { display: grid; gap: 10px; padding: 17px 18px; margin: 0 0 18px; }
+.ask-box label strong { font-size: 17px; letter-spacing: -.023em; }
+.ask-box textarea { width: 100%; min-height: 76px; border: 1px solid #dfd9ea; background: #fdfcff; border-radius: 10px; padding: 11px 12px; font-size: 14px; }
+.ask-box textarea:focus { outline: 2px solid #8a65e255; border-color: var(--purple); }
+.ask-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ask-actions .note { flex: 1; min-width: 220px; margin: 0; }
+.ask-actions select { border: 1px solid var(--line); border-radius: 9px; background: white; padding: 8px 9px; font-size: 13px; }
+.spacer { height: 18px; }
+/* Decisions: selection, quick actions and keyboard triage. */
+.batch-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 17px; border-bottom: 1px solid var(--line); }
+.batch-bar .check-field { display: flex; align-items: center; gap: 7px; margin-right: auto; font-size: 13px; font-weight: 650; }
+.decision-row .row-select { flex-shrink: 0; width: 16px; height: 16px; accent-color: var(--purple); }
+.decision-row .quick-decision { flex-shrink: 0; width: 32px; height: 32px; }
+.decision-row .quick-decision[data-status="accepted"] { color: #1d7157; }
+.decision-row .data-row:focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; border-radius: 8px; }
+.shortcuts kbd { font: 11px ui-monospace, monospace; padding: 1px 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: white; }
+/* Google setup checks. */
+.check-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.check-list li { display: flex; gap: 10px; align-items: start; }
+.check-list li > svg { width: 18px; height: 18px; flex-shrink: 0; margin-top: 2px; }
+.check-list .ok > svg { color: #1d7157; }
+.check-list .ko > svg { color: #a43b5a; }
+.check-list strong, .check-list small { display: block; }
+.check-list small { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.form-fields h3 { font-size: 14px; margin: 6px 0 -2px; }

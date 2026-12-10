@@ -93,8 +93,10 @@ export function projectsActions({ serverMode, clean, required, commit, belongs, 
       try {
         commit(next => {
           const existing = next.projects.find(item => item.id === projectId);
-          if (existing) Object.assign(existing, { name, description, modules });
-          else next.projects.push({ id: projectId, name, description, modules, sample: false });
+          // Objectives started from the request box follow this policy: validate the plan, or go straight to a draft PR.
+          const objectiveMode = input.objectiveMode === 'draft' ? 'draft' : input.objectiveMode === 'manual' ? 'manual' : existing?.objectiveMode;
+          if (existing) Object.assign(existing, { name, description, modules, ...(objectiveMode ? { objectiveMode } : {}) });
+          else next.projects.push({ id: projectId, name, description, modules, sample: false, ...(objectiveMode ? { objectiveMode } : {}) });
           if (repo) next.repos.push(repo);
         });
       } catch (error) {

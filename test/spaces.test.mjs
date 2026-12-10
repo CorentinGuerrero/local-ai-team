@@ -254,7 +254,7 @@ test('sidebar groups modules and keeps the assistant above the project picker', 
   const combined = { id: 'app', name: 'Mon projet', modules: ['dev', 'communication'] };
   const communication = { id: 'communication', name: 'Autre projet', modules: ['communication'] };
   const assistant = { id: 'personal-assistant', name: 'Mon assistant', type: 'assistant', modules: [] };
-  view.state = { projects: [combined, communication], assistant, agents: [], lessons: [], inbox: [
+  view.state = { projects: [combined, communication], assistant, agents: [], lessons: [], runs: [], tasks: [], inbox: [
     { id: 'code', project: combined.id, title: 'Proposition de code', status: 'pending' },
     { id: 'post', project: combined.id, module: 'communication', title: 'Proposition de post', status: 'pending' },
     { id: 'mail', project: assistant.id, module: 'assistant', title: 'Proposition de mail', status: 'pending' },
@@ -266,15 +266,19 @@ test('sidebar groups modules and keeps the assistant above the project picker', 
     assert.ok(sidebarNode.innerHTML.indexOf('href="#assistant"') < sidebarNode.innerHTML.indexOf('id="project-switch"'));
     assert.doesNotMatch(sidebarNode.innerHTML, /<option value="personal-assistant"/);
     assert.equal(sidebarNode.innerHTML.includes('href="#communication"'), project !== assistant);
-    for (const page of ['Dépôts', 'Missions de code', 'Workflow GitHub']) {
+    for (const page of ['Dépôts', 'Travaux', 'Workflow GitHub']) {
       assert.equal(sidebarNode.innerHTML.includes(page), project === combined);
     }
-    const labels = project === assistant ? ['Mails', 'Assistante', 'Routines', 'Boîte de réception', 'Mémoire', 'Comptes'] : ['Agents', 'Planification', 'Boîte de réception', 'Mémoire', 'Activité'];
+    const labels = project === assistant ? ['Mails', 'Assistante', 'Routines', 'À décider', 'Mémoire', 'Comptes'] : ['Agents', 'Planification', 'À décider', 'Mémoire', 'Activité'];
     for (const page of labels) assert.ok(sidebarNode.innerHTML.includes(page), page);
     // The assistant keeps its daily pages first and its settings below; its activity log leaves the menu.
     if (project === assistant) {
       assert.ok(sidebarNode.innerHTML.indexOf('Mails') < sidebarNode.innerHTML.indexOf('Réglages'));
       assert.ok(!sidebarNode.innerHTML.includes('Activité'));
+    } else {
+      // Projects too: the daily pages come first, the settings below.
+      assert.ok(sidebarNode.innerHTML.indexOf('À décider') < sidebarNode.innerHTML.indexOf('Réglages'));
+      assert.ok(sidebarNode.innerHTML.indexOf('Réglages') < sidebarNode.innerHTML.indexOf('Agents'));
     }
   }
   assert.match(sidebarNode.innerHTML, /href="#assistant\/agents"/);
