@@ -8,7 +8,8 @@ import { postsCapability } from './posts.mjs';
 /** @param {import('../types.mjs').ServiceContext} services */
 export function createCapabilities({ getState, commit, now, required, scopedRepos, projectNotes, notify, assistant = undefined, communication = undefined }) {
   /** @returns {import('./capabilities.js').Capabilities} */
-  return function capabilitiesFor(projectId, agentId, requestedModule = undefined) {
+  // direct: the call answers the person live in a discussion, so an event they ask for is created without the inbox.
+  return function capabilitiesFor(projectId, agentId, requestedModule = undefined, { direct = false } = {}) {
     const scope = () => {
       const state = getState();
       const project = state.projects.find(item => item.id === projectId);
@@ -41,7 +42,7 @@ export function createCapabilities({ getState, commit, now, required, scopedRepo
     };
     const context = workContext(project, requestedModule);
     // Mail, calendar and graph exist only in the assistant, once an account is connected.
-    if (context === 'assistant') return { ...shared, ...assistant?.capabilities(enqueue) };
+    if (context === 'assistant') return { ...shared, ...assistant?.capabilities(enqueue, { direct }) };
     if (context === 'communication') return communication ? { ...shared, posts: postsCapability({ getState, projectId, ...communication() }) } : shared;
     if (context !== 'dev') return shared;
     return { ...shared, github: githubCapability({ enqueue, now, repoFor(id) {

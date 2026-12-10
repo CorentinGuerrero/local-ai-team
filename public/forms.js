@@ -638,7 +638,7 @@ function detail(action, id) {
     (/^https:\/\/github\.com\//.test(source.issue?.url || '') ? '<a class="text-link issue-link" href="' +
       esc(source.issue.url) + '" target="_blank" rel="noreferrer">Ouvrir l’issue GitHub' + icon('arrow') + '</a>' : '') +
     '<div class="form-actions wrap">' + (source.status === 'pending' ? button(created.length || drafts.length ? 'Écarter l’analyse' : 'Écarter', 'dismiss', '', 'secondary', id) +
-    button(created.length || drafts.length ? 'Retenir l’analyse' : 'Retenir', 'check', 'secondary', id) : '') + (source.confidential || (source.module === 'dev' && !hasDev()) ? '' : button('Confier à un agent', 'run', 'play', 'secondary', id)) +
+    button(created.length || drafts.length ? 'Retenir l’analyse' : 'Retenir', 'accept', 'check', 'secondary', id) : '') + (source.confidential || (source.module === 'dev' && !hasDev()) ? '' : button('Confier à un agent', 'run', 'play', 'secondary', id)) +
     (hasDev() && !source.confidential && !created.length && !drafts.length && source.status === 'accepted' && !view.project.sample && !['sending', 'done'].includes(source.issue?.state) && items('repos').some(repo => repo.path) ?
       button(source.issue ? 'Reprendre l’issue' : 'Créer une issue', 'issue', 'branch', 'secondary', id) : '') +
     (hasDev() ? button(source.confidential ? 'Préparer une correction confidentielle' : 'Passer au développement', 'task-code', 'changes', 'primary', id) : '') + '</div>');

@@ -85,6 +85,12 @@ export interface CalendarCapability {
   availability(input?: { from?: string; to?: string }): Promise<{ busy: { start: string; end: string }[]; free: { start: string; end: string }[] }>;
   /** Queues the event for validation in the inbox; Google Calendar is only written once it is accepted. */
   proposeEvent(input: { title: string; start: string; end: string; attendees?: string[]; text?: string }): { id: string };
+  /**
+   * Discussions only. Creates the event in Google Calendar right away, guests invited. Call it only when the person's last
+   * message explicitly asks to add the event to the calendar (« ajoute », « mets dans l’agenda », « rappelle-moi »…);
+   * otherwise use proposeEvent. Dates in ISO 8601 with the person's time zone offset.
+   */
+  createEvent?(input: { title: string; start: string; end: string; attendees?: string[]; text?: string }): Promise<{ id: string; link: string; title: string; start: string; end: string }>;
 }
 
 export interface GraphNeighbor {
