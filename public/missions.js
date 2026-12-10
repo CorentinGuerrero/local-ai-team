@@ -95,6 +95,25 @@ function objectivePage(run) {
 const discussionDrafts = new Map();
 const discussionTurns = id => items('runs').filter(run => run.discussion?.id === id);
 const discussionBusy = turns => turns.some(turn => ['queued', 'running'].includes(turn.status));
+// Issues the agent prepared in a reply: the person publishes each one on GitHub from the thread, or sets it aside.
+function discussionIssues(turn) {
+  const issues = turn.discussion.issues || [];
+  if (!issues.length) return '';
+  const issueButton = (label, status, issue, style = 'secondary') => '<button class="btn ' + style + '" type="button" data-action="discussion-issue" data-id="' +
+    esc(turn.id) + '" data-issue="' + esc(issue.id) + '" data-status="' + status + '">' + esc(label) + '</button>';
+  return issues.map(issue => {
+    const repo = items('repos').find(item => item.id === issue.repo);
+    const state = { draft: chip('À publier'), sending: chip('Publication…'), done: chip('Publiée', 'success'), dismissed: chip('Écartée'), failed: chip('Échec', 'danger') }[issue.status] || '';
+    const actions = issue.status === 'done' ? '<a class="text-link" href="' + esc(issue.url) + '" target="_blank" rel="noopener">Voir sur GitHub' + icon('arrow') + '</a>'
+      : issue.status === 'sending' ? ''
+      : issue.status === 'dismissed' ? issueButton('Reprendre', 'draft', issue)
+      : issue.origin ? issueButton(issue.status === 'failed' ? 'Réessayer la publication' : 'Publier sur GitHub', 'publish', issue, 'primary') + issueButton('Écarter', 'dismissed', issue) : '';
+    return '<details class="discussion-issue"' + (issue.status === 'draft' || issue.status === 'failed' ? ' open' : '') + '><summary>' + icon('branch') + '<strong>Issue · ' + esc(issue.title) + '</strong> ' +
+      [repo?.name || issue.origin].filter(Boolean).map(name => chip(name)).join('') + state + '</summary>' + prose(issue.text) +
+      (issue.error ? '<p class="form-error">' + esc(issue.error) + '</p>' : '') + (actions ? '<div class="form-actions">' + actions + '</div>' : '') + '</details>';
+  }).join('');
+}
+
 function discussionPage(first) {
   const turns = discussionTurns(first.id);
   const agent = jobAgent(first.agent);
@@ -111,7 +130,7 @@ function discussionPage(first) {
       (turn.discussion.reply ? prose(turn.discussion.reply) :
         '<p role="status">' + esc(turn.error || (turn.status === 'queued' ? quotaNote(turn) || 'En attente de l’agent…' : 'Réponse en cours…')) + '</p>' +
         (agent && !busy && turn.id === turns[0].id && turn.status === 'failed'
-          ? button('Réessayer', 'retry-analysis', 'play', 'secondary', turn.id) : '')) + scriptPanel(turn.script) + memoryPanel(turn.memoryUsed) + '</article></li>').join('') + '</ol>' +
+          ? button('Réessayer', 'retry-analysis', 'play', 'secondary', turn.id) : '')) + discussionIssues(turn) + scriptPanel(turn.script) + memoryPanel(turn.memoryUsed) + '</article></li>').join('') + '</ol>' +
     (agent ? '<form class="discussion-form" id="discussion-form" data-id="' + esc(first.id) + '"><label for="discussion-message">Ton message</label>' +
       '<textarea id="discussion-message" name="message" rows="3" maxlength="6000" required placeholder="Précise le périmètre ou pose une autre question.">' +
       esc(discussionDrafts.get(first.id)) + '</textarea><div class="form-actions"><button class="btn primary" type="submit"' +

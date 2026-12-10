@@ -274,6 +274,16 @@ document.addEventListener('click', async event => {
         select('agent', 'Agent', agents.map(member => [member.id, member.name + ' · ' + member.role]), pm.id),
         { action: 'audit', repo: id, submit: 'Lancer l’analyse' });
     }
+    else if (action === 'discussion-issue') {
+      const { status, issue } = target.dataset;
+      target.disabled = true;
+      try {
+        await api({ action: 'discussionIssue', project: view.project.id, id, issue, status });
+      } finally {
+        await refresh();
+      }
+      toast(status === 'publish' ? 'Issue publiée sur GitHub.' : status === 'dismissed' ? 'Issue écartée.' : 'Issue remise à publier.');
+    }
     else if (action === 'load-models') await loadTeamModels();
     else if (action === 'retry-analysis') {
       await api({ action: 'retryAnalysis', project: view.project.id, id });

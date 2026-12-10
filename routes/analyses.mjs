@@ -36,6 +36,31 @@ export function analysesActions({ clean, required, commit, belongs, getState, dr
         null, null, null, null, null, null, { id: first?.id, repo });
       return reply(200, { id: first?.id || turn });
     },
+    // Publishes on GitHub, or sets aside, an issue the agent prepared in a discussion. Nothing is published before this click.
+    async discussionIssue({ input, project, projectId, id }) {
+      const turn = belongs(getState().runs, id, projectId);
+      const issue = turn?.discussion?.issues?.find(item => item.id === input.issue);
+      if (!issue || project.sample || !hasDev(project)) throw new Error('Issue introuvable.');
+      const update = changes => commit(next => Object.assign(belongs(next.runs, id, projectId).discussion.issues.find(item => item.id === issue.id), changes));
+      if (issue.status === 'done' || issue.status === 'sending') throw new Error('Cette issue est déjà publiée ou en cours de publication.');
+      if (input.status === 'dismissed' || input.status === 'draft') return update({ status: input.status, error: null });
+      if (input.status !== 'publish' || issue.status === 'dismissed' || !issue.origin) throw new Error('Décision invalide.');
+      const repo = belongs(getState().repos, issue.repo, projectId);
+      if (!repo?.path) throw new Error('Le dépôt n’est plus associé au projet.');
+      update({ status: 'sending', error: null });
+      try {
+        if (await remoteGithub(repo) !== issue.origin) throw new Error('Le remote GitHub du dépôt a changé.');
+        await ensureLabel(issue.origin, proposalLabel, 'Proposition retenue dans Local AI Team.');
+        const url = await publishIssue(issue, issue, [proposalLabel]);
+        commit(next => {
+          Object.assign(belongs(next.runs, id, projectId).discussion.issues.find(item => item.id === issue.id), { status: 'done', url });
+          addJournal(next, projectId, { kind: 'decision', title: 'Issue « ' + issue.title + ' » publiée depuis une discussion', detail: url });
+        });
+      } catch (error) {
+        update({ status: 'failed', error: error.message.slice(0, 300) });
+        throw error;
+      }
+    },
     // Removes every message of a discussion. An objective prepared from it keeps its own copy of the exchange.
     discussionRemove({ projectId, id }) {
       const first = belongs(getState().runs, id, projectId);
