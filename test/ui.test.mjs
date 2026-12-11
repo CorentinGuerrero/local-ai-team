@@ -21,6 +21,18 @@ function reset() {
   Object.assign(view, { project, page: 'inbox', filter: 'pending', inboxScope: 'project' });
 }
 
+test('phone styles: wide content scrolls in its box, buttons wrap, headings shrink', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const css = await readFile(new URL('../public/style.css', import.meta.url), 'utf8');
+  const blocks = [...css.matchAll(/@media \(max-width: 660px\) \{([\s\S]*?)\n\}/g)].map(match => match[1]);
+  const phone = blocks.join('\n');
+  assert.match(phone, /\.btn \{ white-space: normal;/);
+  assert.match(phone, /\.decision-row \{ flex-wrap: wrap;/);
+  assert.match(phone, /\.prose \.table-wrap[^{]*\{[^}]*overflow-x: auto/);
+  assert.match(phone, /\.hero h1, \.studio-copy h1 \{ font-size: clamp\(26px/);
+  assert.match(phone, /\.mobile-menu \{ display: grid; \}/);
+});
+
 test('« À décider » gathers plans, missions and proposals, with quick and grouped decisions', () => {
   reset();
   const page = otherPage();
