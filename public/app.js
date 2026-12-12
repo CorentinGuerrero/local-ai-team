@@ -1,4 +1,4 @@
-import { brandReady } from './ui.js';
+import { brandReady, listMatcher } from './ui.js';
 import { coverOf, showBrand, showVisual } from './visual.js';
 import { firstVisit, otherPage, overview, sidebar, topbar } from './dashboard.js';
 import { area, detail, discussionRepoField, discussionTeamFields, field, loadPullRequests, modelField, modelOptions, openForm, select, show, toggleManualPullNumber, videoSceneFields, voiceSample, showVideoEditor } from './forms.js';
@@ -35,6 +35,12 @@ function previewBrand(form) {
 }
 
 const projectKey = 'local-ai-team-project';
+// Another tab can change the default project without moving this tab's drafts.
+let selectedProject = localStorage.getItem(projectKey) || localStorage.getItem('atelier-project');
+function rememberProject(id) {
+  selectedProject = id;
+  localStorage.setItem(projectKey, id);
+}
 
 let resourceRequest;
 function renderResource(path, params, display) {
@@ -56,13 +62,28 @@ function renderResource(path, params, display) {
   });
 }
 
+function filterList(input) {
+  if (!input) return;
+  const matches = listMatcher(input.value);
+  let count = 0;
+  for (const section of document.querySelectorAll('#app section.panel')) {
+    const before = count;
+    for (const row of section.querySelectorAll('.data-row')) {
+      row.hidden = !matches(row.textContent);
+      if (!row.hidden) count++;
+    }
+    section.hidden = Boolean(input.value.trim()) && before === count;
+  }
+  input.nextElementSibling.textContent = count ? count + (count > 1 ? ' résultats' : ' résultat') : 'Aucun résultat';
+}
+
 function render() {
   resourceRequest?.abort();
   resourceRequest = null;
   if (!pageGroups().some(([, entries]) => entries.some(([key]) => key === view.page))) view.page = 'overview';
   sidebar();
   if (!view.project) {
-    paint(byId('topbar'), '<div class="breadcrumbs"><button data-action="menu" class="icon-btn mobile-menu" aria-label="Ouvrir la navigation" aria-expanded="' + view.menuOpen + '">' + icon('menu') + '</button><strong>Projets</strong></div>');
+    paint(byId('topbar'), '<div class="breadcrumbs"><button data-action="menu" class="icon-btn mobile-menu" aria-controls="sidebar" aria-label="Ouvrir la navigation" aria-expanded="' + view.menuOpen + '">' + icon('menu') + '</button><strong>Projets</strong></div>');
     paint(byId('app'), firstVisit());
     document.title = 'Local AI Team';
     return;
@@ -79,16 +100,22 @@ function render() {
   }
   if (view.page === 'memory' && !isPreview) renderResource('/api/memory', { project: view.project.id }, ({ notes }) => memoryPage(notes));
   else paint(byId('app'), view.page === 'overview' ? overview() : otherPage(view.state.memories?.[view.project.id] || ''));
-  document.title = (pages.find(item => item[0] === view.page)?.[2] || 'Local AI Team') + ' · ' + view.project.name;
+  filterList(byId('list-search'));
+  document.title = (pageGroups().flatMap(([, entries]) => entries).find(item => item[0] === view.page)?.[2] || 'Local AI Team') + ' · ' + view.project.name;
 }
 function syncProject() {
   const [kind, routeProject] = location.hash.slice(1).split('/');
   // Links from notifications name the project: objectif/<project>/<id>, inbox/<project>/<id>, memory/<project>…
   const linked = (['objectif', 'mission', 'discussion', 'inbox', 'communication', 'accounts', 'mails'].includes(kind) || pages.some(([key]) => key === kind)) && workspaceById(routeProject);
-  if (linked && linked.type !== 'assistant') localStorage.setItem(projectKey, linked.id);
-  const previous = localStorage.getItem(projectKey) || localStorage.getItem('atelier-project');
+  if (linked && linked.type !== 'assistant') rememberProject(linked.id);
+  const previousId = view.project?.id;
   view.project = linked || (kind === 'assistant' ? view.state.assistant :
-    view.state.projects.find(item => item.id === previous) || view.state.projects[0]);
+    view.state.projects.find(item => item.id === selectedProject) || view.state.projects[0]);
+  if (previousId !== view.project?.id) {
+    view.inboxScope = 'project';
+    view.filter = 'pending';
+    view.searches.clear();
+  }
 }
 function openLinkedProposal() {
   const [kind, project, id] = location.hash.slice(1).split('/');
@@ -110,6 +137,9 @@ function showLogin() {
   resourceRequest?.abort();
   resourceRequest = null;
   // Nothing read during the previous session stays on screen.
+  view.askDrafts.clear();
+  discussionDrafts.clear();
+  view.searches.clear();
   view.state = null;
   view.project = null;
   if (dialog.open) dialog.close();
@@ -169,7 +199,16 @@ async function welcome() {
   if (cli === 'ollama') await loadTeamModels();
 }
 
+function toggleNavigation(open) {
+  view.menuOpen = open;
+  byId('sidebar').classList.toggle('open', open);
+  const trigger = document.querySelector('[data-action="menu"]');
+  trigger?.setAttribute('aria-expanded', String(open));
+  if (open) (byId('sidebar').querySelector('a[aria-current="page"]') || byId('project-switch'))?.focus();
+  else trigger?.focus();
+}
 document.addEventListener('click', async event => {
+  if (view.menuOpen && event.target.closest('#sidebar a')) toggleNavigation(false);
   const target = event.target.closest('[data-action]');
   if (!target) return;
   const { action, id } = target.dataset;
@@ -410,9 +449,9 @@ document.addEventListener('click', async event => {
       toast(action === 'workflow-pause' ? 'Workflow mis à jour.' : 'Vérification terminée.');
     }
     else if (action === 'menu') {
-      view.menuOpen = !view.menuOpen;
-      byId('sidebar').classList.toggle('open', view.menuOpen);
-      target.setAttribute('aria-expanded', view.menuOpen);
+      toggleNavigation(!view.menuOpen);
+    } else if (action === 'close-menu') {
+      toggleNavigation(false);
     } else if (action === 'filter') {
       view.filter = id;
       render();
@@ -680,7 +719,7 @@ document.addEventListener('change', async event => {
     event.target.value = view.project?.type === 'assistant' ? '' : view.project?.id || '';
     openForm('project');
   } else {
-    localStorage.setItem(projectKey, event.target.value);
+    rememberProject(event.target.value);
     view.filter = 'pending';
     showWorkspace();
     byId('project-switch')?.focus();
@@ -698,7 +737,18 @@ function focusDecision(index) {
   (row.matches('.data-row') ? row : row.querySelector('.data-row'))?.focus();
 }
 document.addEventListener('keydown', event => {
-  if (view.page !== 'inbox' || dialog.open || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (dialog.open || event.isComposing) return;
+  if (view.menuOpen && event.key === 'Escape') {
+    toggleNavigation(false);
+    return;
+  }
+  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && event.target.matches('#ask-text, #discussion-message')) {
+    event.preventDefault();
+    const form = event.target.form;
+    if (!event.repeat && !form.querySelector('[type="submit"]').disabled) form.requestSubmit();
+    return;
+  }
+  if (view.page !== 'inbox' || view.menuOpen || event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.target.closest('input, textarea, select, [contenteditable]')) return;
   const rows = decisionRows();
   const current = rows.findIndex(row => row.contains(document.activeElement));
@@ -716,6 +766,14 @@ document.addEventListener('keydown', event => {
   }
 });
 document.addEventListener('input', event => {
+  if (event.target.id === 'list-search') {
+    view.searches.set(view.page, event.target.value);
+    filterList(event.target);
+  }
+  const form = event.target.form;
+  if (form?.id === 'ask-form') {
+    view.askDrafts.set(view.project.id, { text: form.elements.text.value, intent: form.elements.intent?.value });
+  }
   if (event.target.id === 'discussion-message') discussionDrafts.set(event.target.form.dataset.id, event.target.value);
 });
 // The request box of the home page: the service chooses between discussion, objective and mission.
@@ -727,16 +785,33 @@ document.addEventListener('submit', async event => {
   const errorBox = form.querySelector('.form-error');
   submit.disabled = true;
   errorBox.hidden = true;
+  const project = view.project.id;
+  const text = form.elements.text.value;
+  const intent = form.elements.intent?.value || 'auto';
+  submit.textContent = 'Envoi…';
   try {
-    const result = await api({ action: 'ask', project: view.project.id, text: form.elements.text.value, intent: form.elements.intent?.value || 'auto' });
-    form.reset();
-    await refresh();
+    const result = await api({ action: 'ask', project, text, intent });
+    const draft = view.askDrafts.get(project);
+    if (draft?.text === text && (draft.intent || 'auto') === intent) view.askDrafts.delete(project);
+    if (!form.isConnected || project !== view.project?.id) return;
+    const origin = location.hash;
+    try {
+      await refresh();
+    } catch {
+      if (!locked) {
+        if (form.elements.text.value === text) form.elements.text.value = '';
+        toast('Demande envoyée. Actualisation impossible, recharge la page pour voir le résultat.', true);
+      }
+      return;
+    }
+    if (location.hash !== origin || project !== view.project?.id) return;
     location.hash = detailRoute(result.kind === 'discussion' ? 'discussion' : result.kind === 'objective' ? 'objectif' : 'mission', result.id);
     toast({ discussion: 'Question envoyée : la réponse arrive dans la discussion.', objective: view.project.objectiveMode === 'draft' ? 'Objectif confié : l’équipe prépare le plan et ira jusqu’à la PR brouillon.' : 'Objectif confié : le plan te sera soumis.', mission: missionToast(result.id, 'tasks') }[result.kind]);
   } catch (error) {
     errorBox.textContent = error.message;
     errorBox.hidden = false;
   } finally {
+    submit.innerHTML = icon('arrow') + 'Envoyer';
     submit.disabled = false;
   }
 });
@@ -812,7 +887,7 @@ document.addEventListener('submit', async event => {
       return;
     }
     if (['project','welcome'].includes(config.action)) {
-      localStorage.setItem(projectKey, result.id);
+      rememberProject(result.id);
       if (!config.id) {
         history.replaceState(null, '', '#overview');
         view.page = 'overview';
@@ -914,10 +989,11 @@ async function applyRemoteState() {
   try {
     const next = await api();
     if (JSON.stringify(next) !== JSON.stringify(view.state)) {
+      const oldProject = view.project?.id;
       view.state = next;
       syncProject();
       // Morphing keeps focus, selection, open sections and typed text in place.
-      view.morph = true;
+      view.morph = oldProject === view.project?.id;
       try { render(); } finally { view.morph = false; }
     }
   } catch {
@@ -932,9 +1008,15 @@ function follow() {
   if (!isPreview && typeof EventSource === 'function') {
     const events = new EventSource('/api/events');
     events.addEventListener('change', markStale);
-    events.addEventListener('open', markStale);
+    events.addEventListener('open', () => {
+      byId('connection-warning').hidden = true;
+      markStale();
+    });
     // A refused reconnection gives no status: reading the state reveals an ended session.
-    events.addEventListener('error', () => { if (view.state?.serverMode) markStale(); });
+    events.addEventListener('error', () => {
+      byId('connection-warning').hidden = false;
+      if (view.state?.serverMode) markStale();
+    });
     setInterval(applyRemoteState, 1000);
   } else setInterval(markStale, 2500);
 }

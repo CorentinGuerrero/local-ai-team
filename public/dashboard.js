@@ -11,7 +11,7 @@ function decisionWork() {
 }
 function sidebar() {
   const work = decisionWork();
-  const count = inboxItems().filter(item => item.status === 'pending').length + work.goals.length + work.tasks.length;
+  const count = items('inbox').filter(item => item.status === 'pending').length + work.goals.length + work.tasks.length;
   const lessons = items('lessons').filter(item => item.status === 'pending').length;
   const personal = view.project?.type === 'assistant';
   const navigation = pageGroups().map(([label, entries]) => '<div class="workspace-nav-group">' +
@@ -38,7 +38,7 @@ function sidebar() {
 function topbar() {
   const personal = view.project.type === 'assistant';
   paint(byId('topbar'),
-    '<div class="breadcrumbs"><button data-action="menu" class="icon-btn mobile-menu" aria-label="Ouvrir la navigation" aria-expanded="' + view.menuOpen + '">' + icon('menu') + '</button>' +
+    '<div class="breadcrumbs"><button data-action="menu" class="icon-btn mobile-menu" aria-controls="sidebar" aria-label="Ouvrir la navigation" aria-expanded="' + view.menuOpen + '">' + icon('menu') + '</button>' +
     (personal ? '' : '<span>Projets</span>' + icon('chevron')) + '<strong>' + esc(view.project.name) + '</strong></div>' +
     '<div class="top-actions">' + (view.project.sample ? chip('Projet d’exemple', 'sample') : '') +
     (personal ? '' : '<button class="icon-btn" data-action="edit-project" aria-label="Réglages du projet" title="Réglages du projet">' + icon('edit') + '</button>') + '</div>');
@@ -369,12 +369,19 @@ function mailsPage() {
         projects.map(project => '<option value="' + esc(project.id) + '">' + esc(project.name) + '</option>').join('') + '</select>' : '') +
       '</div></div>').join('') + '</div>' : empty('mail', 'Aucun mail lu pour l’instant', 'Les mails apparaissent ici dès que l’assistant les a lus, par exemple au prochain tri.')) + '</section>';
 }
+function listSearch(count) {
+  const query = view.searches.get(view.page) || '';
+  if (count < 2 && !query) return '';
+  return '<div class="list-search"><input type="search" id="list-search" aria-label="Filtrer la liste" placeholder="Rechercher par titre, agent ou statut" value="' +
+    esc(query) + '"><span role="status"></span></div>';
+}
+
 function otherPage(notes) {
   switch (view.page) {
     case 'discussions': {
       const threads = items('runs').filter(run => run.discussion?.id === run.id);
       return heading('Discussions', hasDev() ? 'Pose une question à l’équipe, puis transforme une décision en mission.' : 'Pose une question à un agent. Il ne modifie rien seul : il propose des actions, événements compris, que tu valides dans la boîte de réception.', button('Nouvelle discussion', 'discussion-new', 'plus', 'primary')) +
-        '<section class="panel">' + (threads.length ? '<div class="rows">' + threads.map(run => {
+        listSearch(threads.length) + '<section class="panel">' + (threads.length ? '<div class="rows">' + threads.map(run => {
           const status = discussionTurns(run.id)[0].status;
           return '<a class="data-row interactive" href="#' + detailRoute('discussion', run.id) + '"><span class="tile mint">' + icon('chat') +
             '</span><span class="row-text"><strong>' + esc(run.title) + '</strong><small>' + esc(jobAgent(run.agent)?.name || 'Agent supprimé') +
@@ -384,10 +391,10 @@ function otherPage(notes) {
     case 'work': {
       const goals = items('runs').filter(run => run.objective);
       const tasks = items('tasks').filter(task => !task.objectiveId);
-      return heading('Travaux', 'Objectifs et missions de code, du brief à la livraison. Pour démarrer, écris ta demande sur l’accueil.', '<div class="page-actions">' +
+      return heading('Travaux', 'Retrouve tes missions ou lance un nouveau travail.', '<div class="page-actions">' +
         button('Relire une PR', 'task-pull', 'branch') + button('Depuis une issue', 'task-issue', 'inbox') + button('Mission sans plan', 'task-code', 'changes') +
         (isPreview ? '' : button('Confier un objectif', 'goal-new', 'plus', 'primary')) + '</div>') +
-        section('Objectifs', 'Le responsable prépare le plan, le développeur livre, un autre agent relit.',
+        listSearch(goals.length + tasks.length) + section('Objectifs', 'Le responsable prépare le plan, le développeur livre, un autre agent relit.',
           '<div class="rows">' + (goalRows(goals) || empty('layers', 'Aucun objectif', 'Décris le résultat attendu : le plan t’est soumis avant le développement.')) + '</div>') +
         '<div class="spacer"></div>' +
         section('Missions de code', 'Les missions lancées directement : depuis une issue, une PR à relire ou sans plan.', taskRows(tasks));
@@ -446,9 +453,11 @@ function otherPage(notes) {
     }
     case 'memory':
       return memoryPage(notes);
-    case 'activity':
+    case 'activity': {
+      const historyRuns = items('runs').filter(run => !run.discussion);
       return heading('Activité', 'Retrouve les résultats et les erreurs de chaque mission.', button('Lancer une mission', 'run', 'play', 'primary')) +
-        '<section class="panel standalone">' + activityRows(items('runs').filter(run => !run.discussion)) + '</section>';
+        listSearch(historyRuns.length) + '<section class="panel standalone">' + activityRows(historyRuns) + '</section>';
+    }
   }
 }
 
@@ -473,14 +482,16 @@ function inboxRow(item, title, subtitle, quick = false) {
 
 // The request box: one field for a question, an evolution, an issue or a pull request to review.
 function askBox() {
+  const draft = view.askDrafts.get(view.project.id);
+  const option = (value, label) => '<option value="' + value + '"' + (draft?.intent === value ? ' selected' : '') + '>' + label + '</option>';
   const dev = hasDev() && view.project.type !== 'assistant';
   const hint = dev ? 'Une question ou une issue à rédiger ouvre une discussion. Une demande devient un objectif' + (view.project.objectiveMode === 'draft' ? ', exécuté jusqu’à une PR brouillon' : ' dont tu valides le plan') +
     '. #42 ou un lien d’issue lance une mission, un lien de PR une relecture.' : 'Ta demande ouvre une discussion avec ' + (view.project.type === 'assistant' ? 'ton assistante.' : 'l’agent du projet.');
   return '<form id="ask-form" class="panel ask-box"><label for="ask-text"><strong>Que veux-tu faire ?</strong></label>' +
-    '<textarea id="ask-text" name="text" rows="3" maxlength="6000" required placeholder="' + esc(dev ? 'Ex. Afficher « Jour de repos » quand le planning est vide' : 'Ex. Qu’est-ce qui m’attend aujourd’hui ?') + '"></textarea>' +
+    '<textarea id="ask-text" name="text" rows="3" maxlength="6000" required placeholder="' + esc(dev ? 'Ex. Afficher « Jour de repos » quand le planning est vide' : view.project.type === 'assistant' ? 'Ex. Qu’est-ce qui m’attend aujourd’hui ?' : 'Ex. Prépare un post pour la prochaine version') + '">' + esc(draft?.text) + '</textarea>' +
     '<div class="ask-actions"><p class="note">' + esc(hint) + '</p>' +
-    (dev ? '<select name="intent" aria-label="Type de demande"><option value="auto">Laisser choisir</option><option value="question">Question</option><option value="objective">Objectif</option></select>' : '') +
-    '<button class="btn primary" type="submit">' + icon('arrow') + 'Envoyer</button></div><p class="form-error" role="alert" hidden></p></form>';
+    (dev ? '<select name="intent" aria-label="Type de demande">' + option('auto', 'Laisser choisir') + option('question', 'Question') + option('objective', 'Objectif') + '</select>' : '') +
+    '<button class="btn primary" type="submit" aria-keyshortcuts="Control+Enter Meta+Enter" title="Envoyer (Ctrl ou ⌘ + Entrée)">' + icon('arrow') + 'Envoyer</button></div><p class="form-error" role="alert" hidden></p></form>';
 }
 
 function savedProposals(inbox) {

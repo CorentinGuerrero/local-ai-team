@@ -87,7 +87,7 @@ const days = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Sa
 const dateLabel = date => new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Paris' }).format(new Date(date));
 const quotaNote = item => item?.waiting?.daily ? 'Plafond quotidien du projet atteint. Reprise automatique le ' + dateLabel(item.waiting.until) + '.' : item?.waiting ?'Quota ' + (engines[item.waiting.engine] || item.waiting.engine) + ' atteint. Reprise automatique vers ' + dateLabel(item.waiting.until) + '.' : '';
 const byId = id => document.getElementById(id);
-const view = { state: null, project: null, inboxScope: 'project', page: 'overview', filter: 'pending', menuOpen: false, activeForm: null };
+const view = { askDrafts: new Map(), searches: new Map(), state: null, project: null, inboxScope: 'project', page: 'overview', filter: 'pending', menuOpen: false, activeForm: null };
 let timer;
 const dialog = byId('dialog');
 const items = key => view.state[key].filter(item => item.project === view.project?.id);
@@ -222,5 +222,13 @@ function visualTools(post, kinds = ['image', 'carousel']) {
     (carousel && !isPreview ? '<div class="slides-form">' + (post.deck ? '<input data-slides-instruction maxlength="500" aria-label="Consigne pour les slides" placeholder="Consigne facultative : raccourcis la slide 3…">' : '') +
       button(post.deck ? 'Refaire les slides' : 'Concevoir le carrousel', 'post-slides', '', 'secondary', post.id) + '</div>' : '') + '</div>';
 }
-export { back, brandReady, deckPanel, deliversLocally, visualTools };
+function listMatcher(query) {
+  const normalize = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const terms = normalize(query).trim().split(/\s+/);
+  return value => {
+    const text = normalize(value);
+    return terms.every(term => text.includes(term));
+  };
+}
+export { listMatcher, back, brandReady, deckPanel, deliversLocally, visualTools };
 export { api, pageAliases, avatar, button, byId, chip, filesPanel, scriptPanel, memoryPanel, prose, paint, dateLabel, quotaNote, days, dialog, empty, engines, esc, heading, icon, isPreview, items, jobAgent, modelSuggestions, modes, pages, moduleLabels, modulesOf, hasDev, pageGroups, workspaceRoute, workspaceById, inboxItems, removeButton, responseBody, roleScripts, route, runLabels, section, taskLabels, testScripts, toast, view };
