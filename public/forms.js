@@ -108,6 +108,7 @@ function voiceSample(voice) {
 
 function showVideoEditor({ scenes, mode, theme = 'auto', voice = 'estelle', music = true }) {
   const hint = {
+    creative: 'Concept proposé par l’agent. Ajuste le récit et les animations si tu le souhaites.',
     local: 'Découpage automatique du texte, sans agent.',
     completed: 'L’agent a proposé une partie du scénario. Le texte source a servi à le compléter.',
     fallback: 'Aucun scénario exploitable reçu de l’agent. Voici un découpage du texte original.',
@@ -207,13 +208,20 @@ function openForm(action, id) {
       }
       const agents = items('agents').filter(a => a.capabilities == null || a.capabilities.includes('posts'));
       const post = items('posts').find(p => p.id === id);
-      show('Créer une vidéo animée', post ? 'À partir de « ' + post.title + ' »' : 'Colle ton texte, puis ajuste chaque scène avant le montage.',
-        (post ? '' : area('text', 'Texte de départ', '', 'Une idée par ligne ou un post complet…', 20000)) +
-        select('agent', 'Scénario', [['', 'Découper mon texte · sans modèle'], ...agents.map(a => [a.id, [a.name, engines[a.cli], a.model].filter(Boolean).join(' · ')])], '', false) +
-        '<div data-video-direction hidden>' + modelField('model', 'Modèle pour cette vidéo (facultatif)', '', 'agent', '') + '</div>' +
-        area('instruction', 'Consigne de mise en scène (facultatif)', '', 'Ex. Suivre le parcours d’un colis, sans robots.', 400) +
-        '<p class="note">La consigne aide à choisir l’univers visuel. Garde tes mots ou choisis un agent pour les reformuler. L’agent écrit les titres et les phrases. Les animations et le son sont créés localement.</p>',
-        { action: 'videoPlan', id, submit: 'Préparer le scénario' });
+      const creative = !post && agents.length > 0;
+      const writers = agents.map(a => [a.id, [a.name, engines[a.cli], a.model].filter(Boolean).join(' · ')]);
+      show('Créer une vidéo animée', post ? 'À partir de « ' + post.title + ' »' : '',
+        (creative ? select('sourceMode', 'Point de départ', [['creative', 'Idée ou carte blanche'], ['text', 'Texte déjà rédigé']], 'creative') : '') +
+        (post ? '' : '<div data-video-text' + (creative ? ' hidden' : '') + '>' +
+          area('text', 'Texte de départ', '', 'Colle un brouillon ou un post…', 20000) + '</div>') +
+        (creative ? '<p class="note" data-video-creative>Donne une idée ou laisse le champ vide. L’agent choisit l’angle, écrit les scènes et propose les animations.</p>' : '') +
+        area('instruction', creative ? 'Ton idée ou ta consigne (facultatif)' : 'Consigne de mise en scène (facultatif)', '',
+          'Ex. Raconte le trajet d’un colis comme une enquête.', creative ? 2400 : 400) +
+        (agents.length ? '<details><summary>Agent et modèle</summary>' +
+          select('agent', 'Agent', [['', creative ? 'Choisi automatiquement' : 'Découper mon texte · sans modèle'], ...writers], '', false) +
+          '<div data-video-direction hidden>' + modelField('model', 'Modèle pour cette vidéo (facultatif)', '', 'agent', '') + '</div></details>'
+          : '<p class="note">Ajoute un agent de communication pour créer une vidéo à partir d’une idée.</p>'),
+        { action: 'videoPlan', id, submit: creative ? 'Proposer une vidéo' : 'Préparer le scénario' });
       break;
     }
     case 'video-remove':

@@ -99,12 +99,12 @@ export function createVideos({ data, getState, commit, announceChange, modelName
   const actions = {
     async videoPlan({ input, project, reply }) {
       only(project);
-      const model = input.agent ? modelName(input.model) : '';
+      const model = input.agent || input.sourceMode === 'creative' ? modelName(input.model) : '';
       const plan = await withUsage({ getState, commit, project: project.id, id: randomUUID(), now },
         () => planVideo({ input: { ...input, model }, project, state: getState(), commit }));
       const current = getState().projects.find(p => p.id === project.id) || project;
       const post = input.id && getState().posts.find(p => p.project === project.id && p.id === input.id);
-      const source = [post?.idea, post?.title, post ? '' : input.text, ...plan.scenes.map(s => s.title + ' ' + s.text)].join(' ');
+      const source = [post?.idea, post?.title, post || plan.mode === 'creative' ? '' : input.text, ...plan.scenes.map(s => s.title + ' ' + s.text)].join(' ');
       const theme = chooseVideoTheme(current, source, input.instruction, 'auto', plan.suggestion);
       return reply(200, { ...plan, theme });
     },
