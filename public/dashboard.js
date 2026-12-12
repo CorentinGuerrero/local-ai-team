@@ -240,7 +240,7 @@ function postCard(post) {
     [...new Set((post.sources?.pages || []).map(url => new URL(url).hostname))].map(host => ' · ' + esc(host)).join('') +
     (post.consulted?.length ? ' · ' + post.consulted.length + (post.consulted.length === 1 ? ' page lue' : ' pages lues') : '') +
     (post.edited ? ' · corrigé' : '') + '</p></div>' + (post.status === 'published' ? chip('Publié', 'green') : kept ? chip('Gardé', 'mint') : chip('À relire', 'neutral')) + '</div>' +
-    hooks + prose(body) + visualTools(post.id) +
+    hooks + prose(body) + visualTools(post) +
     (post.warnings?.length ? '<p class="form-error">Tics d’écriture à revoir : ' + esc(post.warnings.map(({ tic, count }) => tic + (count > 1 ? ' ×' + count : '')).join(', ')) + '</p>' : '') +
     (post.url ? '<p><a class="text-link" href="' + esc(post.url) + '" target="_blank" rel="noreferrer">Voir la publication' + icon('arrow') + '</a></p>' : '') +
     '<div class="form-actions wrap">' + button('Copier', 'post-copy', '', 'secondary', post.id) +

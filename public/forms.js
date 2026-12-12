@@ -722,13 +722,13 @@ function detail(action, id) {
   };
   const output = (source.fileUrl ? '<p><a class="text-link" target="_blank" rel="noreferrer" href="' + esc(source.fileUrl) + '">Ouvrir le fichier Google</a></p>' : '') +
     (source.exportError ? '<p class="form-error">' + esc(source.exportError) + '</p>' : '') +
+    (source.deck ? '<div class="visual-tools">' + button('Voir les slides', 'deck-view', '', 'secondary', source.id) + '<div class="visual-preview" aria-live="polite"></div></div>' : '') +
     (source.campaign ? '' : exportButtons(null));
   const campaignBody = source.campaign ? items('posts').filter(p => p.campaign === source.id && p.status !== 'dismissed').map(p =>
     '<section class="panel standalone"><h3>' + esc(p.title) + '</h3>' + exportButtons(p) + prose(p.final ?? [...p.hooks, p.text].join('\n\n')) +
-    (p.visual ? '<div class="visual-tools">' + button(p.visual === 'image' ? 'Voir l’image' : 'Voir le carrousel', p.visual === 'image' ? 'post-image' : 'post-carousel', '', 'secondary', p.id) +
-      '<div class="visual-preview"></div></div>' + (p.status === 'review' ? button('Écarter le visuel', 'removeVisual', '', 'secondary', p.id) : '') : '') +
+    (p.visual ? visualTools(p, [p.visual]) + (p.status === 'review' ? button('Écarter le visuel', 'removeVisual', '', 'secondary', p.id) : '') : '') +
     (p.status === 'review' ? button('Écarter cette pièce', 'discardPiece', '', 'secondary', p.id) : '') + '</section>').join('') : '';
-  show(source.title, jobAgent(source.agent)?.name || 'Résultat de mission', (source.confidential ? '<p class="note">Constat confidentiel · ' + (source.externalSecurity ? 'Moteurs externes autorisés' : 'Ollama uniquement') + '</p>' : '') + output + prose(source.text) + campaignBody + (source.post ? visualTools(source.post) : '') + memoryPanel(items('runs').find(run => run.id === source.run)?.memoryUsed) + filesPanel(items('runs').find(run => run.id === source.run)?.files) + scriptPanel(items('runs').find(run => run.id === source.run)?.script) +
+  show(source.title, jobAgent(source.agent)?.name || 'Résultat de mission', (source.confidential ? '<p class="note">Constat confidentiel · ' + (source.externalSecurity ? 'Moteurs externes autorisés' : 'Ollama uniquement') + '</p>' : '') + output + prose(source.text) + campaignBody + (source.post ? visualTools(items('posts').find(item => item.id === source.post)) : '') + memoryPanel(items('runs').find(run => run.id === source.run)?.memoryUsed) + filesPanel(items('runs').find(run => run.id === source.run)?.files) + scriptPanel(items('runs').find(run => run.id === source.run)?.script) +
     (draftRows ? '<section class="issue-triage" data-proposal="' + esc(id) + '"><h3>Propositions d’issues</h3>' + draftRows + '</section>' : '') +
     (created.length ? '<section class="issue-triage" data-proposal="' + esc(id) + '"><h3>Issues créées par l’agent</h3>' +
       '<p class="note">Les choix sont enregistrés dans Local AI Team. Les issues restent ouvertes sur GitHub.</p>' +

@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { moduleEnabled } from '../core/project-modules.mjs';
 import { finalText } from '../communication/communication.mjs';
+import { designDeck } from '../communication/slides.mjs';
+import { deckText } from '../public/deck.js';
 
-export function documentActions({ assistantFor, getState, commit, now, belongs, decision }) {
+export function documentActions({ assistantFor, getState, commit, now, belongs, decision, design = designDeck }) {
   function check(project, agent, module) {
     if (!agent?.capabilities?.includes('documents') || !moduleEnabled(project, module))
       throw new Error('Active le profil et l’accès Docs et Slides de cet agent.');
@@ -25,13 +27,22 @@ export function documentActions({ assistantFor, getState, commit, now, belongs, 
         throw new Error('Choisis une pièce retenue.');
       const agent = post?.agent || original.agent;
       const module = original.module || 'dev';
-      check(project, belongs(state.agents, agent, projectId), module);
+      const author = belongs(state.agents, agent, projectId);
+      check(project, author, module);
       const fileTitle = (post?.title || original.title).slice(0,160);
       const item = { id: randomUUID(), date: now(), project: projectId, agent, module, kind:'google.file', status:'pending',
         title: 'Créer dans Google ' + (input.format === 'doc' ? 'Docs' : 'Slides') + ' · ' + fileTitle,
         text: post ? finalText(post) : original.text, fileTitle, format: input.format };
-      commit(next => next.inbox.unshift(item));
-      return reply(200, { id:item.id });
+      const propose = changes => {
+        Object.assign(item, changes);
+        commit(next => next.inbox.unshift(item));
+        return reply(200, { id:item.id });
+      };
+      if (input.format === 'doc') return propose({});
+      // Slides are designed before the validation, which then shows exactly what will be created.
+      const ready = post?.deck && post.deckText === item.text ? Promise.resolve(post.deck)
+        : design({ agent: author, project, title: fileTitle, text: item.text });
+      return ready.then(deck => propose({ deck, text: deckText(deck) }));
     },
     async decision(ctx) {
       const { project, projectId, id, input } = ctx;
@@ -44,7 +55,8 @@ export function documentActions({ assistantFor, getState, commit, now, belongs, 
       const update = changes => commit(next => Object.assign(belongs(next.inbox, id, projectId), changes));
       update({ status:'accepted', exportState:'sending' });
       try {
-        const url = await service.exportDocument({ format:item.format, title:item.fileTitle, text:item.text });
+        const url = await service.exportDocument({ format:item.format, title:item.fileTitle, text:item.text,
+          deck:item.deck, brand:project.brand, name:project.name });
         update({ exportState:'done', fileUrl:url });
       } catch (error) {
         update({ exportState:'failed', fileUrl:error.url, exportError:error.message });

@@ -2,6 +2,7 @@
 // happened in the project (merged PRs marked "to announce") or from ideas the person notes.
 // Nothing is published to LinkedIn; a GitHub release is created only for a kept release note.
 import { collectSources } from './sources.mjs';
+import { designDeck } from './slides.mjs';
 import { randomUUID } from 'node:crypto';
 import { gatherWithScript } from '../agents/code-mode.mjs';
 import { isMerged } from '../dev/delivery.mjs';
@@ -52,6 +53,7 @@ export const finalText = post => post.final ?? ((post.hooks?.length ? post.hooks
 /** @param {{ getState: () => any, commit: (change: (next: any) => void) => void, now: () => string, notify: (message: any) => void, addJournal: (next: any, project: string, entry: any) => void, capabilitiesFor: (project: string, agent: string, module?: string) => any, scopedRepos?: (project: any, agent: any) => any[], prompt?: typeof runPrompt }} services */
 export function createCommunication({ scopedRepos = (project, agent) => [], getState, commit, now, notify, addJournal, capabilitiesFor, prompt = runPrompt }) {
   const writing = new Set();
+  const designing = new Set();
   const find = (next, id, project) => next.posts.find(post => post.id === id && post.project === project);
 
   /** The last validated texts of the project, same format first: the voice the next draft imitates. */
@@ -128,11 +130,19 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
       ].join('\n\n'), { schema: draftSchema });
       let ready = true;
       const draft = parseDraft(answer, post.format);
+      // The carousel of a campaign is ready with its text, so that both are validated together.
+      const slides = {};
+      if (post.visual === 'carousel') {
+        try {
+          slides.deck = await designDeck({ agent, project, title: draft.title, text: finalText(draft), prompt });
+          slides.deckText = finalText(draft);
+        } catch (error) { slides.deckError = error.message.slice(0, 500); }
+      }
       const warnings = aiTics(draft.hooks.join('\n') + '\n' + draft.text);
       commit(next => {
         const current = find(next, id, projectId);
         if (!current || current.status !== 'drafting') return;
-        Object.assign(current, { ...draft, revision: references?.git?.commit, consulted: references?.pages.map(page => page.href), hook: 0, warnings, status: 'review', agent: agent.id, drafted: now(), error: null });
+        Object.assign(current, { ...draft, ...slides, revision: references?.git?.commit, consulted: references?.pages.map(page => page.href), hook: 0, warnings, status: 'review', agent: agent.id, drafted: now(), error: null });
         if (current.campaign) {
           ready = syncCampaign(next, current);
           return;
@@ -182,6 +192,26 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
 
   return {
     create, campaign, announce, write, voiceExamples,
+    /** Designs the slides of a draft from its current text, or corrects the existing ones with an instruction. */
+    async design(project, id, instruction = '') {
+      if (designing.has(id)) throw new Error('Les slides sont déjà en cours de conception.');
+      const post = getState().posts.find(item => item.id === id && item.project === project.id);
+      if (!post || !['review', 'kept', 'published'].includes(post.status)) throw new Error('Brouillon introuvable.');
+      const agent = writer(project, post.agent) || writer(project);
+      if (!agent) throw new Error('Ajoute un agent au projet pour concevoir les slides.');
+      designing.add(id);
+      try {
+        const content = finalText(post);
+        const deck = await designDeck({ agent, project, title: post.title, text: content, previous: instruction ? post.deck : undefined, instruction, prompt });
+        commit(next => {
+          const current = find(next, id, project.id);
+          if (current) Object.assign(current, { deck, deckText: content, deckError: null });
+        });
+        return deck;
+      } finally {
+        designing.delete(id);
+      }
+    },
     removeVisual(projectId, id) {
       commit(next => {
         const post = find(next, id, projectId);

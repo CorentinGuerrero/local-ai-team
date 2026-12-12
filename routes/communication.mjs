@@ -15,6 +15,11 @@ export function communicationActions({ communication, commit, belongs, getState,
         sources: sourcesFor(input), agent: clean(input.agent) || undefined, formats: input.formats, visual: input.visual });
       return reply(200, { id });
     },
+    async postSlides({ input, project, reply }) {
+      only(project);
+      await communication.design(project, clean(input.id), clean(input.instruction, 500));
+      return reply(200, { ok: true });
+    },
     removeVisual({ input, project }) { only(project); communication.removeVisual(project.id, clean(input.id)); },
     postIdea({ input, project, reply }) {
       only(project);

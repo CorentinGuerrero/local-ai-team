@@ -2,6 +2,7 @@
 // The scopes allow reading mail, creating drafts, reading the calendar and creating events (only after
 // validation in the inbox). Sending is never called: there is no function here that reaches the Gmail send endpoints.
 import { createHash, randomBytes } from 'node:crypto';
+import { deckFont, deckScenes } from '../public/deck.js';
 
 export const googleScopes = Object.freeze([
   'https://www.googleapis.com/auth/gmail.readonly',
@@ -131,9 +132,55 @@ export function googleClient(accessToken) {
 export const fileScope = 'https://www.googleapis.com/auth/drive.file';
 
 // Only POST to a new document and its own batchUpdate endpoint. No Drive listing or file lookup.
-export async function createGoogleFile(token, { format, title, text }) {
+/** Turns the laid out slides into native, editable elements. Slides are 720 points wide by default. */
+export function slideRequests(deck, { brand = {}, name = '' } = {}) {
+  const scenes = deckScenes(deck, { brand, name, format: 'landscape' });
+  const { google: fontFamily } = deckFont(brand);
+  const scale = 720 / scenes[0].width;
+  const pt = value => ({ magnitude: Math.round(value * 100) / 100, unit: 'PT' });
+  const solid = hex => ({ solidFill: { color: { rgbColor: rgb(hex) } } });
+  const rgb = hex => Object.fromEntries(['red', 'green', 'blue'].map((key, i) => [key, parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16) / 255]));
+  // Text boxes keep an inner margin that the API cannot remove.
+  const inset = 7.2;
+  return scenes.flatMap((scene, i) => {
+    const pageObjectId = 'lat_page_' + i;
+    return [{ createSlide: { objectId: pageObjectId, slideLayoutReference: { predefinedLayout: 'BLANK' } } },
+      { updatePageProperties: { objectId: pageObjectId, pageProperties: { pageBackgroundFill: solid(scene.background) }, fields: 'pageBackgroundFill.solidFill.color' } },
+      ...scene.shapes.filter(shape => shape.kind !== 'logo').flatMap((shape, n) => {
+        const objectId = 'lat_shape_' + i + '_' + n;
+        const text = shape.kind === 'text';
+        const [x, y, w, h] = [shape.x, shape.y, shape.w, shape.h].map(value => value * scale);
+        const margin = text ? inset : 0;
+        const shapeType = text ? 'TEXT_BOX' : shape.kind === 'ellipse' ? 'ELLIPSE' : shape.radius ? 'ROUND_RECTANGLE' : 'RECTANGLE';
+        /** @type {any[]} */
+        const requests = [{ createShape: { objectId, shapeType, elementProperties: { pageObjectId, size: { width: pt(w + 2 * margin), height: pt(h + 2 * margin) },
+          transform: { scaleX: 1, scaleY: 1, translateX: x - margin, translateY: y - margin, unit: 'PT' } } } }];
+        if (!text) {
+          const outline = shape.stroke ? { outlineFill: solid(shape.fill), weight: pt(shape.stroke * scale) } : { propertyState: 'NOT_RENDERED' };
+          return [...requests, { updateShapeProperties: { objectId,
+            shapeProperties: { shapeBackgroundFill: shape.stroke ? { propertyState: 'NOT_RENDERED' } : solid(shape.fill), outline },
+            fields: shape.stroke ? 'shapeBackgroundFill.propertyState,outline.outlineFill.solidFill.color,outline.weight' : 'shapeBackgroundFill.solidFill.color,outline.propertyState' } }];
+        }
+        requests.push({ insertText: { objectId, text: shape.text } },
+          { updateTextStyle: { objectId, textRange: { type: 'ALL' }, fields: 'fontSize,foregroundColor,weightedFontFamily',
+            style: { fontSize: pt(shape.size * scale), foregroundColor: { opaqueColor: { rgbColor: rgb(shape.color) } }, weightedFontFamily: { fontFamily, weight: shape.weight } } } },
+          { updateParagraphStyle: { objectId, textRange: { type: 'ALL' }, fields: 'alignment,lineSpacing',
+            style: { alignment: { left: 'START', center: 'CENTER', right: 'END' }[shape.align], lineSpacing: Math.round(shape.leading / 1.366 * 100) } } });
+        const start = shape.highlight ? shape.text.indexOf(shape.highlight) : -1;
+        if (start >= 0) requests.push({ updateTextStyle: { objectId, textRange: { type: 'FIXED_RANGE', startIndex: start, endIndex: start + shape.highlight.length },
+          style: { foregroundColor: { opaqueColor: { rgbColor: rgb(shape.highlightColor) } } }, fields: 'foregroundColor' } });
+        return requests;
+      })];
+  });
+}
+
+/** @param {string} token @param {{ format: string, title: string, text?: string, deck?: any, brand?: any, name?: string }} content */
+export async function createGoogleFile(token, { format, title, text, deck, brand, name }) {
   const slides = format === 'slides';
   if (!slides && format !== 'doc') throw new Error('Format Google inconnu.');
+  if (slides && !deck?.slides?.length) throw new Error('Plan des slides manquant. Propose à nouveau les slides.');
+  /** @type {any[]} */
+  const requests = slides ? slideRequests(deck, { brand, name }) : [{ insertText: { location: { index: 1 }, text } }];
   const base = slides ? 'https://slides.googleapis.com/v1/presentations' : 'https://docs.googleapis.com/v1/documents';
   async function send(url, body) {
     const response = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
@@ -145,30 +192,8 @@ export async function createGoogleFile(token, { format, title, text }) {
   const id = slides ? created.presentationId : created.documentId;
   if (!id || !/^[\w-]+$/.test(id)) throw new Error('Identifiant Google manquant.');
   const url = 'https://docs.google.com/' + (slides ? 'presentation' : 'document') + '/d/' + id + '/edit';
-  const requests = [];
-  if (slides) {
-    let remaining = text.trim();
-    const pages = [title];
-    while (remaining) {
-      let end = Math.min(300, remaining.length);
-      if (end < remaining.length) {
-        const boundary = remaining.lastIndexOf(' ', end);
-        if (boundary > 150) end = boundary;
-        if (/[\uD800-\uDBFF]/.test(remaining[end-1])) end--;
-      }
-      pages.push(remaining.slice(0, end));
-      remaining = remaining.slice(end).trimStart();
-    }
-    const pt = magnitude => ({ magnitude, unit: 'PT' });
-    pages.forEach((value, i) => {
-      const pageObjectId = 'lat_page_' + i, objectId = 'lat_text_' + i;
-      requests.push({ createSlide: { objectId: pageObjectId, slideLayoutReference: { predefinedLayout:'BLANK' } } },
-        { createShape: { objectId, shapeType:'TEXT_BOX', elementProperties:{ pageObjectId, size:{ width:pt(620), height:pt(305) },
-          transform:{ scaleX:1, scaleY:1, translateX:50, translateY:50, unit:'PT' } } } },
-        { insertText:{ objectId, text:value } },
-        { updateTextStyle:{ objectId, textRange:{ type:'ALL' }, style:{ fontSize:pt(i ? 21 : 30) }, fields:'fontSize' } });
-    });
-  } else requests.push({ insertText: { location: { index:1 }, text } });
+  // A new presentation starts with an empty slide.
+  if (slides && created.slides?.[0]?.objectId) requests.push({ deleteObject: { objectId: created.slides[0].objectId } });
   try { await send(base + '/' + id + ':batchUpdate', { requests }); }
   catch { throw Object.assign(new Error('Fichier créé, mais contenu non confirmé. Vérifie le fichier avant de réessayer.'), { url }); }
   return url;

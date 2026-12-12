@@ -1,5 +1,6 @@
+import { deckFont, deckScenes, formats } from './deck.js';
 // Local raster export. PDF embeds one JPEG per page, with byte offsets in xref.
-function carouselPdf(images) {
+function carouselPdf(images, [width, height] = formats.portrait, scale = 1) {
   const parts = [], offsets = [0];
   let length = 0;
   function add(data) {
@@ -14,13 +15,14 @@ function carouselPdf(images) {
   add('%PDF-1.4\n');
   object(1, '<< /Type /Catalog /Pages 2 0 R >>');
   object(2, '<< /Type /Pages /Count ' + images.length + ' /Kids [' + images.map((_, i) => (4 + 2*i) + ' 0 R').join(' ') + '] >>');
-  const draw = 'q 540 0 0 675 0 0 cm /Art Do Q\n';
+  const box = [width / 2, height / 2];
+  const draw = 'q ' + box[0] + ' 0 0 ' + box[1] + ' 0 0 cm /Art Do Q\n';
   object(3, '<< /Length ' + draw.length + ' >>\nstream\n' + draw + 'endstream');
   images.forEach((bytes, i) => {
     const page = 4 + 2*i;
-    object(page, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 540 675] /Resources << /XObject << /Art ' + (page+1) + ' 0 R >> >> /Contents 3 0 R >>');
+    object(page, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + box.join(' ') + '] /Resources << /XObject << /Art ' + (page+1) + ' 0 R >> >> /Contents 3 0 R >>');
     offsets[page+1] = length;
-    add((page+1) + ' 0 obj\n<< /Type /XObject /Subtype /Image /Width 1080 /Height 1350 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + bytes.length + ' >>\nstream\n');
+    add((page+1) + ' 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + width * scale + ' /Height ' + height * scale + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + bytes.length + ' >>\nstream\n');
     add(bytes);
     add('\nendstream\nendobj\n');
   });
@@ -31,87 +33,106 @@ function carouselPdf(images) {
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-function slideLines(text, measure, count) {
-  const lines = [];
-  let line = '';
-  for (const word of text.trim().split(/\s+/)) {
-    if (line && measure(line + ' ' + word) > 908) {
-      lines.push(line);
-      line = '';
-    }
-    if (line) line += ' ';
-    for (const char of word) {
-      if (measure(line + char) > 908) {
-        lines.push(line);
-        line = '';
-      }
-      line += char;
-      if (lines.length === count) {
-        const last = Array.from(lines.pop());
-        while (last.length && measure(last.join('') + '…') > 908) last.pop();
-        return [...lines, last.join('') + '…'];
-      }
+/** Paints one scene. Text is already cut into lines by the layout. */
+function paintScene(ctx, scene, logo) {
+  ctx.fillStyle = scene.background;
+  ctx.fillRect(0, 0, scene.width, scene.height);
+  ctx.textBaseline = 'alphabetic';
+  for (const shape of scene.shapes) {
+    const { x, y, w, h } = shape;
+    ctx.fillStyle = ctx.strokeStyle = shape.fill || shape.color || '#000000';
+    if (shape.kind === 'rect') {
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, Math.min(shape.radius, w / 2, h / 2));
+      ctx.fill();
+    } else if (shape.kind === 'ellipse') {
+      ctx.beginPath();
+      ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, 2 * Math.PI);
+      ctx.lineWidth = shape.stroke;
+      if (shape.stroke) ctx.stroke(); else ctx.fill();
+    } else if (shape.kind === 'logo' && logo) {
+      const ratio = Math.min(w / logo.width, h / logo.height);
+      ctx.drawImage(logo, x, y + (h - logo.height * ratio) / 2, logo.width * ratio, logo.height * ratio);
+    } else if (shape.kind === 'text') {
+      ctx.font = shape.weight + ' ' + shape.size + 'px ' + shape.family;
+      const start = shape.text.indexOf(shape.highlight || '\0');
+      let offset = 0;
+      shape.lines.forEach((line, i) => {
+        const left = x + (shape.align === 'left' ? 0 : (w - ctx.measureText(line).width) / (shape.align === 'center' ? 2 : 1));
+        const base = y + shape.size * (shape.leading * (i + 0.5) + 0.36);
+        // The highlighted words may run over two lines.
+        const from = start < 0 ? line.length : Math.min(line.length, Math.max(0, start - offset));
+        const to = start < 0 ? line.length : Math.min(line.length, Math.max(0, start + shape.highlight.length - offset));
+        let pen = left;
+        for (const [part, color] of [[line.slice(0, from), shape.color], [line.slice(from, to), shape.highlightColor], [line.slice(to), shape.color]]) {
+          if (!part) continue;
+          ctx.fillStyle = color;
+          ctx.fillText(part, pen, base);
+          pen += ctx.measureText(part).width;
+        }
+        offset += line.length + 1;
+      });
     }
   }
-  return line ? [...lines, line] : lines;
 }
 
-function ink(background) {
-  const [r,g,b] = background.slice(1).match(/../g).map(hex => parseInt(hex,16)/255)
-    .map(c => c <= 0.04045 ? c/12.92 : ((c+0.055)/1.055)**2.4);
-  return 0.2126*r + 0.7152*g + 0.0722*b > 0.179 ? '#000000' : '#ffffff';
-}
-
-async function previewVisual(target, project, post, multi) {
-  const content = post.final ?? [post.hooks?.[post.hook ?? 0], post.text].filter(Boolean).join('\n');
-  const panel = target.closest('.visual-tools').querySelector('.visual-preview');
-  const context = document.createElement('canvas').getContext('2d');
-  const size = multi ? 54 : 68;
-  const { font: family = 'sans-serif', background = '#152239', accent = '#69edc5', logo } = project.brand || {};
-  const image = new Image();
-  if (logo) {
-    image.src = logo;
-    await image.decode();
+/** Renders a plan on canvases, twice as large as the layout so that the exports stay sharp. */
+async function renderDeck(deck, project, format = 'portrait', scale = 2) {
+  const brand = project.brand || {};
+  const { css: family } = deckFont(brand);
+  await Promise.all([500, 800].map(weight => document.fonts.load(weight + ' 40px ' + family).catch(() => {})));
+  let logo;
+  if (brand.logo) {
+    logo = new Image();
+    logo.src = brand.logo;
+    await logo.decode();
   }
-  const font = 'bold ' + size + 'px ' + family;
-  context.font = font;
-  const per = multi ? 12 : 9;
-  const lines = slideLines(content, s => context.measureText(s).width, per * (multi ? 8 : 1));
-  const pages = [];
-  while (lines.length) pages.push(lines.splice(0, per));
-  const canvases = pages.map((rows, index) => {
+  const ruler = document.createElement('canvas').getContext('2d');
+  const measure = (text, font) => {
+    ruler.font = font.weight + ' ' + font.size + 'px ' + font.family;
+    return ruler.measureText(text).width;
+  };
+  return deckScenes(deck, { brand, name: project.name, format, measure }).map(scene => {
     const canvas = document.createElement('canvas');
-    canvas.width = 1080;
-    canvas.height = 1350;
+    canvas.width = scene.width * scale;
+    canvas.height = scene.height * scale;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = background;
-    ctx.fillRect(0, 0, 1080, 1350);
-    ctx.fillStyle = accent;
-    ctx.fillRect(86, 200, 150, 16);
-    ctx.fillRect(86, 1230, 908 * (index+1) / pages.length, 8);
-    ctx.fillStyle = ink(background);
-    ctx.font = 'bold 42px ' + family;
-    if (logo) ctx.drawImage(image, 86, 74, image.width, image.height);
-    ctx.fillText(project.name, logo ? 260 : 86, 128, logo ? 510 : 690);
-    if (multi) ctx.fillText((index+1) + ' / ' + pages.length, 870, 128);
-    ctx.font = font;
-    rows.forEach((row, i) => ctx.fillText(row, 86, 330 + i * size * 1.38));
-    canvas.setAttribute('aria-label', rows.join(' '));
+    ctx.scale(scale, scale);
+    paintScene(ctx, scene, logo);
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', scene.label);
     return canvas;
   });
+}
+
+async function showVisual(target, project, deck, { format = 'portrait', single = false } = {}) {
+  const panel = target.closest('.visual-tools').querySelector('.visual-preview');
+  const canvases = await renderDeck(deck, project, format);
+  panel.classList.toggle('landscape', format === 'landscape');
   const download = document.createElement('button');
   download.type = 'button';
   download.className = 'btn primary';
-  download.textContent = multi ? 'Télécharger le carrousel PDF' : 'Télécharger l’image PNG';
+  download.textContent = single ? 'Télécharger l’image PNG' : 'Télécharger le PDF';
   download.onclick = async () => {
     const encode = (canvas, type) => new Promise(resolve => canvas.toBlob(resolve, type, 0.94));
-    const blob = multi ? carouselPdf(await Promise.all(canvases.map(async c => new Uint8Array(await (await encode(c, 'image/jpeg')).arrayBuffer())))) : await encode(canvases[0], 'image/png');
+    const blob = single ? await encode(canvases[0], 'image/png')
+      : carouselPdf(await Promise.all(canvases.map(async c => new Uint8Array(await (await encode(c, 'image/jpeg')).arrayBuffer()))), formats[format], 2);
     const link = document.createElement('a');
-    link.download = multi ? 'carrousel.pdf' : 'visuel.png';
+    link.download = single ? 'visuel.png' : 'carrousel.pdf';
     link.href = URL.createObjectURL(blob);
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
   };
-  panel.replaceChildren(...canvases, download);
+  const strip = document.createElement('div');
+  strip.className = 'visual-strip';
+  strip.tabIndex = 0;
+  strip.append(...canvases);
+  panel.replaceChildren(strip, download);
 }
-export { ink, carouselPdf, slideLines, previewVisual };
+/** The single image is a cover: the one of the plan, or the hook of the draft. */
+const coverOf = post => {
+  const hook = post.final ? post.final.trim().split('\n')[0] : post.hooks?.[post.hook ?? 0] || post.title;
+  const cover = post.deck?.slides[0];
+  return { slides: [{ type: 'cover', kicker: cover?.kicker || '', title: hook, highlight: hook.includes(cover?.highlight || '\0') ? cover.highlight : '', text: '' }] };
+};
+export { carouselPdf, coverOf, renderDeck, showVisual };

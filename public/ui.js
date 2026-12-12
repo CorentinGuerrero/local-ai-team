@@ -190,9 +190,17 @@ function toast(message, error = false) {
   timer = setTimeout(() => { box.hidden = true; }, 4500);
 }
 
-function visualTools(id) {
-  return '<div class="visual-tools">' + button('Image', 'post-image', '', 'secondary', id) + ' ' +
-    button('Carrousel', 'post-carousel', '', 'secondary', id) + '<div class="visual-preview" aria-live="polite"></div></div>';
+function visualTools(post, kinds = ['image', 'carousel']) {
+  if (!post) return '';
+  const text = post.final ?? ((post.hooks?.length ? post.hooks[post.hook ?? 0] + '\n\n' : '') + (post.text || ''));
+  const carousel = kinds.includes('carousel');
+  return '<div class="visual-tools">' + (kinds.includes('image') ? button('Image', 'post-image', '', 'secondary', post.id) + ' ' : '') +
+    (carousel && post.deck ? button('Voir les slides', 'post-carousel', '', 'secondary', post.id) : '') +
+    (carousel && post.deckError ? '<p class="form-error">' + esc(post.deckError) + '</p>' : '') +
+    (carousel && post.deck && post.deckText !== text ? '<p class="note">Le texte a changé depuis la conception des slides.</p>' : '') +
+    '<div class="visual-preview" aria-live="polite"></div>' +
+    (carousel && !isPreview ? '<div class="slides-form">' + (post.deck ? '<input data-slides-instruction maxlength="500" aria-label="Consigne pour les slides" placeholder="Consigne facultative : raccourcis la slide 3…">' : '') +
+      button(post.deck ? 'Refaire les slides' : 'Concevoir le carrousel', 'post-slides', '', 'secondary', post.id) + '</div>' : '') + '</div>';
 }
 export { visualTools };
 export { api, pageAliases, avatar, button, byId, chip, filesPanel, scriptPanel, memoryPanel, prose, paint, dateLabel, quotaNote, days, dialog, empty, engines, esc, heading, icon, isPreview, items, jobAgent, modelSuggestions, modes, pages, moduleLabels, modulesOf, hasDev, pageGroups, workspaceRoute, workspaceById, inboxItems, removeButton, responseBody, roleScripts, route, runLabels, section, taskLabels, testScripts, toast, view };

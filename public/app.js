@@ -1,4 +1,4 @@
-import { previewVisual } from './visual.js';
+import { coverOf, showVisual } from './visual.js';
 import { firstVisit, otherPage, overview, sidebar, topbar } from './dashboard.js';
 import { area, detail, discussionRepoField, discussionTeamFields, field, loadPullRequests, modelField, modelOptions, openForm, select, show, toggleManualPullNumber } from './forms.js';
 import { memoryPage } from './memory-view.js';
@@ -177,7 +177,29 @@ document.addEventListener('click', async event => {
       }
     }
     else if (action === 'post-image' || action === 'post-carousel') {
-      await previewVisual(target, view.project, items('posts').find(item => item.id === id), action === 'post-carousel');
+      const post = items('posts').find(item => item.id === id);
+      await showVisual(target, view.project, action === 'post-image' ? coverOf(post) : post.deck, { single: action === 'post-image' });
+    }
+    else if (action === 'deck-view') {
+      await showVisual(target, view.project, items('inbox').find(item => item.id === id).deck, { format: 'landscape' });
+    }
+    else if (action === 'post-slides') {
+      const instruction = target.closest('.visual-tools').querySelector('[data-slides-instruction]')?.value || '';
+      target.disabled = true;
+      target.textContent = 'Conception en cours…';
+      try {
+        await api({ action: 'postSlides', project: view.project.id, id, instruction });
+      } finally {
+        await refresh();
+        target.disabled = false;
+        target.textContent = 'Refaire les slides';
+      }
+      const inbox = items('posts').find(item => item.id === id)?.inbox;
+      if (dialog.open && inbox) detail('proposal', inbox);
+      const scope = dialog.open ? dialog : document;
+      const show = [...scope.querySelectorAll('[data-action="post-carousel"]')].find(item => item.dataset.id === id);
+      if (show) await showVisual(show, view.project, items('posts').find(item => item.id === id).deck);
+      toast('Slides prêtes.');
     }
     else if (action === 'discardPiece' || action === 'removeVisual') {
       const campaign = items('posts').find(p => p.id === id).campaign;
@@ -210,6 +232,7 @@ document.addEventListener('click', async event => {
     }
     else if (['export-doc','export-slides'].includes(action)) {
       target.disabled = true;
+      if (action === 'export-slides') target.textContent = 'Conception des slides…';
       const [source, post] = id.split(':');
       const result = await api({ action:'proposeDocument', id:source, post, project:view.project.id, format:action.slice(7) });
       await refresh();

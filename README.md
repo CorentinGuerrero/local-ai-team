@@ -27,9 +27,11 @@ Dans **Communication → Noter une idée** ou **Créer une campagne**, ouvre **S
 
 Dans **Réglages du projet → Charte de communication**, indique le site et clique sur **Détecter la charte du site**. Les couleurs et la famille de police sont estimées depuis le HTML et jusqu’à trois feuilles CSS de même origine. Vérifie les champs, sélectionne le logo détecté (PNG ou JPEG du même site, 300 Ko maximum) ou importe le tien et enregistre pour appliquer la charte aux images et carrousels.
 
-Dans Communication, règle la charte depuis les réglages du projet. Crée une campagne à partir d’une idée ou d’un brouillon. Dans **À décider**, vérifie les pièces, écarte celles à retirer et retiens le reste. Les visuels locaux sont des extraits de texte, limités à une image PNG ou huit pages PDF. Les points de suspension signalent une coupe.
+Dans Communication, règle la charte depuis les réglages du projet. Crée une campagne à partir d’une idée ou d’un brouillon. Dans **À décider**, vérifie les pièces, écarte celles à retirer et retiens le reste. L’image PNG reprend l’accroche du post.
 
-Pour exporter vers Google, active les API Docs et Slides, configure le client OAuth dans Comptes puis connecte Docs et Slides. Cette connexion distincte demande uniquement `drive.file`. Coche Google Docs et Slides dans les accès de l’agent. Ouvre un élément retenu dans **À décider**, propose un Doc ou des Slides et valide la nouvelle demande. Ouvre ensuite la demande traitée pour retrouver le lien. Les Slides reprennent le texte, sans la mise en page du PDF. Aucun fichier existant du Drive n’est parcouru. Retirer l’accès local efface le jeton enregistré. Tu peux également révoquer l’autorisation dans ton compte Google.
+**Concevoir le carrousel** demande à l’agent un plan de 5 à 8 slides à partir du texte : couverture, idée, chiffre, étapes, liste, avant/après, citation et appel à l’action. Le service les met en page avec les couleurs, la police et le logo de la charte. Un chiffre, une citation ou un lien absent du texte n’est pas mis en avant, mais relis les titres et les phrases. Écris une consigne puis clique sur **Refaire les slides** pour corriger le plan. Le PDF (1080 × 1350) contient des images : son texte n’est pas sélectionnable.
+
+Pour exporter vers Google, active les API Docs et Slides, configure le client OAuth dans Comptes puis connecte Docs et Slides. Cette connexion distincte demande uniquement `drive.file`. Coche Google Docs et Slides dans les accès de l’agent. Ouvre un élément retenu dans **À décider**, propose un Doc ou des Slides et valide la nouvelle demande. Ouvre ensuite la demande traitée pour retrouver le lien. Les Slides sont conçues avant la validation, en 16:9, et affichées dans la demande. Dans Google, les textes et les formes restent modifiables, avec les couleurs et la police de la charte. Le logo n’est pas repris : ajoute-le dans Google Slides. Aucun fichier existant du Drive n’est parcouru. Retirer l’accès local efface le jeton enregistré. Tu peux également révoquer l’autorisation dans ton compte Google.
 
 ### API de capacités
 
@@ -135,7 +137,7 @@ flowchart LR
 | `dev/objectives.mjs` | Objectifs, envoi des issues, suivi des PR fusionnées et commandes de vérification. |
 | `dev/security-updates.mjs` | Corrections Dependabot planifiées et conditions de leur publication. |
 | `assistant/` | Assistant personnel : connexion Google, mails, agenda et graphe des contacts (`assistant.sqlite`). |
-| `communication/` | Brouillons, campagnes, et lecture des sources Git et Web. |
+| `communication/` | Brouillons, campagnes, plan des slides, et lecture des sources Git et Web. |
 | `capabilities/` | API de capacités exposée aux agents, et son contrat de types. |
 | `agents/code-mode.mjs` et `agents/sandbox.mjs` | Code mode : scripts des agents et bac à sable QuickJS ou conteneur. |
 | `core/types.d.mts` | Types de l’état partagés par les modules via JSDoc. |
@@ -144,7 +146,7 @@ flowchart LR
 | `mcp-server.mjs` | Serveur MCP (stdio) qui expose la mémoire du projet aux sessions Claude Code ou Codex. |
 | `agents/runner.mjs` | Appels aux CLI d’agents et à Ollama, prompts d’analyse, extraction des propositions et des leçons. |
 | `core/storage.mjs` | Persistance SQLite dans `.data/local-ai-team.sqlite` et migration depuis l’ancien `atelier.json`. |
-| `public/` | Interface et modules pour les vues, les missions et les formulaires. `public/vendor/idiomorph.js` (0BSD, copié sans modification) met à jour la page sans perdre les sections ouvertes, le focus ni la saisie. |
+| `public/` | Interface et modules pour les vues, les missions et les formulaires. `public/deck.js` met en page les slides, pour l’interface comme pour Google. `public/vendor/manrope.woff2` est la police des visuels (licence OFL). `public/vendor/idiomorph.js` (0BSD, copié sans modification) met à jour la page sans perdre les sections ouvertes, le focus ni la saisie. |
 | `scripts/` | `doctor.mjs` (diagnostic), `exercise.mjs` (dépôt d’exercice), `build-preview.mjs` (aperçu hors ligne), `preview-seed.mjs` (données de l’aperçu) et `preview-adapter.js` (adaptateur de l’aperçu). |
 | `Local-AI-Team-apercu.html` | Aperçu hors ligne généré par `npm run preview`, non versionné. La CI le publie en artefact. |
 | `.github/workflows/ci.yml` | CI GitHub : `npm run check`, `npm run typecheck`, `npm test` et `npm run preview` (aperçu publié en artefact). |

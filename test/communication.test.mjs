@@ -165,3 +165,27 @@ test('campaign groups pieces and keeps only those still selected', async () => {
   assert.deepEqual(state.posts.map(p=>p.status),['kept','dismissed','kept']);
   assert.equal(state.posts[0].visual,null);
 });
+
+test('a campaign carousel is ready with its text, and a failed design keeps the draft', async () => {
+  const { createCommunication } = await import('../communication/communication.mjs');
+  const project = { id:'p', name:'Projet', modules:['communication'] };
+  const state = { projects:[project], agents:[{project:'p',id:'a'}], posts:[], inbox:[] };
+  let slides = [{type:'cover',title:'A'},{type:'idea',title:'B'},{type:'cta',title:'C'}];
+  const service = createCommunication({ getState:()=>state, commit:fn=>fn(state), now:()=>'', notify(){}, addJournal(){},
+    prompt:async(agent,text)=>JSON.stringify(/Construis 5 à 8 slides/.test(text) ? {slides} : {title:'Titre',text:'Texte',hooks:['A','B','C']}),
+    capabilitiesFor:()=>({memory:{read:()=>({notes:''})},journal:{list:()=>[]}}) });
+  service.campaign(project,{formats:['post'],idea:'hello',visual:'carousel'});
+  await delay(5);
+  const first = state.posts[0];
+  assert.deepEqual([first.status, first.deck.slides.length, first.deckText], ['review', 3, 'A\n\nTexte']);
+  slides = [];
+  service.campaign(project,{formats:['post'],idea:'hello',visual:'carousel'});
+  await delay(5);
+  const second = state.posts[0];
+  assert.equal(second.status, 'review');
+  assert.match(second.deckError, /trop court/);
+  slides = first.deck.slides;
+  await service.design(project, second.id);
+  assert.equal(second.deckError, null);
+  assert.equal(second.deck.slides.length, 3);
+});
