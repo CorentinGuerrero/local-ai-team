@@ -1,3 +1,4 @@
+import { canPublishUpdate } from './security-updates.mjs';
 import { deliverLocally } from './local-repo.mjs';
 import { detectTests } from './test-detection.mjs';
 import { randomUUID } from 'node:crypto';
@@ -36,7 +37,7 @@ export function createMissions(/** @type {import('../core/types.mjs').ServiceCon
       undefined, undefined, undefined, undefined, undefined, original);
   }
 
-  function startTask(project, input, previous, sourceIssue, automatic, objective, draftRef, original = null) {
+  function startTask(project, input, previous, sourceIssue, automatic, objective, draftRef, original = null, securityUpdate = undefined) {
     // A pull request opened first stays open for corrections until it is merged.
     const openPull = previous?.publication?.early && !isMerged(previous);
     if (previous && (previous.status === 'canceled' || activeTask(previous) || (previous.publication && !openPull))) throw new Error('Cette mission ne peut plus être relancée.');
@@ -56,13 +57,14 @@ export function createMissions(/** @type {import('../core/types.mjs').ServiceCon
     const number = kind === 'pull' ? required(previous?.number ?? input.number, 'Le numéro de PR', 12) : '';
     if (kind === 'pull' && !/^[1-9]\d{0,9}$/.test(number)) throw new Error('Numéro de PR invalide.');
     const source = belongs(getState().inbox, input.source, project.id);
-    const confidential = Boolean(previous?.confidential || original?.confidential || source?.confidential);
-    if (confidential && (kind !== 'code' || developer.cli !== 'ollama' || reviewer.cli !== 'ollama')) {
+    const confidential = Boolean(securityUpdate || previous?.confidential || original?.confidential || source?.confidential);
+    const externalSecurity = confidential && (previous || original || securityUpdate || source)?.externalSecurity === true;
+    if (confidential && (kind !== 'code' || (!externalSecurity && (developer.cli !== 'ollama' || reviewer.cli !== 'ollama')))) {
       throw new Error('Choisis deux agents Ollama pour traiter le constat confidentiel.');
     }
     /** @type {import('../core/types.mjs').Task} */
     const task = {
-      id: previous?.id || randomUUID(), project: project.id, kind, confidential: confidential || undefined,
+      externalSecurity, securityUpdate: previous?.securityUpdate || securityUpdate, id: previous?.id || randomUUID(), project: project.id, kind, confidential: confidential || undefined,
       title: confidential ? 'Correction de sécurité confidentielle' : previous?.title || original?.title || (kind === 'pull' ? 'Revue de la PR #' + number : required(input.title, 'Le titre')),
       instructions: previous?.instructions ?? original?.effectiveInstructions ?? original?.instructions ?? [clean(input.instructions, 6000), source ? source.text.slice(0, 6000) : ''].filter(Boolean).join('\n\n'),
       objectiveId: previous?.objectiveId || objective?.id,
@@ -197,7 +199,7 @@ export function createMissions(/** @type {import('../core/types.mjs').ServiceCon
     const reviewer = belongs(getState().agents, task.reviewer, task.project);
     const developer = task.kind === 'code' ? belongs(getState().agents, task.developer, task.project) : null;
     if (!project || !reviewer || (task.kind === 'code' && !developer)) throw new Error('Le projet ou les agents de la mission sont introuvables.');
-    if (task.confidential && (developer?.cli !== 'ollama' || reviewer.cli !== 'ollama')) {
+    if (task.confidential && !task.externalSecurity && (developer?.cli !== 'ollama' || reviewer.cli !== 'ollama')) {
       throw new Error('Les agents d’une correction confidentielle doivent utiliser Ollama.');
     }
     const allowed = scopedRepos(project, reviewer).filter(repo => !developer || scopedRepos(project, developer).some(other => other.id === repo.id));
@@ -516,6 +518,21 @@ export function createMissions(/** @type {import('../core/types.mjs').ServiceCon
       if (!task.confidential && !previousApproval) addLessons(next, project.id, result.lessons, { ...source, agent: reviewer.id });
     });
     const goal = getState().runs.find(item => item.id === task.objectiveId)?.objective;
+    if (status === 'ready' && task.securityUpdate && !currentTask().comparison) {
+      const current = currentTask();
+      const mayWrite = () => {
+        const latest = currentTask();
+        return latest?.status === 'ready' && latest.candidate === current.candidate && !latest.comparison &&
+          latest.patches.length === 1 && canPublishUpdate(getState(), latest, latest.patches[0]);
+      };
+      try {
+        if (unverified || !mayWrite()) throw new Error('Validation manuelle requise. Vérifie les tests, les fichiers de dépendances et la planification.');
+        await sendTask(project, current, { approved: 'on', revision: current.candidate,
+          text: 'Mise à jour des dépendances après analyse Dependabot. Vérifier la compatibilité et la CI avant fusion.' }, { mayWrite });
+      } catch (error) {
+        taskUpdate(task.id, { error: error.message });
+      }
+    }
     if (status === 'ready' && goal?.mode === 'draft' && !currentTask().comparison) {
       const current = getState().tasks.find(item => item.id === task.id);
       try {
@@ -636,7 +653,7 @@ export function createMissions(/** @type {import('../core/types.mjs').ServiceCon
     if (task.status !== 'ready' || !revision || input.revision !== revision || input.approved !== 'on') throw new Error('Ouvre la dernière revue et confirme la publication.');
     if (task.publication?.state === 'done') throw new Error('La publication est déjà terminée.');
     const text = required(input.text, 'Le texte à publier', 16000);
-    const draft = task.publication?.draft ?? !(automatic && task.automatic.mode === 'merge' && project.autonomy.mode === 'merge');
+    const draft = task.publication?.draft ?? !(automatic && task.automatic?.mode === 'merge' && project.autonomy.mode === 'merge');
     const publication = task.publication || { text, links: {}, draft };
     // A repository without GitHub receives the validated commit directly on its branch, and only by a person.
     const localRepo = patch => !patch.origin && belongs(getState().repos, patch.id, project.id)?.local;

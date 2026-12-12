@@ -351,7 +351,7 @@ const { startTask, compareTask, executeTask, sendTask, prepareGithubCorrection, 
   reserveReviewer, releaseReviewer,
 });
 const { dispatchObjective, sendIssue, taskFromIssue, launchingDrafts, launchDraft, criterionChecks, recordObjectiveResult, checkObjective, refreshOutcomes } = createObjectives({ getState, startTask, commit, belongs, now, required, scopedRepos, activeTask, drainQueue, nextQueueOrder, addJournal, journalEntry, testDir });
-const { launch, discussionTurns, discussionMessages, executeRun, issueDraft, recoverableProposals } = createAnalysisRuns({ notify, getState, commit, belongs, now, memory, missionDir, intakeDir, scopedRepos, drainQueue, nextQueueOrder, memoryContext, addJournal, addLessons, dispatchObjective,
+const { launch, discussionTurns, discussionMessages, executeRun, issueDraft, recoverableProposals } = createAnalysisRuns({ startTask, notify, getState, commit, belongs, now, memory, missionDir, intakeDir, scopedRepos, drainQueue, nextQueueOrder, memoryContext, addJournal, addLessons, dispatchObjective,
   // Defined further down: read lazily when a run starts.
   capabilitiesFor: (...args) => capabilitiesFor(...args) });
 const { automationPolls, automationAllowed, configureAutomation, pollAutomation } = createAutomation({
@@ -400,7 +400,7 @@ function documentSettings(id) {
 const assistant = assistantFor(assistantId);
 const capabilitiesFor = createCapabilities({ getState, commit, now, required, scopedRepos, projectNotes, notify, assistant: { forProject: assistantFor },
   communication: () => ({ create: communication.create, voiceExamples: communication.voiceExamples }) });
-const communication = createCommunication({ getState, commit, now, notify, addJournal, capabilitiesFor });
+const communication = createCommunication({ scopedRepos, getState, commit, now, notify, addJournal, capabilitiesFor });
 // Decisions taken in the inbox on proposals that have their own effect: graph links, post drafts.
 function onDecision(item, status, next) {
   if (['graph.link', 'calendar.event'].includes(item.kind) && status === 'accepted') assistantFor(item.project).applyProposal(item);
@@ -585,7 +585,7 @@ const server = createServer(async (req, res) => {
     const id = clean(input.id) || randomUUID();
     const devAction = Object.hasOwn(devActions, input.action);
     if (!devAction && !Object.hasOwn(actions, input.action)) throw new Error('Action inconnue.');
-    if (!project && !['project', 'chooseFolder', 'welcome', 'detectEngines', 'ollamaModels'].includes(input.action)) throw new Error('Projet introuvable.');
+    if (!project && !['project', 'importBrand', 'chooseFolder', 'welcome', 'detectEngines', 'ollamaModels'].includes(input.action)) throw new Error('Projet introuvable.');
     const projectId = project?.id;
     const agent = project && belongs(state.agents, input.agent, projectId);
     if (devAction && !hasDev(project)) throw new Error('Cette action requiert le module Dev.');

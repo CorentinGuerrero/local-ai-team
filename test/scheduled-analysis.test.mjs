@@ -86,6 +86,28 @@ test('scheduled PM caps the backlog, uses the previous commit and keeps security
   await act({ action: 'agent', name: 'Audit', role: 'Sécurité', cli: 'ollama', model: 'fixture', createIssues: 'on' });
   const security = (await state()).agents.find(item => item.security);
   assert.equal(security.createIssues, false);
+  const routine = { action: 'schedule', title: 'Sécurité hebdomadaire', day: '1', time: '08:00', agent: security.id, updateDeveloper: agent };
+  await act({ ...routine, updateDeveloper: security.id }, 400);
+  await act({ ...routine, agent, updateDeveloper: security.id }, 400);
+  await act(routine);
+  assert.equal((await state()).schedules.find(s => s.agent === security.id).updateDeveloper, agent);
+  const cloud = { action: 'agent', name: 'Audit externe', role: 'Sécurité', cli: 'claude' };
+  await act(cloud, 400);
+  await act({ ...cloud, securityMode: 'external' });
+  await act({ action: 'agent', name: 'Dev', role: 'Dev', cli: 'codex' });
+  await act({ action: 'agent', name: 'TL', role: 'Tech Lead', cli: 'copilot' });
+  const team = (await state()).agents;
+  const mixed = { ...routine, updateDeveloper: team.find(a => a.cli === 'codex').id,
+    updateReviewer: team.find(a => a.cli === 'copilot').id, updateDevModel: 'dev-model', updateReviewModel: 'review-model' };
+  await act(mixed, 400);
+  const external = team.find(a => a.cli === 'claude');
+  await act({ ...mixed, agent: external.id, updateReviewer: mixed.updateDeveloper }, 400);
+  await act({ ...mixed, agent: external.id });
+  const saved = (await state()).schedules.find(s => s.agent === external.id);
+  assert.equal(saved.externalSecurity, true);
+  assert.equal(saved.updateReviewer, mixed.updateReviewer);
+  assert.equal(saved.updateDevModel, mixed.updateDevModel);
+  assert.equal(saved.updateReviewModel, mixed.updateReviewModel);
   const audit = async () => (await act({ action: 'run', title: 'Audit', agent: security.id })).id;
   await ended(await audit());
   const auditBase = git('rev-parse', 'HEAD');
@@ -95,6 +117,7 @@ test('scheduled PM caps the backlog, uses the previous commit and keeps security
   const result = await ended(await audit());
   const report = result.inbox.find(item => item.confidential);
   assert.ok(report);
+  assert.equal(report.externalSecurity, false);
   assert.deepEqual(report.issueDrafts, []);
   assert.deepEqual(report.recoverableProposals, []);
   const auditEvidence = calls.at(-1).repositories[0];

@@ -1,3 +1,4 @@
+import { sourcesFor, importBrand } from '../communication/sources.mjs';
 import { moduleEnabled } from '../core/project-modules.mjs';
 
 export function communicationActions({ communication, commit, belongs, getState, clean, required }) {
@@ -5,19 +6,20 @@ export function communicationActions({ communication, commit, belongs, getState,
     if (!moduleEnabled(project, 'communication')) throw new Error('Active le module Communication sur ce projet.');
   };
   return {
+    async importBrand({ input, reply }) { return reply(200, await importBrand(input.site)); },
     campaign({ input, project, reply }) {
       only(project);
       const original = getState().posts.find(p => p.project === project.id && p.id === input.id);
       const idea = required(input.idea, 'Le message commun', 4000);
       const id = communication.campaign(project, { idea, source: original?.source || { kind: 'idea' },
-        agent: clean(input.agent) || undefined, formats: input.formats, visual: input.visual });
+        sources: sourcesFor(input), agent: clean(input.agent) || undefined, formats: input.formats, visual: input.visual });
       return reply(200, { id });
     },
     removeVisual({ input, project }) { only(project); communication.removeVisual(project.id, clean(input.id)); },
     postIdea({ input, project, reply }) {
       only(project);
       const id = communication.create(project, { format: input.format, idea: required(input.idea, 'L’idée', 4000), source: { kind: 'idea' },
-        agent: clean(input.agent) || undefined });
+        sources: sourcesFor(input), agent: clean(input.agent) || undefined });
       return reply(200, { id });
     },
     postEdit({ input, project }) {

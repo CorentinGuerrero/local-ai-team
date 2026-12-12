@@ -267,6 +267,27 @@ document.addEventListener('click', async event => {
     }
     else if (action === 'close') dialog.close();
     else if (action === 'logout') await sessionRequest('/api/logout', {});
+    else if (action === 'import-brand') {
+      const form = target.form;
+      const fields = form.elements;
+      const note = form.querySelector('[data-brand-result]');
+      target.disabled = true;
+      const preview = form.querySelector('[data-brand-logo]');
+      preview.hidden = true;
+      fields.useSiteLogo.checked = false;
+      preview.querySelector('img').removeAttribute('src');
+      note.textContent = 'Lecture du site et de ses styles…';
+      try {
+        const brand = await api({ action: 'importBrand', project: view.project?.id, site: fields.brandSite.value.trim() });
+        for (const key of ['background', 'accent', 'font']) if (brand[key]) fields[key].value = brand[key];
+        if (brand.logo) {
+          preview.querySelector('img').src = brand.logo;
+          preview.hidden = false;
+        }
+        note.textContent = 'Détection indicative · ' + [brand.background, brand.accent, brand.font, brand.logo && 'logo'].filter(Boolean).join(' · ') + '. Vérifie avant d’enregistrer.';
+      } catch (error) { note.textContent = error.message; }
+      finally { target.disabled = false; }
+    }
     else if (action === 'browse-folder') {
       target.disabled = true;
       try {
@@ -525,8 +546,10 @@ document.addEventListener('change', async event => {
   }
   if (event.target.closest('#action-form')) {
     for (const field of dialog.querySelectorAll('.model-field')) {
-      if (field.dataset.from !== event.target.name) continue;
-      const agent = field.dataset.agent === 'true' ? jobAgent(event.target.value) : null;
+      const defaultReviewer = field.dataset.from === 'updateReviewer' && !event.target.form.elements.updateReviewer.value;
+      if (field.dataset.from !== event.target.name && !(defaultReviewer && event.target.name === 'agent')) continue;
+      const selected = defaultReviewer ? event.target.form.elements.agent.value : event.target.value;
+      const agent = field.dataset.agent === 'true' ? jobAgent(selected) : null;
       const input = field.querySelector('input');
       input.placeholder = agent?.model || 'Par défaut du CLI';
       input.value = '';
@@ -638,9 +661,18 @@ document.addEventListener('submit', async event => {
     if (config.action === 'campaign') values.formats = new FormData(form).getAll('formats');
     if (config.kind === 'pull' && pullRequest && pullRequest !== 'manual') values.number = pullRequest;
     if (config.action === 'project') {
-      if (values.logo?.size) {
-        if (values.logo.size > 4000000 || !['image/png','image/jpeg'].includes(values.logo.type)) throw new Error('Choisis un PNG ou JPEG de 4 Mo maximum.');
-        const bitmap = await createImageBitmap(values.logo);
+      delete values.brandSite;
+      const siteLogo = values.useSiteLogo && !values.logo?.size && !values.removeLogo
+        ? form.querySelector('[data-brand-logo] img') : null;
+      delete values.useSiteLogo;
+      if (values.logo?.size || siteLogo) {
+        if (siteLogo) {
+          await siteLogo.decode();
+          if (siteLogo.naturalWidth * siteLogo.naturalHeight > 16000000) throw new Error('Logo trop grand.');
+        } else if (values.logo.size > 4000000 || !['image/png','image/jpeg'].includes(values.logo.type)) {
+          throw new Error('Choisis un PNG ou JPEG de 4 Mo maximum.');
+        }
+        const bitmap = await createImageBitmap(siteLogo || values.logo);
         const canvas = document.createElement('canvas');
         const ratio = Math.min(1, 150 / bitmap.width, 72 / bitmap.height);
         canvas.width = Math.max(1, Math.round(bitmap.width * ratio));

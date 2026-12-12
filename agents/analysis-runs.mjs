@@ -1,3 +1,4 @@
+import { planUpdates } from '../dev/security-updates.mjs';
 import { isMerged } from '../dev/delivery.mjs';
 import { pendingItem } from '../capabilities/inbox.mjs';
 import { allowed, isAssistant, workContext } from '../core/project-modules.mjs';
@@ -12,7 +13,7 @@ import { checkoutBranch } from '../dev/git.mjs';
 import { openBacklogs, remoteGithub, scheduledGithubContext } from '../dev/github.mjs';
 import { analysisLessons, analysisProposals, discussionIssues, limitAnalysisProposals, runAnalysis, runDiscussion, scheduledSnapshot } from './runner.mjs';
 
-export function createAnalysisRuns(/** @type {import('../core/types.mjs').ServiceContext} */ { notify, getState, commit, belongs, now, memory, missionDir, intakeDir, scopedRepos, drainQueue, nextQueueOrder, memoryContext, addJournal, addLessons, capabilitiesFor, dispatchObjective }) {
+export function createAnalysisRuns(/** @type {import('../core/types.mjs').ServiceContext} */ { startTask, notify, getState, commit, belongs, now, memory, missionDir, intakeDir, scopedRepos, drainQueue, nextQueueOrder, memoryContext, addJournal, addLessons, capabilitiesFor, dispatchObjective }) {
   function analysisRepos(project, agent) {
     const repos = scopedRepos(project, agent);
     if (!project.sample && !repos.length) throw new Error('Associe au moins un dépôt Git local accessible à cet agent.');
@@ -31,6 +32,7 @@ export function createAnalysisRuns(/** @type {import('../core/types.mjs').Servic
         model: modelOverride || schedule?.model || agent.model || '', cli: agent.cli, date: now(),
         trigger: slot === 'available' ? 'À la disponibilité' : slot !== undefined && slot !== null ? 'Planifié' : 'Manuel',
         status: 'queued', instructions, objective, auditRepo, sourceId: source?.id, scheduleId: schedule?.id,
+        externalSecurity: agent.externalSecurity === true && (!schedule || schedule.externalSecurity === true),
         manualScheduleRun: Boolean(schedule && slot === undefined) || undefined,
         discussion: discussion && { ...discussion, id: discussion.id || id },
       });
@@ -111,8 +113,9 @@ export function createAnalysisRuns(/** @type {import('../core/types.mjs').Servic
       if (!repos.length && repoId) throw new Error('Ce dépôt est inaccessible à l’agent.');
       const selected = { ...agent, model: run.model };
       const security = dev && (agent.security || /^s[eé]curit[eé]$/i.test(agent.role));
-      if (security && (selected.cli !== 'ollama' || run.discussion || run.objective)) {
-        throw new Error('Utilise un agent Sécurité sur Ollama pour une analyse confidentielle.');
+      const externalSecurity = security && agent.externalSecurity === true && run.externalSecurity === true;
+      if (security && ((!externalSecurity && selected.cli !== 'ollama') || run.discussion || run.objective)) {
+        throw new Error('Le rôle Sécurité est réservé aux analyses. En mode strict, utilise Ollama ou reconfigure la planification.');
       }
       const schedule = belongs(getState().schedules, run.scheduleId, run.project);
       const useDelta = Boolean(dev && schedule && !project.sample);
@@ -201,7 +204,10 @@ export function createAnalysisRuns(/** @type {import('../core/types.mjs').Servic
           ...(scriptResult === undefined ? { activity, projects } : { scriptResult }) })
         : await runAnalysis({ project, agent: selected, repos: planningRepos, title, instructions: brief, prior, memory,
           objective: run.objective, backlog, evidence, scheduled, security, delta: useDelta, proposalLimit, onCoverage: coverage => { files = coverage; } });
-      const text = scheduled ? limitAnalysisProposals(rawText, Math.min(proposalLimit, remaining())) : rawText;
+      const updates = security && evidence && schedule?.updatePolicy && schedule.agent === agent.id
+        ? await planUpdates({ repos, evidence, schedule, externalSecurity, project, getState, startTask }) : '';
+      const text = scheduled ? limitAnalysisProposals(rawText, Math.min(proposalLimit, remaining())) :
+        updates ? rawText + '\n\n## Mises à jour Dependabot\n' + updates : rawText;
       writeFileSync(join(missionDir, id + '.md'), '# ' + title + '\n\n' + text + '\n', { mode: 0o600 });
       let issueError;
       const issueDrafts = [];
@@ -238,7 +244,7 @@ export function createAnalysisRuns(/** @type {import('../core/types.mjs').Servic
           const goal = next.runs.find(item => item.id === id).objective;
           goal.plan = text.replace(/^QUESTION\s*:\s*.+$/im, '').trim().slice(0, 6000) || run.instructions;
           goal.question = /^QUESTION\s*:\s*(.+)$/im.exec(text)?.[1] || '';
-        } else if (!scheduled || finalProposals.length) next.inbox.unshift({ ...result, run: id, repoIds: repos.map(repo => repo.id), confidential: security || undefined,
+        } else if (!scheduled || finalProposals.length) next.inbox.unshift({ ...result, run: id, repoIds: repos.map(repo => repo.id), confidential: security || undefined, externalSecurity,
           issueDrafts: scheduled ? issueDrafts.filter(draft => finalProposals.some(proposal => proposal.number === draft.number)).slice(0, acceptedLimit) : issueDrafts,
           issueError });
         const question = run.objective && next.runs.find(item => item.id === id).objective.question;
