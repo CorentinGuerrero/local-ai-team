@@ -6,7 +6,7 @@ import { delimiter, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
-import { aiTics } from '../communication.mjs';
+import { aiTics } from '../communication/communication.mjs';
 import { capabilityMethods } from '../sandbox.mjs';
 import { openStateStore } from '../storage.mjs';
 
@@ -150,7 +150,7 @@ printf '%s' '{"html_url":"https://github.com/acme/example/releases/tag/v1.0.0"}'
 });
 
 test('campaign groups pieces and keeps only those still selected', async () => {
-  const { createCommunication } = await import('../communication.mjs');
+  const { createCommunication } = await import('../communication/communication.mjs');
   const project = { id:'p', modules:['communication'] };
   const state = { projects:[project], agents:[{project:'p',id:'a'}], posts:[], inbox:[] };
   const service = createCommunication({ getState:()=>state, commit:fn=>fn(state), now:()=>'', notify(){}, addJournal(){},
