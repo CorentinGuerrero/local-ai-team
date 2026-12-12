@@ -1,3 +1,4 @@
+import { prose, visualTools } from './ui.js';
 import { memoryPage, usagePanel, workflowPage } from './memory-view.js';
 import { cancellableRow, detailRoute, discussionTurns, goalRows, goalState, taskRows, taskState } from './missions.js';
 import { avatar, button, byId, chip, dateLabel, days, empty, engines, esc, heading, icon, isPreview, items, jobAgent, inboxItems, hasDev, moduleLabels, modulesOf, pageGroups, workspaceById, workspaceRoute, paint, route, runLabels, section, view } from './ui.js';
@@ -235,7 +236,7 @@ function postCard(post) {
   return '<article class="panel standalone post-card"><div class="panel-heading"><div><h2>' + esc(post.title) + '</h2><p>' + esc(postFormats[post.format]) +
     (post.source?.kind === 'delivery' ? ' · livraison « ' + esc(post.source.title) + ' »' : post.idea ? ' · idée : ' + esc(post.idea.slice(0, 80)) : '') +
     (post.edited ? ' · corrigé' : '') + '</p></div>' + (post.status === 'published' ? chip('Publié', 'green') : kept ? chip('Gardé', 'mint') : chip('À relire', 'neutral')) + '</div>' +
-    hooks + prose(body) +
+    hooks + prose(body) + visualTools(post.id) +
     (post.warnings?.length ? '<p class="form-error">Tics d’écriture à revoir : ' + esc(post.warnings.map(({ tic, count }) => tic + (count > 1 ? ' ×' + count : '')).join(', ')) + '</p>' : '') +
     (post.url ? '<p><a class="text-link" href="' + esc(post.url) + '" target="_blank" rel="noreferrer">Voir la publication' + icon('arrow') + '</a></p>' : '') +
     '<div class="form-actions wrap">' + button('Copier', 'post-copy', '', 'secondary', post.id) +

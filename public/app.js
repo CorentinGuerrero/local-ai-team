@@ -1,3 +1,4 @@
+import { previewVisual } from './visual.js';
 import { firstVisit, otherPage, overview, sidebar, topbar } from './dashboard.js';
 import { area, detail, discussionRepoField, discussionTeamFields, field, loadPullRequests, modelField, modelOptions, openForm, select, show, toggleManualPullNumber } from './forms.js';
 import { memoryPage } from './memory-view.js';
@@ -148,6 +149,9 @@ document.addEventListener('click', async event => {
       } finally {
         target.disabled = false;
       }
+    }
+    else if (action === 'post-image' || action === 'post-carousel') {
+      await previewVisual(target, view.project, items('posts').find(item => item.id === id), action === 'post-carousel');
     }
     else if (action === 'post-copy') {
       const post = items('posts').find(item => item.id === id);
