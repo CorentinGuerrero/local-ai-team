@@ -146,6 +146,7 @@ flowchart LR
 | `assistant/` | Assistant personnel : connexion Google, mails, agenda et graphe des contacts (`assistant.sqlite`). |
 | `communication/` | Brouillons, campagnes, charte, plan des slides, et lecture des sources Git et Web. |
 | `capabilities/` | API de capacités exposée aux agents, et son contrat de types. |
+| `agents/project-context.mjs` | Fiche de contexte du projet, rédigée à partir du site, du dépôt et des explications. |
 | `agents/code-mode.mjs` et `agents/sandbox.mjs` | Code mode : scripts des agents et bac à sable QuickJS ou conteneur. |
 | `core/types.d.mts` | Types de l’état partagés par les modules via JSDoc. |
 | `core/notify.mjs` | Notifications macOS et webhook quand une décision attend la personne. |
@@ -440,6 +441,7 @@ Local AI Team sélectionne les extraits de notes, les leçons validées et les e
 
 Au démarrage, définis `LOCAL_AI_TEAM_EMBED_MODEL` (par exemple `nomic-embed-text`) pour combiner le classement par mots avec la similarité sémantique au brief. Ollama doit servir ce modèle sur `127.0.0.1:11434`. Les embeddings des documents sont calculés par lots et mis en cache dans SQLite par projet, type, contenu et modèle. Chaque lot terminé est réutilisable dès la recherche suivante. Si aucun lot n’aboutit dans le délai, la recherche suivante en envoie de plus petits. Sans cette variable, ou si Ollama échoue ou dépasse cinq secondes, la recherche conserve les priorités par chemin et le classement par mots.
 
+- **Contexte du projet** : dans **Mémoire → Contexte du projet** ou les réglages du projet, donne un site, un dépôt et tes explications. L’agent choisi les analyse et rédige une fiche. Après ta relecture, elle ouvre les notes partagées. Une nouvelle analyse remplace cette fiche sans toucher au reste. Le site sert aussi à la charte automatique.
 - **Notes partagées** : contexte, architecture, glossaire. Tu les rédiges dans **Mémoire**. Les agents en reçoivent les 16 000 premiers caractères.
 - **Leçons** : conventions, pièges et décisions durables. Les agents en proposent à la fin de leurs analyses, développements et revues. Tu peux valider, ajouter ou retirer des leçons. Les agents reçoivent jusqu’à 40 leçons validées.
 - **Journal de l’équipe** : analyses rendues, propositions retenues ou écartées, missions, revues, issues, PR publiées et merges. Les agents reçoivent jusqu’à 25 événements récents. Les décisions sur les leçons restent consultables dans le journal. L’archive Markdown est conservée dans `.data/<projet>-journal.md`.

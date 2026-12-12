@@ -410,7 +410,7 @@ function onDecision(item, status, next) {
 const { repo, repoRemove, repoTest, repoGithub, ...projects } = projectsActions({ serverMode: auth.serverMode, clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory: memory.clear, automationPolls, activeTask, tick });
 const { prepareTeam, ...agents } = agentsActions({ clean, required, commit, belongs, getState, drainQueue, now, activeTask, agentModels, modelName, tick, launch });
 const { retryAnalysis, decision, discussionSend, discussionRemove, ...devAnalyses } = analysesActions({ clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, scopedRepos, launch, discussionTurns, discussionBusy, addJournal, sendIssue, recoverableProposals, issueDraft, launchingDrafts, launchDraft, onDecision });
-const { memoryImport, lessonReview, ...memoryRoutes } = memoryActions({ clean, required, commit, belongs, getState, now, memoryPath, projectNotes, addJournal, reviewLessons });
+const { memoryImport, lessonReview, ...memoryRoutes } = memoryActions({ clean, required, commit, belongs, getState, now, memoryPath, projectNotes, addJournal, reviewLessons, scopedRepos });
 const devActions = {
   ...setupActions({ getState, belongs, prepareTeam, repoTest }),
   repo, repoRemove, repoTest, repoGithub, prepareTeam, memoryImport, lessonReview, ...devAnalyses,

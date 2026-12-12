@@ -744,7 +744,16 @@ document.addEventListener('submit', async event => {
       values.modules = ['dev', 'communication', 'assistant'].filter(module => values['module-' + module] === 'on');
       if (!values.modules.includes('dev')) values.source = 'none';
     }
+    if (config.action === 'contextDraft') submit.textContent = 'Lecture et analyse en cours…';
     const result = await api({ ...values, ...config, project: config.targetProject || view.project?.id });
+    if (config.action === 'contextDraft') {
+      await refresh();
+      // Closed meanwhile: the sources are kept, the analysis can be started again.
+      if (!dialog.open || !form.isConnected) return;
+      show('Relis la fiche de contexte', (result.pages ? result.pages + (result.pages > 1 ? ' pages lues. ' : ' page lue. ') : '') + 'Corrige-la si besoin. Elle remplace la fiche précédente et laisse tes autres notes intactes.',
+        '<label>Fiche transmise aux agents<textarea name="text" rows="18" maxlength="6000" required>' + esc(result.text) + '</textarea></label>', { action: 'contextSave', submit: 'Ajouter à la mémoire' });
+      return;
+    }
     if (['project','welcome'].includes(config.action)) {
       localStorage.setItem(projectKey, result.id);
       if (!config.id) {
@@ -755,6 +764,7 @@ document.addEventListener('submit', async event => {
     if (form.id === 'discussion-form' && discussionDrafts.get(config.id) === values.message) discussionDrafts.delete(config.id);
     if (dialog.open) dialog.close();
     await refresh();
+    if (config.action === 'contextSave') toast('Contexte enregistré : tous les agents du projet le recevront.');
     if (config.action === 'welcome') {
       openForm('discussion-new', result.agent);
       const profile = values.team[0].profile;
@@ -802,6 +812,7 @@ document.addEventListener('submit', async event => {
       errorBox.hidden = false;
     } else toast(error.message, true);
   } finally {
+    if (config.action === 'contextDraft') submit.textContent = 'Analyser';
     submit.disabled = false;
   }
 });

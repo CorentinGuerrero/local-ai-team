@@ -256,6 +256,13 @@ function openForm(action, id) {
         { action: 'draftDecision', id: source.id, draft: id, status: 'dismissed', submit: 'Écarter' });
       break;
     }
+    case 'context': {
+      const context = view.project.context || {};
+      show('Contexte du projet', 'Un agent lit tes sources et prépare une fiche. Tu la relis, puis elle rejoint la mémoire de tous les agents.',
+        area('about', 'Explique le projet', context.about, 'À quoi sert-il, pour qui, ce qui le distingue, ce que les agents doivent savoir…') +
+        sourceFields(context.sources || { pages: view.project.brand?.site ? [view.project.brand.site] : [] }) + agentSelect(context.agent), { action: 'contextDraft', submit: 'Analyser' });
+      break;
+    }
     case 'brand': {
       const brand = view.project.brand || {};
       const auto = !brandReady(brand) || brand.mode === 'auto';
@@ -281,6 +288,8 @@ function openForm(action, id) {
       show(data.id ? 'Réglages du projet' : 'Nouveau projet', '',
         field('name', 'Nom du projet', data.name, { placeholder: 'Ex. Running Coach' }) +
         area('description', 'Description', data.description, 'Quel est le but du projet ?') +
+        (data.id && !isPreview && items('agents').length ? '<div class="page-actions">' + button('Contexte et site web', 'context', 'book', 'secondary') +
+          (modules.includes('communication') ? button('Charte de communication', 'brand', 'edit', 'secondary') : '') + '</div>' : '') +
         '<fieldset class="project-modules"><legend>Que veux-tu faire ?</legend>' +
         ['dev', 'communication', 'assistant'].map(module => '<label class="check-field"><input type="checkbox" name="module-' + module + '"' +
           (modules.includes(module) ? ' checked' : '') + '> ' + ({ dev: 'Développement · gérer des dépôts et livrer des missions', assistant: 'Assistant · organiser mes mails et mon agenda', communication: 'Communication · préparer des textes, visuels et campagnes' })[module] + '</label>').join('') + '</fieldset>' +

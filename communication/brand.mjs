@@ -58,7 +58,7 @@ async function palette(project, agent, known, prompt) {
 export async function ensureBrand({ project, agent, commit, urls = [], load = importBrand, prompt = runPrompt }) {
   if (brandReady(project.brand)) return project;
   let found = {}, origin = '';
-  for (const site of siteCandidates(project.brand?.site, urls, project.description)) {
+  for (const site of siteCandidates(project.brand?.site, project.context?.sources?.pages, urls, project.description)) {
     const detected = await load(site).catch(() => null);
     if (!detected) continue;
     found = Object.fromEntries(Object.entries(detected).filter(([, value]) => value));

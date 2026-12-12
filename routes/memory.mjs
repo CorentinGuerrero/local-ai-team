@@ -2,9 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { renameSync, writeFileSync } from 'node:fs';
 import { lessonPaths, parseSharedMemory, sharedMemoryPath } from '../core/project-memory.mjs';
 import { relateLessons, restoreLesson } from '../core/lesson-analysis.mjs';
+import { draftContext, withContext } from '../agents/project-context.mjs';
+import { sourcesFor } from '../communication/sources.mjs';
 import { localGit, validPath } from '../dev/git.mjs';
 
-export function memoryActions({ clean, required, commit, belongs, getState, now, memoryPath, projectNotes, addJournal, reviewLessons }) {
+export function memoryActions({ clean, required, commit, belongs, getState, now, memoryPath, projectNotes, addJournal, reviewLessons, scopedRepos }) {
+  const writeNotes = (projectId, text) => {
+    const file = memoryPath(projectId);
+    writeFileSync(file + '.tmp', text + '\n', { mode: 0o600 });
+    renameSync(file + '.tmp', file);
+  };
   return {
     lesson({ input, projectId, id }) {
       if (!['accepted', 'dismissed'].includes(input.status)) throw new Error('Décision invalide.');
@@ -107,9 +114,28 @@ export function memoryActions({ clean, required, commit, belongs, getState, now,
       });
     },
     memory({ input, projectId }) {
-      const file = memoryPath(projectId);
-      writeFileSync(file + '.tmp', clean(input.text, 24_000) + '\n', { mode: 0o600 });
-      renameSync(file + '.tmp', file);
+      writeNotes(projectId, clean(input.text, 24_000));
+    },
+    /** Reads the sources and returns a sheet to review: nothing is remembered yet. */
+    async contextDraft({ input, project, projectId, reply }) {
+      const agent = belongs(getState().agents, input.agent, projectId);
+      if (!agent) throw new Error('Choisis un agent pour l’analyse.');
+      const about = clean(input.about, 6000);
+      const sources = sourcesFor(input);
+      if (!about && !sources) throw new Error('Donne au moins un site, un dépôt ou une explication.');
+      // The inputs are kept even if the analysis fails, to start again from them.
+      commit(next => { next.projects.find(item => item.id === projectId).context = { about, sources, agent: agent.id }; });
+      return reply(200, await draftContext({ project, agent, repos: scopedRepos(project, agent), about, sources, notes: projectNotes(projectId) }));
+    },
+    contextSave({ input, projectId }) {
+      const text = withContext(projectNotes(projectId), required(input.text, 'La fiche', 6000));
+      if (text.length > 24_000) throw new Error('Les notes dépassent 24 000 caractères. Raccourcis-les dans Mémoire.');
+      writeNotes(projectId, text);
+      commit(next => {
+        const project = next.projects.find(item => item.id === projectId);
+        project.context = { ...project.context, saved: now() };
+        addJournal(next, projectId, { kind: 'decision', title: 'Contexte du projet mis à jour' });
+      });
     },
   };
 }
