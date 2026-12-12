@@ -205,7 +205,7 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
     if (repos.length !== task.repos.length) throw new Error('Un dépôt en attente est devenu inaccessible aux agents.');
     const brief = { ...task };
     const relatedMemory = async (files, indexByPath = false) => {
-      const context = await memoryContext(project.id, [brief.title, brief.instructions].join(' '), repos, files, indexByPath);
+      const context = await memoryContext(project.id, [brief.title, brief.instructions].join(' '), repos, files, indexByPath, [developer, reviewer]);
       recordMemory(task.id, context);
       return context;
     };
@@ -721,7 +721,7 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
     try {
       const base = await access.checkout(path, repo);
       const brief = { ...task, instructions: task.instructions + '\nCorrige le retour GitHub sur la PR existante.',
-        memory: recordMemory(task.id, await memoryContext(task.project, task.title, [repo], task.patches[0].files)) };
+        memory: recordMemory(task.id, await memoryContext(task.project, task.title, [repo], task.patches[0].files, false, [developer, reviewer])) };
       const correction = { ...resolveDevelopment({ ...developer, model: task.developerModelUsed }, 1), agenticDevelopment: true };
       const plan = await develop(brief, [base], correction, feedback);
       patches = await prepareRevision(task, plan, revisionsDir);

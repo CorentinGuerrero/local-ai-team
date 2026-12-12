@@ -5,7 +5,7 @@ import { skillCatalog } from './skills.mjs';
 import { assistantActions } from './routes/assistant.mjs';
 import { createCommunication } from './communication.mjs';
 import { communicationActions } from './routes/communication.mjs';
-import { assistantId, hasDev, isAssistant, moduleEnabled } from './project-modules.mjs';
+import { allowed, catalog, assistantId, hasDev, isAssistant, moduleEnabled } from './project-modules.mjs';
 import { dailyBlock, dailyCallLimit, engineStatus, quotaBlock, usageSummary, withUsage } from './usage.mjs';
 import { produce } from './draft.mjs';
 import { splitHistory } from './history.mjs';
@@ -219,7 +219,7 @@ async function codexModels() {
   }
 }
 function scopedRepos(project, agent) {
-  if (!hasDev(project)) return [];
+  if (!hasDev(project) || !allowed(agent, 'github')) return [];
   return state.repos.filter(repo => repo.project === project.id && (repo.path || project.sample) && (!agent.repoIds || agent.repoIds.includes(repo.id)));
 }
 const dateFormat = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' });
@@ -515,7 +515,7 @@ const server = createServer(async (req, res) => {
       const journal = state.projects.flatMap(({ id }) => state.journal.filter(entry => entry.project === id).slice(0, 60));
       const { usage = [], ...snapshot } = state;
       const calls = [...store.usageHistory(), ...usage];
-      const workspaces = state.projects.map(project => ({ ...project, engineStatus: engineStatus({ ...state, usage: calls }, project.id), modelUsage: usageSummary(
+      const workspaces = state.projects.map(project => ({ ...project, catalog: catalog(project), engineStatus: engineStatus({ ...state, usage: calls }, project.id), modelUsage: usageSummary(
         calls.filter(entry => entry.project === project.id), state.tasks.filter(task => task.project === project.id)) }));
       const personal = workspaces.find(isAssistant);
       return reply(200, { ...snapshot, projects: workspaces.filter(project => !isAssistant(project)).map(p => moduleEnabled(p, 'assistant') ? { ...p, ...assistantFor(p.id).summary() } : p), assistant: personal && { ...personal, ...assistant.summary() }, inbox, journal, tasks: state.tasks.map(taskSummary), metrics,

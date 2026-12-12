@@ -1,5 +1,5 @@
 import { chosenSkills } from '../skills.mjs';
-import { hasDev, workContext, isAssistant } from '../project-modules.mjs';
+import { catalog, hasDev, workContext, isAssistant } from '../project-modules.mjs';
 import { randomUUID } from 'node:crypto';
 import { runPrompt } from '../runner.mjs';
 import { developmentModes } from '../development.mjs';
@@ -60,7 +60,11 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
       if (input.cli === 'ollama' && !modelName(input.model)) throw new Error('Indique un modèle Ollama installé.');
       const security = dev && role.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase() === 'securite';
       if (security && input.cli !== 'ollama') throw new Error('Sélectionne Ollama pour garder les preuves de sécurité en local.');
-      const value = { project: projectId, name, role, cli: input.cli, model: modelName(input.model),
+      const capabilities = input.capabilities;
+      const available = catalog(project).map(item => item.key);
+      if (capabilities !== undefined && (!Array.isArray(capabilities) || capabilities.some(key => !available.includes(key))))
+        throw new Error('Capacité indisponible sur ce projet.');
+      const value = { project: projectId, name, role, ...(capabilities ? { capabilities: [...new Set(capabilities)] } : {}), cli: input.cli, model: modelName(input.model),
         timeoutMinutes: timeout ? Number(timeout) : null, instructions: clean(input.instructions, 6000), codeMode: personal || input.codeMode === 'on',
         ...(dev ? { security, repoIds, githubBacklog: input.githubBacklog === 'on',
           ...developmentChoice(input),

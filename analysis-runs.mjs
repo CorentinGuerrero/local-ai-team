@@ -1,6 +1,6 @@
 import { isMerged } from './delivery.mjs';
 import { pendingItem } from './capabilities/inbox.mjs';
-import { isAssistant, workContext } from './project-modules.mjs';
+import { allowed, isAssistant, workContext } from './project-modules.mjs';
 import { runSpaceAnalysis } from './space-analysis.mjs';
 import { gatherWithScript, readOnlyCapabilities, scriptRecord } from './code-mode.mjs';
 import { randomUUID } from 'node:crypto';
@@ -60,7 +60,7 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
   // script for the last message, run in the sandbox on a read-only API, and answers from its result. A failure
   // never stops the answer: the agent is told what it could not read, and why.
   async function discussionData(project, agent, selected, module, messages) {
-    const capabilities = readOnlyCapabilities(capabilitiesFor(project.id, agent.id, module, { direct: true }));
+    const capabilities = readOnlyCapabilities(capabilitiesFor(project.id, agent.id, module));
     const mail = Boolean(capabilities.mail);
     if (!agent.codeMode) return { access: mail ? 'codeModeOff' : 'none' };
     const last = messages.at(-1)?.text || '';
@@ -133,7 +133,7 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
         const turns = discussionTurns(project.id, run.discussion.id).filter(turn => turn.status === 'done' || turn.id === id);
         const messages = discussionMessages(turns);
         const evidence = repos[0] ? await discussionEvidence(repos[0], selected, messages) : undefined;
-        const memory = await memoryContext(project.id, instructions, repos, evidence?.fichiers.map(file => file.path));
+        const memory = await memoryContext(project.id, instructions, repos, evidence?.fichiers.map(file => file.path), false, [agent]);
         const { access, script, scriptResult, failure } = !dev && !project.sample ? await discussionData(project, agent, selected, module, messages) : {};
         const issueRepos = dev && !project.sample ? scopedRepos(project, agent).filter(repo => repo.path) : [];
         const answer = await runDiscussion({ agent: selected, project, memory, messages, evidence, module, access, scriptResult, failure,
@@ -151,12 +151,12 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
         });
         return;
       }
-      const memory = await memoryContext(project.id, [title, instructions].join(' '), repos);
+      const memory = await memoryContext(project.id, [title, instructions].join(' '), repos, [], false, [agent]);
       if (run.objective) commit(next => { next.runs.find(item => item.id === id).objective.lessons = memory.leçons; });
-      const prior = getState().inbox.filter(item => item.project === project.id && !item.confidential).sort((a, b) => Number(b.status === 'dismissed') - Number(a.status === 'dismissed')).slice(0, 12).flatMap(({ title, status, reason, issueDrafts }) =>
+      const prior = !allowed(agent, 'inbox') ? [] : getState().inbox.filter(item => item.project === project.id && !item.confidential).sort((a, b) => Number(b.status === 'dismissed') - Number(a.status === 'dismissed')).slice(0, 12).flatMap(({ title, status, reason, issueDrafts }) =>
         [{ title, status, reason }, ...(issueDrafts || []).filter(draft => draft.status && draft.status !== 'pending')
           .map(({ title, status, reason }) => ({ title, status, reason }))]);
-      const source = belongs(getState().inbox, run.sourceId, project.id);
+      const source = allowed(agent, 'inbox') && belongs(getState().inbox, run.sourceId, project.id);
       const brief = [instructions, run.objective?.criterion && 'Critère de réussite : ' + run.objective.criterion,
         run.objective?.verification && 'Dernière vérification et résultat constaté : ' + run.objective.verification,
         source ? 'Proposition à étudier : ' + source.text.slice(0, 8000) : ''].filter(Boolean).join('\n\n');
@@ -174,7 +174,7 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
       const projects = module === 'assistant' ? getState().projects
         .filter(project => !project.sample && !isAssistant(project)).slice(0, 40)
         .map(({ name, description }) => ({ name, description })) : undefined;
-      const activity = module === 'communication' ? {
+      const activity = allowed(agent, 'journal') && allowed(agent, 'github') && module === 'communication' ? {
         repositories: getState().repos.filter(repo => repo.project === project.id).map(({ name }) => name),
         deliveries: getState().tasks.filter(task => task.project === project.id && !task.confidential && task.publication?.state === 'done')
           .slice(0, 20).map(task => ({ title: task.title, status: task.status, date: task.date, merged: Boolean(isMerged(task)) })),
@@ -247,7 +247,7 @@ export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceConte
         if (!security) addJournal(next, project.id, { kind: 'analysis', agent: agent.id, title: '« ' + title + ' » rendue par ' + agent.name,
           attention: !run.objective && (!scheduled || finalProposals.length > 0), path: 'inbox/' + project.id + '/' + result.id,
           detail: issueDrafts.length ? issueDrafts.length + ' proposition(s) d’issue' : issueError, repo: repos.length === 1 ? repos[0].id : undefined });
-        if (!security) addLessons(next, project.id, analysisLessons(text), { agent: agent.id, origin: title, repo: repos.length === 1 ? repos[0].id : undefined });
+        if (!security && allowed(agent, 'memory')) addLessons(next, project.id, analysisLessons(text), { agent: agent.id, origin: title, repo: repos.length === 1 ? repos[0].id : undefined });
       });
       if (run.objective?.mode === 'draft' && !getState().runs.find(item => item.id === id).objective.question) {
         dispatchObjective(project, getState().runs.find(item => item.id === id));

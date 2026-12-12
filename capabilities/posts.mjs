@@ -5,7 +5,7 @@ import { aiTics, finalText, postFormats } from '../communication.mjs';
  * others. Nothing here publishes.
  * @returns {import('./capabilities.js').PostsCapability}
  */
-export function postsCapability({ getState, projectId, create, voiceExamples }) {
+export function postsCapability({ getState, projectId, agent, create, voiceExamples }) {
   const project = () => getState().projects.find(item => item.id === projectId);
   return {
     formats: () => ({ ...postFormats }),
@@ -17,7 +17,7 @@ export function postsCapability({ getState, projectId, create, voiceExamples }) 
     check: text => aiTics(text),
     proposeDraft({ format, idea }) {
       if (!String(idea || '').trim()) throw new Error('Décris le sujet du brouillon.');
-      return { id: create(project(), { format, idea: String(idea).slice(0, 4000), source: { kind: 'agent' } }) };
+      return { id: create(project(), { agent, format, idea: String(idea).slice(0, 4000), source: { kind: 'agent' } }) };
     },
   };
 }

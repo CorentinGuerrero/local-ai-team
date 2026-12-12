@@ -591,6 +591,7 @@ document.addEventListener('submit', async event => {
   if (errorBox) errorBox.hidden = true;
   try {
     const { pullRequest, ...values } = Object.fromEntries(new FormData(form));
+    if (config.action === 'agent' && view.project.catalog) values.capabilities = new FormData(form).getAll('capabilities');
     if (config.action === 'campaign') values.formats = new FormData(form).getAll('formats');
     if (config.kind === 'pull' && pullRequest && pullRequest !== 'manual') values.number = pullRequest;
     if (config.action === 'project') {

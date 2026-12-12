@@ -26,3 +26,21 @@ export function workContext(project, requested) {
   if (!available.includes(context)) throw new Error('Ce module est désactivé pour ce projet.');
   return context;
 }
+
+const permissions = {
+  memory: ['Mémoire · lire les notes et les leçons'],
+  journal: ['Journal · consulter l’activité'],
+  inbox: ['Boîte de réception · consulter et proposer'],
+  github: ['Développement · dépôts et propositions GitHub', 'dev'],
+  posts: ['Communication · lire et préparer des publications', 'communication'],
+  mail: ['Mails · lire, classer et préparer des brouillons Gmail', 'assistant'],
+  calendar: ['Agenda · lire et proposer des événements', 'assistant'],
+  graph: ['Contacts · nécessite Mails et Agenda', 'assistant'],
+};
+export function catalog(project) {
+  return Object.entries(permissions).filter(([, [, profile]]) => !profile || moduleEnabled(project, profile))
+    .map(([key, [label]]) => ({ key, label }));
+}
+export function allowed(agent, key) {
+  return agent?.capabilities == null || agent.capabilities.includes(key);
+}
