@@ -83,7 +83,7 @@ Dans l’assistant et le module Communication, un agent peut activer **Code mode
 
 Dans une **discussion**, l’agent en code mode écrit un script à chaque message avant de répondre : pour une question sur un fil de mails, il cherche les mails concernés, puis répond à partir du résultat. Les demandes de création d’événement passent par `calendar.proposeEvent` et attendent une validation dans la boîte de réception. Le module `github` reste réservé à Dev. Le script ne peut ni étiqueter, ni préparer de brouillon, ni créer d’autre proposition. Les mails confidentiels restent exclus, et le script s’affiche sous la réponse. S’il échoue, l’agent le dit au lieu de répondre sans les mails.
 
-Le script s’exécute dans un bac à sable ([sandbox.mjs](sandbox.mjs)) :
+Le script s’exécute dans un bac à sable ([agents/sandbox.mjs](agents/sandbox.mjs)) :
 
 - **QuickJS** par défaut : un moteur JavaScript compilé en WebAssembly, lancé dans un worker thread du service. Le script n’y trouve que le langage et les fonctions de l’API : pas de réseau, de fichiers, de processus, de modules ni de minuteries. Rien à installer en dehors de `npm ci`, en local comme dans l’image Docker du mode serveur.
 - **Conteneur** avec `LOCAL_AI_TEAM_SANDBOX=container` : Node dans Docker ou Podman, avec `--network=none`, système de fichiers en lecture seule, utilisateur sans droits, limites de mémoire et de processus. L’image par défaut est `node:22-alpine`, à charger avec `docker pull node:22-alpine`. `LOCAL_AI_TEAM_SANDBOX_IMAGE` en choisit une autre.
@@ -99,7 +99,7 @@ flowchart LR
   S --> ST["core/storage.mjs"]
   ST --> DB[(".data/local-ai-team.sqlite")]
   S -->|"développement et revue"| D["dev/development.mjs"]
-  S -->|"analyses"| R["runner.mjs"]
+  S -->|"analyses"| R["agents/runner.mjs"]
   D --> R
   R -->|"CLI"| AI["Claude Code · Codex · Copilot"]
   R -->|"HTTP 127.0.0.1:11434"| OL["Ollama"]
@@ -127,13 +127,13 @@ flowchart LR
 | `dev/github.mjs` | Appels à GitHub CLI : issues, PR, checks, merge et retours de correction. |
 | `core/process.mjs` | Lancement des commandes externes avec délai et taille de sortie bornés. |
 | `core/project-memory.mjs` | Notes, journal et leçons du projet, et contexte de mémoire envoyé aux agents. |
-| `analysis-runs.mjs` | Exécution des analyses, planifications et discussions, et brouillons d’issues. |
+| `agents/analysis-runs.mjs` | Exécution des analyses, planifications et discussions, et brouillons d’issues. |
 | `dev/objectives.mjs` | Objectifs, envoi des issues, suivi des PR fusionnées et commandes de vérification. |
 | `core/types.d.mts` | Types de l’état partagés par les modules via JSDoc. |
 | `core/notify.mjs` | Notifications macOS et webhook quand une décision attend la personne. |
 | `core/auth.mjs` | Mode serveur : configuration, mot de passe, sessions et limite de tentatives. |
 | `mcp-server.mjs` | Serveur MCP (stdio) qui expose la mémoire du projet aux sessions Claude Code ou Codex. |
-| `runner.mjs` | Appels aux CLI d’agents et à Ollama, prompts d’analyse, extraction des propositions et des leçons. |
+| `agents/runner.mjs` | Appels aux CLI d’agents et à Ollama, prompts d’analyse, extraction des propositions et des leçons. |
 | `core/storage.mjs` | Persistance SQLite dans `.data/local-ai-team.sqlite` et migration depuis l’ancien `atelier.json`. |
 | `public/` | Interface et modules pour les vues, les missions et les formulaires. `public/vendor/idiomorph.js` (0BSD, copié sans modification) met à jour la page sans perdre les sections ouvertes, le focus ni la saisie. |
 | `scripts/` | `doctor.mjs` (diagnostic), `exercise.mjs` (dépôt d’exercice), `build-preview.mjs` (aperçu hors ligne), `preview-seed.mjs` (données de l’aperçu) et `preview-adapter.js` (adaptateur de l’aperçu). |
@@ -146,7 +146,7 @@ flowchart LR
 
 1. Création d’un projet : le dépôt est sélectionné localement ou cloné depuis GitHub, puis enregistré dans la base SQLite `.data/local-ai-team.sqlite`.
 2. Pour une analyse ou une mission, le serveur assemble le contexte : notes partagées, leçons validées, journal récent et extraits Git (documents, fichiers choisis par l’agent, derniers commits, liste des fichiers).
-3. `runner.mjs` envoie ce prompt au CLI choisi sur son entrée standard, ou à Ollama en local. Les réponses des CLI sont limitées à 200 Ko, et les analyses sont tronquées à 30 000 caractères.
+3. `agents/runner.mjs` envoie ce prompt au CLI choisi sur son entrée standard, ou à Ollama en local. Les réponses des CLI sont limitées à 200 Ko, et les analyses sont tronquées à 30 000 caractères.
 4. Une mission de code applique les fichiers proposés dans des copies Git isolées, lance les tests dans un conteneur sans réseau sur la révision concernée, puis fait relire le diff et les résultats.
 5. La publication passe par GitHub CLI (`gh`) : PR en brouillon, ou PR prête puis squash merge, selon le niveau d’autonomie choisi.
 
@@ -498,7 +498,7 @@ Une correction repart de la dernière proposition et soumet le diff cumulé aux 
 
 ## Contribuer
 
-Le service Node.js (`server.mjs`) sert l’interface et orchestre les missions. L’interface est dans `public/`, la préparation et l’exécution des appels aux modèles dans `runner.mjs`, le développement et la revue dans `dev/development.mjs`, les opérations Git dans `dev/git.mjs`, GitHub dans `dev/github.mjs`, les tests dans `dev/containers.mjs`, et la persistance SQLite dans `core/storage.mjs`.
+Le service Node.js (`server.mjs`) sert l’interface et orchestre les missions. L’interface est dans `public/`, la préparation et l’exécution des appels aux modèles dans `agents/runner.mjs`, le développement et la revue dans `dev/development.mjs`, les opérations Git dans `dev/git.mjs`, GitHub dans `dev/github.mjs`, les tests dans `dev/containers.mjs`, et la persistance SQLite dans `core/storage.mjs`.
 
 | Commande | Résultat |
 | --- | --- |

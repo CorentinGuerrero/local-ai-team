@@ -6,7 +6,7 @@ import { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { openAssistantStore } from '../assistant/assistant-store.mjs';
-import { capabilityMethods } from '../sandbox.mjs';
+import { capabilityMethods } from '../agents/sandbox.mjs';
 
 const hour = 3_600_000;
 const ago = ms => new Date(Date.now() - ms).toISOString();

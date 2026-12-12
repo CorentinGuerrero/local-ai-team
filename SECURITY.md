@@ -20,7 +20,7 @@ Par défaut, le service écoute uniquement sur `127.0.0.1`, contrôle strictemen
 
 ## Code mode
 
-En code mode ([sandbox.mjs](sandbox.mjs)), un agent fait exécuter au service un script qu’il a écrit. Le script est traité comme du code hostile.
+En code mode ([agents/sandbox.mjs](agents/sandbox.mjs)), un agent fait exécuter au service un script qu’il a écrit. Le script est traité comme du code hostile.
 
 - **Isolation.** Par défaut, le script s’exécute dans QuickJS compilé en WebAssembly, dans un worker thread du service. Il n’a accès qu’au langage et aux fonctions de l’API qu’on lui passe : ni Node, ni `fetch`, ni fichiers, ni processus, ni modules, ni minuteries. La frontière est celle de WebAssembly ; QuickJS est moins audité que V8, et une faille du moteur permettrait au plus d’agir dans le worker. Avec `LOCAL_AI_TEAM_SANDBOX=container`, le script tourne plutôt dans Node, en conteneur : `--network=none`, `--read-only`, `--cap-drop=ALL`, `no-new-privileges`, utilisateur 65534, mémoire, CPU et processus limités, et Node sous `--permission`, sans fichiers, processus enfants, workers ni addons. Le module `vm` n’est pas utilisé comme barrière.
 - **Réseau.** Il est coupé dans les deux modes : QuickJS n’a aucune fonction réseau, et le conteneur n’a pas de réseau. L’ancien mode « processus », dont le réseau restait ouvert, n’existe plus.

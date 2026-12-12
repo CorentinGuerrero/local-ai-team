@@ -1,4 +1,4 @@
-import { skillCatalog } from '../skills.mjs';
+import { skillCatalog } from '../agents/skills.mjs';
 
 const now = new Date().toISOString();
 

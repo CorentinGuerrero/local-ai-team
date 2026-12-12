@@ -1,7 +1,7 @@
 import { createCapabilities } from './capabilities/index.mjs';
 import { createAssistant } from './assistant/assistant.mjs';
 import { createReviewQueue } from './dev/review-queue.mjs';
-import { skillCatalog } from './skills.mjs';
+import { skillCatalog } from './agents/skills.mjs';
 import { welcomeActions } from './routes/welcome.mjs';
 import { documentActions } from './routes/documents.mjs';
 import { assistantActions } from './routes/assistant.mjs';
@@ -23,7 +23,7 @@ import { createAutomation } from './dev/automation.mjs';
 import { canCompareTask, comparisonDiff, comparisonResults, createMissions } from './dev/missions.mjs';
 import { activeLesson, createProjectMemory, formatSharedMemory, lessonDuplicates, lessonOutcomes, proposeRecurringLessons, rememberReview } from './core/project-memory.mjs';
 import { createObjectives } from './dev/objectives.mjs';
-import { createAnalysisRuns } from './analysis-runs.mjs';
+import { createAnalysisRuns } from './agents/analysis-runs.mjs';
 import { createNotifier } from './core/notify.mjs';
 import { keepAwake } from './core/process.mjs';
 import { createServer } from 'node:http';

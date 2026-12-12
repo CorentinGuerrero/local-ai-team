@@ -3,7 +3,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
-import { runPrompt } from '../runner.mjs';
+import { runPrompt } from '../agents/runner.mjs';
 import { QuotaError, quotaBlock, quotaFailure, quotaResume, startUsage, withUsage } from '../core/usage.mjs';
 
 test('quota messages give a resume time with a margin, and other failures are left alone', () => {

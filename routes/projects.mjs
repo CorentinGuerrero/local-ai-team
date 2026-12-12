@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { rm, mkdir, rmdir } from 'node:fs/promises';
 import { basename, isAbsolute, join } from 'node:path';
 import { diagnostics } from '../scripts/doctor.mjs';
-import { gitRoot } from '../runner.mjs';
+import { gitRoot } from '../agents/runner.mjs';
 import { githubOrigin } from '../dev/git.mjs';
 import { command } from '../core/process.mjs';
 import { createRepository, linkGithub, projectsDir, repoSlug } from '../dev/local-repo.mjs';

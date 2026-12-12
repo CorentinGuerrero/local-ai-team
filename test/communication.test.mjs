@@ -7,7 +7,7 @@ import { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { aiTics } from '../communication/communication.mjs';
-import { capabilityMethods } from '../sandbox.mjs';
+import { capabilityMethods } from '../agents/sandbox.mjs';
 import { openStateStore } from '../core/storage.mjs';
 
 test('the writing check flags em dashes and phrases to avoid', () => {

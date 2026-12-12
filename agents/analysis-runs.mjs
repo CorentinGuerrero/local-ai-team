@@ -1,18 +1,18 @@
-import { isMerged } from './dev/delivery.mjs';
-import { pendingItem } from './capabilities/inbox.mjs';
-import { allowed, isAssistant, workContext } from './core/project-modules.mjs';
+import { isMerged } from '../dev/delivery.mjs';
+import { pendingItem } from '../capabilities/inbox.mjs';
+import { allowed, isAssistant, workContext } from '../core/project-modules.mjs';
 import { runSpaceAnalysis } from './space-analysis.mjs';
 import { gatherWithScript, readOnlyCapabilities, scriptRecord } from './code-mode.mjs';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { discussionEvidence, draftIssues } from './dev/development.mjs';
-import { checkoutBranch } from './dev/git.mjs';
-import { openBacklogs, remoteGithub, scheduledGithubContext } from './dev/github.mjs';
+import { discussionEvidence, draftIssues } from '../dev/development.mjs';
+import { checkoutBranch } from '../dev/git.mjs';
+import { openBacklogs, remoteGithub, scheduledGithubContext } from '../dev/github.mjs';
 import { analysisLessons, analysisProposals, discussionIssues, limitAnalysisProposals, runAnalysis, runDiscussion, scheduledSnapshot } from './runner.mjs';
 
-export function createAnalysisRuns(/** @type {import('./core/types.mjs').ServiceContext} */ { notify, getState, commit, belongs, now, memory, missionDir, intakeDir, scopedRepos, drainQueue, nextQueueOrder, memoryContext, addJournal, addLessons, capabilitiesFor, dispatchObjective }) {
+export function createAnalysisRuns(/** @type {import('../core/types.mjs').ServiceContext} */ { notify, getState, commit, belongs, now, memory, missionDir, intakeDir, scopedRepos, drainQueue, nextQueueOrder, memoryContext, addJournal, addLessons, capabilitiesFor, dispatchObjective }) {
   function analysisRepos(project, agent) {
     const repos = scopedRepos(project, agent);
     if (!project.sample && !repos.length) throw new Error('Associe au moins un dépôt Git local accessible à cet agent.');

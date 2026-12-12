@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
-import { extractScript, gatherWithScript, readOnlyCapabilities, scriptRecord } from '../code-mode.mjs';
-import { capabilityMethods, runScript, sandboxBackend } from '../sandbox.mjs';
+import { extractScript, gatherWithScript, readOnlyCapabilities, scriptRecord } from '../agents/code-mode.mjs';
+import { capabilityMethods, runScript, sandboxBackend } from '../agents/sandbox.mjs';
 
 const quickjsEnv = { ...process.env, LOCAL_AI_TEAM_SANDBOX: 'quickjs' };
 // The container backend runs when an engine and a Node image are available locally; otherwise it is skipped.
