@@ -25,7 +25,6 @@ export function assistantActions({ assistant, commit, getState, now, tick }) {
   const list = value => String(value || '').split(/[\s,;]+/).map(item => item.trim().toLowerCase()).filter(Boolean).slice(0, 200);
   return {
     googleClient({ input, project }) {
-      only(project);
       assistant.saveGoogleClient({ clientId: input.clientId, clientSecret: input.clientSecret });
     },
     async googleCheck({ project, reply }) {

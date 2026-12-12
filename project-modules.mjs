@@ -28,6 +28,7 @@ export function workContext(project, requested) {
 }
 
 const permissions = {
+  documents: ['Google Docs et Slides · exporter après validation'],
   memory: ['Mémoire · lire les notes et les leçons'],
   journal: ['Journal · consulter l’activité'],
   inbox: ['Boîte de réception · consulter et proposer'],
