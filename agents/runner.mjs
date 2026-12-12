@@ -1,8 +1,8 @@
-import { quotaFailure, startUsage } from './core/usage.mjs';
-import { awakeTimeout } from './core/process.mjs';
-import { analysisFiles, boundedPaths, listingBudget, safeAnalysisPath, selectionSchema } from './dev/evidence.mjs';
-import { freshRepoGuidance, isFreshRepo } from './dev/local-repo.mjs';
-import { toolchainNote } from './dev/test-detection.mjs';
+import { quotaFailure, startUsage } from '../core/usage.mjs';
+import { awakeTimeout } from '../core/process.mjs';
+import { analysisFiles, boundedPaths, listingBudget, safeAnalysisPath, selectionSchema } from '../dev/evidence.mjs';
+import { freshRepoGuidance, isFreshRepo } from '../dev/local-repo.mjs';
+import { toolchainNote } from '../dev/test-detection.mjs';
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
@@ -268,7 +268,7 @@ export async function claudeConversation() {
 
 /**
  * Sends a prompt to the agent's engine and records its usage.
- * @param {Pick<import('./core/types.mjs').Agent, 'cli'> & Partial<import('./core/types.mjs').Agent>} agent
+ * @param {Pick<import('../core/types.mjs').Agent, 'cli'> & Partial<import('../core/types.mjs').Agent>} agent
  * @param {string} prompt
  * @param {{ schema?: object, claudeWorkspace?: string, conversation?: { id: string, cwd: string, started: boolean, cost?: number } }} [options] Optional final answer schema,
  *   native Claude development directory or Claude conversation to continue.

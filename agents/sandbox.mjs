@@ -6,8 +6,8 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
-import { containerEngine } from './dev/containers.mjs';
-import { command } from './core/process.mjs';
+import { containerEngine } from '../dev/containers.mjs';
+import { command } from '../core/process.mjs';
 
 export const sandboxLimits = Object.freeze({ timeoutMs: 30_000, memoryMb: 256, maxCalls: 200, maxOutput: 400_000, maxResult: 20_000, maxLogs: 4_000 });
 export const defaultSandboxImage = 'node:22-alpine';

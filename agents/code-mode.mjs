@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { runPrompt } from './runner.mjs';
 import { capabilityMethods, runScript, sandboxLimits } from './sandbox.mjs';
 
-const capabilityTypes = readFileSync(new URL('./capabilities/capabilities.d.ts', import.meta.url), 'utf8');
+const capabilityTypes = readFileSync(new URL('../capabilities/capabilities.d.ts', import.meta.url), 'utf8');
 export const noScript = 'SANS_SCRIPT';
 
 /** Returns the script of an answer, null when the agent needs no data, or undefined when the answer has no script. */

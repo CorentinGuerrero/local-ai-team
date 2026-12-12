@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import { contentBudget } from '../dev/evidence.mjs';
-import { runAnalysis } from '../runner.mjs';
+import { runAnalysis } from '../agents/runner.mjs';
 
 async function fixture(dir, name, files) {
   const repo = join(dir, name);

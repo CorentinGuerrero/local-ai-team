@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { diagnostics } from '../scripts/doctor.mjs';
 import { parseModules, catalog } from '../core/project-modules.mjs';
-import { runPrompt } from '../runner.mjs';
+import { runPrompt } from '../agents/runner.mjs';
 
 export function welcomeActions({ commit, required, modelName, agentModels, probe = runPrompt, detect = diagnostics }) {
   return {

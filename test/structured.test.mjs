@@ -3,7 +3,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
-import { analysisLessons, analysisProposals, claudeConversation, discussionIssues, cliEnvelope, runPrompt, structuredAnalysis } from '../runner.mjs';
+import { analysisLessons, analysisProposals, claudeConversation, discussionIssues, cliEnvelope, runPrompt, structuredAnalysis } from '../agents/runner.mjs';
 import { startUsage, withUsage } from '../core/usage.mjs';
 
 test('the Claude envelope gives the structured answer, every input token and the reported cost', () => {

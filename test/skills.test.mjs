@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { develop } from '../dev/development.mjs';
-import { agentSkills, chosenSkills, skillCatalog, skillPrompt } from '../skills.mjs';
+import { agentSkills, chosenSkills, skillCatalog, skillPrompt } from '../agents/skills.mjs';
 
 test('skills are chosen from the catalog and added only at their step', () => {
   assert.deepEqual(chosenSkills({ 'skill:revue-sans-bruit': 'on', 'skill:securite': 'on', 'skill:inconnue': 'on', 'skill:erreurs-silencieuses': 'off' }),

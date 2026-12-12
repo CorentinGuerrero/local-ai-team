@@ -320,7 +320,7 @@ fi
 
 test('lessons are bounded, deduplicated and read from an analysis section', async () => {
   const { cleanLessons } = await import('../dev/development.mjs');
-  const { analysisLessons } = await import('../runner.mjs');
+  const { analysisLessons } = await import('../agents/runner.mjs');
   assert.deepEqual(cleanLessons(['  Un  ', 'Un', 42, '', 'Deux', 'Trois', 'Quatre']), ['Un', 'Deux', 'Trois']);
   assert.deepEqual(cleanLessons('pas une liste'), []);
   assert.equal(cleanLessons(['x'.repeat(400)])[0].length, 300);
@@ -329,7 +329,7 @@ test('lessons are bounded, deduplicated and read from an analysis section', asyn
 });
 
 test('Ollama sends the selected model and brief to the local server', async t => {
-  const { runPrompt } = await import('../runner.mjs');
+  const { runPrompt } = await import('../agents/runner.mjs');
   const fetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(url, 'http://127.0.0.1:11434/api/generate');
     assert.equal(options.redirect, 'error');
