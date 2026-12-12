@@ -51,7 +51,7 @@ function memoryPage(notes) {
   const stale = items('lessons').filter(item => item.status === 'accepted' && !item.replacedBy && item.review?.stale);
   const replaced = items('lessons').filter(item => item.replacedBy);
   const journal = items('journal').slice(0, 60);
-  return heading('Mémoire du projet', 'Ce que l’équipe sait du projet. Les agents reçoivent des extraits des notes, des leçons retenues et du journal selon leur mission.') +
+  return heading('Mémoire du projet', 'Ce que l’équipe sait du projet. Les agents reçoivent des extraits des notes, des leçons retenues et du journal selon leur mission.', isPreview || !items('agents').length ? '' : button('Contexte du projet', 'context', 'book', 'primary')) +
     (pending.length ? section('Leçons à valider', 'Elles entrent en mémoire après ta validation.', lessonRows(pending)) : '') +
     (stale.length ? section('Leçons à revalider', 'Leurs fichiers ont beaucoup changé depuis leur validation. Les agents les reçoivent avec cet avertissement jusqu’à ta décision.', lessonRows(stale)) : '') +
     section('Leçons retenues', 'Les chiffres décrivent une corrélation entre les transmissions et les résultats des missions. Chaque mission compte une fois par leçon.',

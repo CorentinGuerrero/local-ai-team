@@ -4,12 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { previewSeed } from './preview-seed.mjs';
 
-const modules = ['vendor/idiomorph', 'markdown', 'visual', 'ui', 'memory-view', 'missions', 'dashboard', 'forms', 'app'];
+const modules = ['vendor/idiomorph', 'markdown', 'deck', 'pptx', 'visual', 'ui', 'memory-view', 'missions', 'dashboard', 'forms', 'app'];
 const [html, css, favicon, adapter, delivery, lessonAnalysis, ask, ...sources] = await Promise.all([
   'public/index.html', 'public/style.css', 'public/favicon.svg', 'scripts/preview-adapter.js',
   'dev/delivery.mjs', 'core/lesson-analysis.mjs', 'routes/ask.mjs',
   ...modules.map(name => 'public/' + name + '.js'),
 ].map(path => readFile(path, 'utf8')));
+const font = (await readFile('public/vendor/manrope.woff2')).toString('base64');
 const withoutImports = text => text.replace(/^(?:import|export) \{[^\n]+\}[^\n]*;\n/gm, '');
 const source = sources.map(withoutImports).join('\n');
 const shared = [delivery, lessonAnalysis].map(text => withoutImports(text).replace(/^export /gm, '')).join('\n');
@@ -28,7 +29,7 @@ try {
   execFileSync(process.execPath, ['--check', scriptPath]);
   await writeFile('Local-AI-Team-apercu.html', html
     .replace('href="/favicon.svg"', () => 'href="data:image/svg+xml,' + encodeURIComponent(favicon) + '"')
-    .replace('<link rel="stylesheet" href="/style.css">', () => '<style>\n' + css + '\n</style>')
+    .replace('<link rel="stylesheet" href="/style.css">', () => '<style>\n' + css.replace('/vendor/manrope.woff2', 'data:font/woff2;base64,' + font) + '\n</style>')
     .replace('<script src="/app.js" type="module"></script>', () => '<script type="module">\n' + script + '\n</script>'));
 } finally {
   await rm(tmp, { recursive: true, force: true });

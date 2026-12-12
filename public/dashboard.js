@@ -1,4 +1,4 @@
-import { prose, visualTools } from './ui.js';
+import { brandReady, prose, visualTools } from './ui.js';
 import { memoryPage, usagePanel, workflowPage } from './memory-view.js';
 import { cancellableRow, detailRoute, discussionTurns, goalRows, goalState, taskRows, taskState } from './missions.js';
 import { avatar, button, byId, chip, dateLabel, days, empty, engines, esc, heading, icon, isPreview, items, jobAgent, inboxItems, hasDev, moduleLabels, modulesOf, pageGroups, workspaceById, workspaceRoute, paint, route, runLabels, section, view } from './ui.js';
@@ -240,7 +240,7 @@ function postCard(post) {
     [...new Set((post.sources?.pages || []).map(url => new URL(url).hostname))].map(host => ' · ' + esc(host)).join('') +
     (post.consulted?.length ? ' · ' + post.consulted.length + (post.consulted.length === 1 ? ' page lue' : ' pages lues') : '') +
     (post.edited ? ' · corrigé' : '') + '</p></div>' + (post.status === 'published' ? chip('Publié', 'green') : kept ? chip('Gardé', 'mint') : chip('À relire', 'neutral')) + '</div>' +
-    hooks + prose(body) + visualTools(post.id) +
+    hooks + prose(body) + visualTools(post) +
     (post.warnings?.length ? '<p class="form-error">Tics d’écriture à revoir : ' + esc(post.warnings.map(({ tic, count }) => tic + (count > 1 ? ' ×' + count : '')).join(', ')) + '</p>' : '') +
     (post.url ? '<p><a class="text-link" href="' + esc(post.url) + '" target="_blank" rel="noreferrer">Voir la publication' + icon('arrow') + '</a></p>' : '') +
     '<div class="form-actions wrap">' + button('Copier', 'post-copy', '', 'secondary', post.id) +
@@ -251,12 +251,23 @@ function postCard(post) {
     (kept && post.format === 'release' ? button('Publier la release GitHub', 'post-release', 'branch', 'primary', post.id) : '') +
     (kept && post.format !== 'release' ? button('Marquer publié', 'post-published', 'check', 'primary', post.id) : '') + '</div></article>';
 }
+function brandPanel() {
+  if (isPreview) return '';
+  const brand = view.project.brand || {};
+  const ready = brandReady(brand);
+  // Colors go through SVG attributes: the content policy refuses inline styles.
+  const swatch = color => '<svg class="swatch" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="13" fill="' + esc(color) + '" stroke="#d9d5e3"/></svg>';
+  return '<section class="panel standalone brand-panel">' + (ready ? (brand.logo ? '<img src="' + esc(brand.logo) + '" alt="Logo du projet">' : '') + swatch(brand.background) + swatch(brand.accent) : '') +
+    '<span class="row-text"><strong>Charte</strong><small>' + esc(!ready ? 'Automatique : déduite de ton site, sinon choisie par l’agent au premier visuel.'
+      : brand.mode !== 'auto' ? 'Personnalisée' : brand.origin === 'agent' ? 'Choisie par l’agent' : 'Déduite de ' + brand.origin) + '</small></span>' +
+    button(ready ? 'Modifier' : 'Régler la charte', 'brand', 'edit', 'secondary') + '</section>';
+}
 function communicationPage() {
   const posts = items('posts');
   const by = (...statuses) => posts.filter(post => statuses.includes(post.status));
   const writing = by('drafting', 'failed');
   const group = (title, list) => list.length ? '<h2 class="section-title">' + esc(title) + ' · ' + list.length + '</h2>' + list.map(postCard).join('') : '';
-  return heading('Communication', communicationIntro, isPreview ? '' : button('Noter une idée', 'post-idea', 'plus', 'primary') + button('Campagne', 'campaign', 'plus', 'secondary')) +
+  return heading('Communication', communicationIntro, isPreview ? '' : button('Noter une idée', 'post-idea', 'plus', 'primary') + button('Campagne', 'campaign', 'plus', 'secondary')) + brandPanel() +
     (writing.length ? '<section class="panel standalone"><div class="rows">' + writing.map(post => '<div class="data-row"><span class="tile lilac">' + icon('chat') +
       '</span><span class="row-text"><strong>' + esc(post.idea || post.source?.title || postFormats[post.format]) + '</strong><small>' + esc(postFormats[post.format]) +
       (post.error ? ' · ' + esc(post.error) : ' · rédaction en cours') + '</small></span>' +

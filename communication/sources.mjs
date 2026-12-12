@@ -12,7 +12,7 @@ for (const subnet of ['0.0.0.0/8','10.0.0.0/8','100.64.0.0/10','127.0.0.0/8','16
   reserved.addSubnet(address, Number(bits));
 }
 
-function publicPage(value) {
+export function publicPage(value) {
   const url = URL.parse(value);
   if (!url || url.protocol !== 'https:' || url.username || url.password || url.port || url.href.length > 2000 ||
     !url.hostname.includes('.') || url.hostname.includes(':') || isIP(url.hostname) || /\.(localhost|local|internal)\.?$/i.test(url.hostname)) {

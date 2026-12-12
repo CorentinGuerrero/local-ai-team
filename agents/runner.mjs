@@ -196,7 +196,7 @@ export function discussionIssues(reply) {
   return { text: String(reply ?? '').replace(issueBlock, '').trim(), issues: issues.slice(0, 3) };
 }
 
-export async function runDiscussion({ agent, project, memory, messages, evidence, module = 'dev', access = '', scriptResult, failure, repos = [] }) {
+export async function runDiscussion({ agent, project, memory, messages, evidence, module = 'dev', access = '', scriptResult, failure, repos = [], guide = '' }) {
   const dev = module === 'dev';
   const pm = dev && /^(product manager|pm)$/i.test(agent.role?.trim() ?? '');
   const prompt = [
@@ -216,6 +216,7 @@ export async function runDiscussion({ agent, project, memory, messages, evidence
       'Chaque issue s’affiche sous ta réponse avec un bouton : la personne la relit et la publie elle-même sur GitHub. ' + (pm ? 'Ne dis jamais que l’issue est déjà créée : elle n’existe sur GitHub qu’après sa validation. ' : 'N’ajoute ce bloc que sur demande explicite, et ne dis pas que l’issue est déjà créée. ') +
       'Ne prétends pas avoir modifié des fichiers, exécuté des tests ou publié quoi que ce soit.'
       : 'Tu ne modifies rien directement, sauf un événement d’agenda que la personne demande explicitement : tu proposes des actions qu’elle valide dans la boîte de réception. Ne prétends pas avoir envoyé, publié ou modifié quoi que ce soit, sauf proposition ou événement effectivement créé (identifiant dans scriptResult).',
+    guide,
     !dev && mailAccess[access] || (module === 'assistant' && access === 'none'
       ? 'Aucun compte Google n’est connecté : si la question porte sur des mails ou l’agenda, indique de connecter Google dans Mon assistant › Comptes.' : ''),
     JSON.stringify({ project: project.name, description: project.description, module, role: agent.role,

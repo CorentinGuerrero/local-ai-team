@@ -1,5 +1,6 @@
 import { sourcesFor, importBrand } from '../communication/sources.mjs';
-import { moduleEnabled } from '../core/project-modules.mjs';
+import { brandFrom, ensureBrand } from '../communication/brand.mjs';
+import { isAssistant, moduleEnabled } from '../core/project-modules.mjs';
 
 export function communicationActions({ communication, commit, belongs, getState, clean, required }) {
   const only = project => {
@@ -7,6 +8,20 @@ export function communicationActions({ communication, commit, belongs, getState,
   };
   return {
     async importBrand({ input, reply }) { return reply(200, await importBrand(input.site)); },
+    /** Saves the visual and editorial identity. In automatic mode, a given site is read at once. */
+    async brand({ input, project, reply }) {
+      // Slides of the product manager use it too, without the Communication module.
+      if (!project || isAssistant(project)) throw new Error('Projet introuvable.');
+      const brand = brandFrom(input, project.brand, clean);
+      let detected;
+      if (brand.mode === 'auto' && brand.site) {
+        detected = await importBrand(brand.site).catch(error => { throw new Error('Site non exploitable : ' + error.message + ' Retire-le pour laisser l’agent choisir, ou personnalise la charte.'); });
+      }
+      commit(next => { next.projects.find(item => item.id === project.id).brand = brand; });
+      if (detected) await ensureBrand({ project: { ...project, brand }, commit, load: async () => detected,
+        agent: getState().agents.find(agent => agent.project === project.id) });
+      return reply(200, { ok: true });
+    },
     campaign({ input, project, reply }) {
       only(project);
       const original = getState().posts.find(p => p.project === project.id && p.id === input.id);
@@ -14,6 +29,11 @@ export function communicationActions({ communication, commit, belongs, getState,
       const id = communication.campaign(project, { idea, source: original?.source || { kind: 'idea' },
         sources: sourcesFor(input), agent: clean(input.agent) || undefined, formats: input.formats, visual: input.visual });
       return reply(200, { id });
+    },
+    async postSlides({ input, project, reply }) {
+      only(project);
+      await communication.design(project, clean(input.id), clean(input.instruction, 500));
+      return reply(200, { ok: true });
     },
     removeVisual({ input, project }) { only(project); communication.removeVisual(project.id, clean(input.id)); },
     postIdea({ input, project, reply }) {

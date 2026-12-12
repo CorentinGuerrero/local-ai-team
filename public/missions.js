@@ -1,3 +1,4 @@
+import { deckPanel } from './ui.js';
 import { button, chip, hasDev, modulesOf, dateLabel, quotaNote, empty, esc, heading, icon, isPreview, items, jobAgent, filesPanel, memoryPanel, prose, removeButton, route, scriptPanel, runLabels, section, taskLabels, view } from './ui.js';
 
 function taskRows(list, decisions = false) {
@@ -130,7 +131,9 @@ function discussionPage(first) {
       (turn.discussion.reply ? prose(turn.discussion.reply) :
         '<p role="status">' + esc(turn.error || (turn.status === 'queued' ? quotaNote(turn) || 'En attente de l’agent…' : 'Réponse en cours…')) + '</p>' +
         (agent && !busy && turn.id === turns[0].id && turn.status === 'failed'
-          ? button('Réessayer', 'retry-analysis', 'play', 'secondary', turn.id) : '')) + discussionIssues(turn) + scriptPanel(turn.script) + memoryPanel(turn.memoryUsed) + '</article></li>').join('') + '</ol>' +
+          ? button('Réessayer', 'retry-analysis', 'play', 'secondary', turn.id) : '')) + discussionIssues(turn) +
+      deckPanel('run', turn, { auto: turn.id === turns.find(item => item.discussion.deck)?.id, actions: view.project.documentsEnabled && agent?.capabilities?.includes('documents')
+        ? button('Créer dans Google Slides', 'discussion-slides', '', 'secondary', turn.id) : '' }) + scriptPanel(turn.script) + memoryPanel(turn.memoryUsed) + '</article></li>').join('') + '</ol>' +
     (agent ? '<form class="discussion-form" id="discussion-form" data-id="' + esc(first.id) + '"><label for="discussion-message">Ton message</label>' +
       '<textarea id="discussion-message" name="message" rows="3" maxlength="6000" required placeholder="Précise le périmètre ou pose une autre question.">' +
       esc(discussionDrafts.get(first.id)) + '</textarea><div class="form-actions"><button class="btn primary" type="submit"' +

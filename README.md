@@ -25,11 +25,20 @@ Les discussions avec un agent sont disponibles partout. Les accès sont réglabl
 
 Dans **Communication → Noter une idée** ou **Créer une campagne**, ouvre **Sources** pour joindre un dépôt du projet et jusqu’à trois sites HTTPS publics. L’agent lit jusqu’à cinq pages par site (même nom d’hôte), liens fournis inclus. Il suit les liens directs vers les rubriques produit, présentation, documentation et tarifs, avec un budget de 6 000 caractères par site. L’agent doit avoir accès au dépôt via le module Dev et la permission GitHub. Il reçoit des extraits de documentation du dernier commit local, une liste de fichiers et les derniers titres de commits. Les pages sont lues sans cookies, redirection ni JavaScript (IPv4, 1 Mo par page). Utilise des liens directs sans jeton. Les URL restent associées au brouillon et les extraits partent au modèle sélectionné. Un lien fourni inaccessible interrompt la rédaction. Les pages découvertes inaccessibles sont ignorées.
 
-Dans **Réglages du projet → Charte de communication**, indique le site et clique sur **Détecter la charte du site**. Les couleurs et la famille de police sont estimées depuis le HTML et jusqu’à trois feuilles CSS de même origine. Vérifie les champs, sélectionne le logo détecté (PNG ou JPEG du même site, 300 Ko maximum) ou importe le tien et enregistre pour appliquer la charte aux images et carrousels.
+Dans **Communication → Charte**, ou dans les réglages du projet, choisis l’identité des visuels et des textes, avec un aperçu immédiat :
 
-Dans Communication, règle la charte depuis les réglages du projet. Crée une campagne à partir d’une idée ou d’un brouillon. Dans **À décider**, vérifie les pièces, écarte celles à retirer et retiens le reste. Les visuels locaux sont des extraits de texte, limités à une image PNG ou huit pages PDF. Les points de suspension signalent une coupe.
+- **Automatique** (par défaut) : le service lit le site indiqué, sinon un site cité dans tes sources, ton message ou la description du projet. Sans site exploitable, l’agent choisit une palette adaptée au projet. Le résultat est enregistré au premier visuel et reste le même ensuite.
+- **Personnalisée** : fond, accent, police et logo (PNG ou JPEG). **Détecter la charte du site** préremplit ces champs.
 
-Pour exporter vers Google, active les API Docs et Slides, configure le client OAuth dans Comptes puis connecte Docs et Slides. Cette connexion distincte demande uniquement `drive.file`. Coche Google Docs et Slides dans les accès de l’agent. Ouvre un élément retenu dans **À décider**, propose un Doc ou des Slides et valide la nouvelle demande. Ouvre ensuite la demande traitée pour retrouver le lien. Les Slides reprennent le texte, sans la mise en page du PDF. Aucun fichier existant du Drive n’est parcouru. Retirer l’accès local efface le jeton enregistré. Tu peux également révoquer l’autorisation dans ton compte Google.
+Les couleurs et la police sont estimées depuis le HTML et jusqu’à trois feuilles CSS de même origine. Le logo détecté doit être un PNG ou un JPEG du même site, 300 Ko maximum. Un logo SVG n’est pas repris.
+
+Dans une **discussion** avec un agent de Communication, ou avec le Product Manager d’un projet Dev, demande des slides ou une présentation : elles s’affichent sous sa réponse, en 16:9 ou en 4:5, avec les exports PDF et PowerPoint. Poursuis la discussion pour les corriger. Si Docs et Slides sont connectés, **Créer dans Google Slides** prépare la demande à valider.
+
+Crée une campagne à partir d’une idée ou d’un brouillon. Dans **À décider**, vérifie les pièces, écarte celles à retirer et retiens le reste. L’image PNG reprend l’accroche du post.
+
+**Concevoir le carrousel** demande à l’agent un plan de 5 à 8 slides à partir du texte : couverture, idée, chiffre, étapes, liste, avant/après, citation et appel à l’action. Le service les met en page avec les couleurs, la police et le logo de la charte. Un chiffre, une citation ou un lien absent du texte n’est pas mis en avant, mais relis les titres et les phrases. Écris une consigne puis clique sur **Refaire les slides** pour corriger le plan. Le PDF (1080 × 1350) contient des images : son texte n’est pas sélectionnable. L’export **PowerPoint (.pptx)** garde des textes, des formes et le logo modifiables, et s’ouvre aussi dans Keynote ou Google Slides. Il utilise Arial, Georgia ou Courier New, présentes sur la plupart des postes, à la place de Manrope et de la police à chasse fixe.
+
+Pour exporter vers Google, active les API Docs et Slides, configure le client OAuth dans Comptes puis connecte Docs et Slides. Cette connexion distincte demande uniquement `drive.file`. Coche Google Docs et Slides dans les accès de l’agent. Ouvre un élément retenu dans **À décider**, propose un Doc ou des Slides et valide la nouvelle demande. Ouvre ensuite la demande traitée pour retrouver le lien. Les Slides sont conçues avant la validation, en 16:9, et affichées dans la demande. Dans Google, les textes et les formes restent modifiables, avec les couleurs et la police de la charte. Le logo n’est pas repris : ajoute-le dans Google Slides. Aucun fichier existant du Drive n’est parcouru. Retirer l’accès local efface le jeton enregistré. Tu peux également révoquer l’autorisation dans ton compte Google.
 
 ### API de capacités
 
@@ -59,7 +68,7 @@ L’assistant trie tes mails, prépare des brouillons de réponse, résume ta jo
 3. Crée un **ID client OAuth** de type *Application Web*. Déclare comme URI de redirection `http://127.0.0.1:4317/oauth/google/callback` en local, ou `LOCAL_AI_TEAM_PUBLIC_URL` suivi de `/oauth/google/callback` en mode serveur.
 4. Dans **Mon assistant › Comptes**, renseigne le Client ID et le secret (ou `LOCAL_AI_TEAM_GOOGLE_CLIENT_ID` et `LOCAL_AI_TEAM_GOOGLE_CLIENT_SECRET`), puis clique sur **Connecter Google**.
 
-Les autorisations demandées sont `gmail.readonly`, `gmail.compose` (brouillons) et `calendar.readonly`. Gmail fait partie des API « restreintes » de Google : une application non vérifiée affiche un avertissement au consentement et reste limitée à 100 utilisateurs, ce qui suffit pour un usage personnel. En statut « Testing », Google retire l’accès au bout de 7 jours : publie l’application depuis l’écran de consentement pour garder la connexion. Pendant les 7 jours qui suivent une connexion, **Comptes** rappelle la date de coupure. Si Google refuse le jeton, une notification te demande de reconnecter le compte au lieu de laisser les routines échouer en silence. Ces règles dépendent de Google : vérifie-les dans sa documentation.
+Les autorisations demandées sont `gmail.readonly`, `gmail.compose` (brouillons), `calendar.readonly` et `calendar.events` (création d’un événement, uniquement après ton acceptation). Un compte connecté avant l’ajout de `calendar.events` doit être reconnecté pour l’accorder. Gmail fait partie des API « restreintes » de Google : une application non vérifiée affiche un avertissement au consentement et reste limitée à 100 utilisateurs, ce qui suffit pour un usage personnel. En statut « Testing », Google retire l’accès au bout de 7 jours : publie l’application depuis l’écran de consentement pour garder la connexion. Pendant les 7 jours qui suivent une connexion, **Comptes** rappelle la date de coupure. Si Google refuse le jeton, une notification te demande de reconnecter le compte au lieu de laisser les routines échouer en silence. Ces règles dépendent de Google : vérifie-les dans sa documentation.
 
 **Vérifier la configuration**, dans **Comptes**, contrôle chaque étape dans l’ordre : client OAuth, compte connecté, jeton, puis un appel réel à Gmail et à Google Agenda. Une API restée désactivée dans Google Cloud est nommée, avec l’endroit où l’activer. L’URI de redirection se copie d’un clic.
 
@@ -133,13 +142,19 @@ flowchart LR
 | `core/project-memory.mjs` | Notes, journal et leçons du projet, et contexte de mémoire envoyé aux agents. |
 | `agents/analysis-runs.mjs` | Exécution des analyses, planifications et discussions, et brouillons d’issues. |
 | `dev/objectives.mjs` | Objectifs, envoi des issues, suivi des PR fusionnées et commandes de vérification. |
+| `dev/security-updates.mjs` | Corrections Dependabot planifiées et conditions de leur publication. |
+| `assistant/` | Assistant personnel : connexion Google, mails, agenda et graphe des contacts (`assistant.sqlite`). |
+| `communication/` | Brouillons, campagnes, charte, plan des slides, et lecture des sources Git et Web. |
+| `capabilities/` | API de capacités exposée aux agents, et son contrat de types. |
+| `agents/project-context.mjs` | Fiche de contexte du projet, rédigée à partir du site, du dépôt et des explications. |
+| `agents/code-mode.mjs` et `agents/sandbox.mjs` | Code mode : scripts des agents et bac à sable QuickJS ou conteneur. |
 | `core/types.d.mts` | Types de l’état partagés par les modules via JSDoc. |
 | `core/notify.mjs` | Notifications macOS et webhook quand une décision attend la personne. |
 | `core/auth.mjs` | Mode serveur : configuration, mot de passe, sessions et limite de tentatives. |
 | `mcp-server.mjs` | Serveur MCP (stdio) qui expose la mémoire du projet aux sessions Claude Code ou Codex. |
 | `agents/runner.mjs` | Appels aux CLI d’agents et à Ollama, prompts d’analyse, extraction des propositions et des leçons. |
 | `core/storage.mjs` | Persistance SQLite dans `.data/local-ai-team.sqlite` et migration depuis l’ancien `atelier.json`. |
-| `public/` | Interface et modules pour les vues, les missions et les formulaires. `public/vendor/idiomorph.js` (0BSD, copié sans modification) met à jour la page sans perdre les sections ouvertes, le focus ni la saisie. |
+| `public/` | Interface et modules pour les vues, les missions et les formulaires. `public/deck.js` met en page les slides, pour l’interface comme pour Google. `public/vendor/manrope.woff2` est la police des visuels (licence OFL). `public/vendor/idiomorph.js` (0BSD, copié sans modification) met à jour la page sans perdre les sections ouvertes, le focus ni la saisie. |
 | `scripts/` | `doctor.mjs` (diagnostic), `exercise.mjs` (dépôt d’exercice), `build-preview.mjs` (aperçu hors ligne), `preview-seed.mjs` (données de l’aperçu) et `preview-adapter.js` (adaptateur de l’aperçu). |
 | `Local-AI-Team-apercu.html` | Aperçu hors ligne généré par `npm run preview`, non versionné. La CI le publie en artefact. |
 | `.github/workflows/ci.yml` | CI GitHub : `npm run check`, `npm run typecheck`, `npm test` et `npm run preview` (aperçu publié en artefact). |
@@ -426,6 +441,7 @@ Local AI Team sélectionne les extraits de notes, les leçons validées et les e
 
 Au démarrage, définis `LOCAL_AI_TEAM_EMBED_MODEL` (par exemple `nomic-embed-text`) pour combiner le classement par mots avec la similarité sémantique au brief. Ollama doit servir ce modèle sur `127.0.0.1:11434`. Les embeddings des documents sont calculés par lots et mis en cache dans SQLite par projet, type, contenu et modèle. Chaque lot terminé est réutilisable dès la recherche suivante. Si aucun lot n’aboutit dans le délai, la recherche suivante en envoie de plus petits. Sans cette variable, ou si Ollama échoue ou dépasse cinq secondes, la recherche conserve les priorités par chemin et le classement par mots.
 
+- **Contexte du projet** : dans **Mémoire → Contexte du projet** ou les réglages du projet, donne un site, un dépôt et tes explications. L’agent choisi les analyse et rédige une fiche. Après ta relecture, elle ouvre les notes partagées. Une nouvelle analyse remplace cette fiche sans toucher au reste. Le site sert aussi à la charte automatique.
 - **Notes partagées** : contexte, architecture, glossaire. Tu les rédiges dans **Mémoire**. Les agents en reçoivent les 16 000 premiers caractères.
 - **Leçons** : conventions, pièges et décisions durables. Les agents en proposent à la fin de leurs analyses, développements et revues. Tu peux valider, ajouter ou retirer des leçons. Les agents reçoivent jusqu’à 40 leçons validées.
 - **Journal de l’équipe** : analyses rendues, propositions retenues ou écartées, missions, revues, issues, PR publiées et merges. Les agents reçoivent jusqu’à 25 événements récents. Les décisions sur les leçons restent consultables dans le journal. L’archive Markdown est conservée dans `.data/<projet>-journal.md`.

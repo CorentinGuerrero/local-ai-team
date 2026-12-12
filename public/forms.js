@@ -1,4 +1,5 @@
-import { visualTools } from './ui.js';
+import { deckPanel, visualTools } from './ui.js';
+import { brandReady } from './ui.js';
 import { detailRoute, discussionTurns } from './missions.js';
 import { api, button, byId, chip, dateLabel, filesPanel, scriptPanel, memoryPanel, prose, quotaNote, days, dialog, engines, esc, icon, isPreview, items, jobAgent, modelSuggestions, modes, removeButton, roleScripts, route, hasDev, moduleLabels, modulesOf, view } from './ui.js';
 
@@ -255,6 +256,30 @@ function openForm(action, id) {
         { action: 'draftDecision', id: source.id, draft: id, status: 'dismissed', submit: 'Écarter' });
       break;
     }
+    case 'context': {
+      const context = view.project.context || {};
+      show('Contexte du projet', 'Un agent lit tes sources et prépare une fiche. Tu la relis, puis elle rejoint la mémoire de tous les agents.',
+        area('about', 'Explique le projet', context.about, 'À quoi sert-il, pour qui, ce qui le distingue, ce que les agents doivent savoir…') +
+        sourceFields(context.sources || { pages: view.project.brand?.site ? [view.project.brand.site] : [] }) + agentSelect(context.agent), { action: 'contextDraft', submit: 'Analyser' });
+      break;
+    }
+    case 'brand': {
+      const brand = view.project.brand || {};
+      const auto = !brandReady(brand) || brand.mode === 'auto';
+      show('Charte de communication', 'Elle s’applique à tous les visuels et aux textes du projet.',
+        select('mode', 'Identité visuelle', [['auto', 'Automatique · déduite du site, sinon choisie par l’agent'], ['manual', 'Personnalisée']], auto ? 'auto' : 'manual') +
+        '<label>Site du projet (facultatif)<input name="site" type="url" value="' + esc(brand.site || '') + '" placeholder="https://exemple.fr"></label>' +
+        '<button type="button" class="btn secondary" data-action="import-brand">Détecter la charte du site</button><p class="note" role="status" data-brand-result></p>' +
+        '<fieldset class="brand-fields" data-brand' + (auto ? ' hidden' : '') + '><legend>Couleurs, police et logo</legend>' +
+        field('background', 'Fond', brand.background || '#152239', { type: 'color' }) + field('accent', 'Accent', brand.accent || '#69edc5', { type: 'color' }) +
+        select('font', 'Police', [['sans-serif', 'Manrope · moderne'], ['Georgia', 'Georgia · éditoriale'], ['monospace', 'Monospace · technique']], brand.font) +
+        '<label>Logo PNG ou JPEG<input type="file" name="logo" accept="image/png,image/jpeg"></label>' +
+        '<div hidden data-brand-logo><img width="100" alt="Logo détecté"><label class="check-field"><input type="checkbox" name="useSiteLogo"> Utiliser ce logo</label></div>' +
+        (brand.logo ? '<label class="check-field"><input type="checkbox" name="removeLogo"> Retirer le logo actuel</label>' : '') + '</fieldset>' +
+        '<div class="visual-preview" data-brand-preview aria-live="polite"></div>' +
+        area('tone', 'Ton', brand.tone, 'Clair et factuel', 500) + area('avoid', 'Sujets à éviter', brand.avoid, '', 500), { action: 'brand', submit: 'Enregistrer la charte' });
+      break;
+    }
     case 'project':
     case 'edit-project': {
       const data = action === 'edit-project' ? view.project : {};
@@ -263,19 +288,11 @@ function openForm(action, id) {
       show(data.id ? 'Réglages du projet' : 'Nouveau projet', '',
         field('name', 'Nom du projet', data.name, { placeholder: 'Ex. Running Coach' }) +
         area('description', 'Description', data.description, 'Quel est le but du projet ?') +
+        (data.id && !isPreview && items('agents').length ? '<div class="page-actions">' + button('Contexte et site web', 'context', 'book', 'secondary') +
+          button('Charte', 'brand', 'edit', 'secondary') + '</div>' : '') +
         '<fieldset class="project-modules"><legend>Que veux-tu faire ?</legend>' +
         ['dev', 'communication', 'assistant'].map(module => '<label class="check-field"><input type="checkbox" name="module-' + module + '"' +
           (modules.includes(module) ? ' checked' : '') + '> ' + ({ dev: 'Développement · gérer des dépôts et livrer des missions', assistant: 'Assistant · organiser mes mails et mon agenda', communication: 'Communication · préparer des textes, visuels et campagnes' })[module] + '</label>').join('') + '</fieldset>' +
-        '<details data-brand' + (modules.includes('communication') ? '' : ' hidden') + '><summary>Charte de communication</summary>' +
-        (!isPreview ? '<label>Site du projet<input name="brandSite" placeholder="https://exemple.fr"></label>' +
-          '<button type="button" class="btn secondary" data-action="import-brand">Détecter la charte du site</button><p class="note" role="status" data-brand-result></p>' +
-          '<div hidden data-brand-logo><img width="100" alt="Logo détecté"><label class="check-field"><input type="checkbox" name="useSiteLogo"> Utiliser ce logo</label></div>' : '') +
-        field('background', 'Fond', data.brand?.background || '#152239', { type: 'color' }) +
-        field('accent', 'Accent', data.brand?.accent || '#69edc5', { type: 'color' }) +
-        select('font', 'Police', [['sans-serif','Sans sérif'],['Georgia','Georgia'],['monospace','Monospace']], data.brand?.font) +
-        '<label>Logo PNG ou JPEG<input type="file" name="logo" accept="image/png,image/jpeg"></label>' +
-        (data.brand?.logo ? '<label><input type="checkbox" name="removeLogo"> Retirer le logo actuel</label>' : '') +
-        area('tone', 'Ton', data.brand?.tone, 'Clair et factuel', 500) + area('avoid', 'Sujets à éviter', data.brand?.avoid, '', 500) + '</details>' +
         (!isPreview ? '<div data-dev-mode' + (modules.includes('dev') ? '' : ' hidden') + '>' + select('objectiveMode', 'Demandes confiées depuis l’accueil', objectiveModes, data.objectiveMode || 'manual') +
           '<p class="note">Le plan reste visible dans l’objectif. Une question de l’équipe ou une modification de la CI demande toujours ta réponse.</p></div>' : '') +
         (!data.id && !isPreview ? '<div data-dev-source>' + select('source', 'Dépôt initial', [['local', 'Dossier Git existant'], ['github', 'Cloner depuis GitHub'], ['new', 'Créer un nouveau dépôt'], ['none', 'Ajouter un dépôt plus tard']], 'local') +
@@ -722,13 +739,13 @@ function detail(action, id) {
   };
   const output = (source.fileUrl ? '<p><a class="text-link" target="_blank" rel="noreferrer" href="' + esc(source.fileUrl) + '">Ouvrir le fichier Google</a></p>' : '') +
     (source.exportError ? '<p class="form-error">' + esc(source.exportError) + '</p>' : '') +
+    deckPanel('inbox', source) +
     (source.campaign ? '' : exportButtons(null));
   const campaignBody = source.campaign ? items('posts').filter(p => p.campaign === source.id && p.status !== 'dismissed').map(p =>
     '<section class="panel standalone"><h3>' + esc(p.title) + '</h3>' + exportButtons(p) + prose(p.final ?? [...p.hooks, p.text].join('\n\n')) +
-    (p.visual ? '<div class="visual-tools">' + button(p.visual === 'image' ? 'Voir l’image' : 'Voir le carrousel', p.visual === 'image' ? 'post-image' : 'post-carousel', '', 'secondary', p.id) +
-      '<div class="visual-preview"></div></div>' + (p.status === 'review' ? button('Écarter le visuel', 'removeVisual', '', 'secondary', p.id) : '') : '') +
+    (p.visual ? visualTools(p, [p.visual]) + (p.status === 'review' ? button('Écarter le visuel', 'removeVisual', '', 'secondary', p.id) : '') : '') +
     (p.status === 'review' ? button('Écarter cette pièce', 'discardPiece', '', 'secondary', p.id) : '') + '</section>').join('') : '';
-  show(source.title, jobAgent(source.agent)?.name || 'Résultat de mission', (source.confidential ? '<p class="note">Constat confidentiel · ' + (source.externalSecurity ? 'Moteurs externes autorisés' : 'Ollama uniquement') + '</p>' : '') + output + prose(source.text) + campaignBody + (source.post ? visualTools(source.post) : '') + memoryPanel(items('runs').find(run => run.id === source.run)?.memoryUsed) + filesPanel(items('runs').find(run => run.id === source.run)?.files) + scriptPanel(items('runs').find(run => run.id === source.run)?.script) +
+  show(source.title, jobAgent(source.agent)?.name || 'Résultat de mission', (source.confidential ? '<p class="note">Constat confidentiel · ' + (source.externalSecurity ? 'Moteurs externes autorisés' : 'Ollama uniquement') + '</p>' : '') + output + prose(source.text) + campaignBody + (source.post ? visualTools(items('posts').find(item => item.id === source.post)) : '') + memoryPanel(items('runs').find(run => run.id === source.run)?.memoryUsed) + filesPanel(items('runs').find(run => run.id === source.run)?.files) + scriptPanel(items('runs').find(run => run.id === source.run)?.script) +
     (draftRows ? '<section class="issue-triage" data-proposal="' + esc(id) + '"><h3>Propositions d’issues</h3>' + draftRows + '</section>' : '') +
     (created.length ? '<section class="issue-triage" data-proposal="' + esc(id) + '"><h3>Issues créées par l’agent</h3>' +
       '<p class="note">Les choix sont enregistrés dans Local AI Team. Les issues restent ouvertes sur GitHub.</p>' +
