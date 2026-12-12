@@ -55,7 +55,7 @@ function render() {
 function syncProject() {
   const [kind, routeProject] = location.hash.slice(1).split('/');
   // Links from notifications name the project: objectif/<project>/<id>, inbox/<project>/<id>, memory/<project>…
-  const linked = (['objectif', 'mission', 'discussion', 'inbox', 'communication'].includes(kind) || pages.some(([key]) => key === kind)) && workspaceById(routeProject);
+  const linked = (['objectif', 'mission', 'discussion', 'inbox', 'communication', 'accounts', 'mails'].includes(kind) || pages.some(([key]) => key === kind)) && workspaceById(routeProject);
   if (linked && linked.type !== 'assistant') localStorage.setItem(projectKey, linked.id);
   const previous = localStorage.getItem(projectKey) || localStorage.getItem('atelier-project');
   view.project = linked || (kind === 'assistant' ? view.state.assistant :
@@ -441,6 +441,7 @@ document.addEventListener('change', async event => {
   if (event.target.name === 'module-communication') event.target.form.querySelector('[data-brand]').hidden = !event.target.checked;
   if (event.target.name === 'module-dev') {
     const form = event.target.form;
+    form.querySelector('[data-dev-mode]')?.toggleAttribute('hidden', !event.target.checked);
     const source = form.querySelector('[data-dev-source]');
     if (source) {
       source.hidden = !event.target.checked;
@@ -604,7 +605,7 @@ document.addEventListener('submit', async event => {
         bitmap.close();
         values.logo = canvas.toDataURL();
       } else delete values.logo;
-      values.modules = ['dev', 'communication'].filter(module => values['module-' + module] === 'on');
+      values.modules = ['dev', 'communication', 'assistant'].filter(module => values['module-' + module] === 'on');
       if (!values.modules.includes('dev')) values.source = 'none';
     }
     const result = await api({ ...values, ...config, project: config.targetProject || view.project?.id });
@@ -669,7 +670,7 @@ function navigate() {
   else if (route === 'assistant' || route.startsWith('assistant/')) view.page = route.split('/')[1] || 'overview';
   else {
     const key = pageAliases[route.split('/')[0]] || route.split('/')[0];
-    view.page = key === 'communication' || pages.some(([name]) => name === key) ? key : 'overview';
+    view.page = ['communication','accounts','mails'].includes(key) || pages.some(([name]) => name === key) ? key : 'overview';
   }
   view.menuOpen = false;
   if (view.state) { syncProject(); render(); openLinkedProposal(); }

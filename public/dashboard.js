@@ -132,6 +132,7 @@ function teamDeck() {
 function overview() {
   if (view.project.type === 'assistant') return studioCover('Mon assistant', assistantIntro, !items('agents').length ? button('Préparer mon assistant', 'prepare-assistant', 'users', 'primary')
     : view.project.accounts?.length ? route('mails', 'Voir mes mails') : route('accounts', 'Connecter ma messagerie')) + (items('agents').length && !isPreview ? askBox() : '');
+  if (!hasDev() && modulesOf(view.project).includes('assistant')) return studioCover(view.project.name, assistantIntro, route('accounts', 'Gérer les comptes')) + (items('agents').length && !isPreview ? askBox() : '');
   if (!hasDev()) return studioCover(view.project.name, view.project.description, route('communication', 'Ouvrir Communication')) + (items('agents').length && !isPreview ? askBox() : '');
   const goals = items('runs').filter(run => run.objective);
   const grouped = { decision: [], active: [], delivered: [] };

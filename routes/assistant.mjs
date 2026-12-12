@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { isAssistant } from '../project-modules.mjs';
+import { moduleEnabled } from '../project-modules.mjs';
 
 // Starting team of the assistant: one agent in code mode and its three routines. Activated once an account is connected.
 export const assistantRoutines = Object.freeze([
@@ -20,7 +20,7 @@ export const assistantRoutines = Object.freeze([
 
 export function assistantActions({ assistant, commit, getState, now, tick }) {
   const only = project => {
-    if (!isAssistant(project)) throw new Error('Cette action est réservée à Mon assistant.');
+    if (!moduleEnabled(project, 'assistant')) throw new Error('Cette action est réservée à Mon assistant.');
   };
   const list = value => String(value || '').split(/[\s,;]+/).map(item => item.trim().toLowerCase()).filter(Boolean).slice(0, 200);
   return {
@@ -49,7 +49,7 @@ export function assistantActions({ assistant, commit, getState, now, tick }) {
       only(project);
       const addresses = list(input.addresses).filter(item => item.includes('@'));
       const domains = list(input.domains).map(item => item.replace(/^@/, '')).filter(item => /^[\w.-]+\.[a-z]{2,}$/.test(item));
-      commit(next => { next.projects.find(isAssistant).confidential = { addresses, domains }; });
+      commit(next => { next.projects.find(p => p.id === project.id).confidential = { addresses, domains }; });
     },
     prepareAssistant({ input, project, reply }) {
       only(project);

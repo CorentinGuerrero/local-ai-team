@@ -33,7 +33,7 @@ export function analysesActions({ clean, required, commit, belongs, getState, dr
       if (repo && !scopedRepos(project, member).some(item => item.id === repo)) throw new Error('Ce dépôt est inaccessible à l’agent.');
       const message = required(input.message, 'Le message', 6000);
       const turn = launch(project, member, first?.title || clean(message.split('\n')[0]), message,
-        null, null, null, null, null, null, { id: first?.id, repo });
+        null, null, null, null, null, null, { id: first?.id, repo }, first?.module ?? input.module);
       return reply(200, { id: first?.id || turn });
     },
     // Publishes on GitHub, or sets aside, an issue the agent prepared in a discussion. Nothing is published before this click.

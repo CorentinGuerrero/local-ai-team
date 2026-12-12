@@ -1,5 +1,5 @@
 /** @type {import('./types.mjs').ProjectModule[]} */
-const projectModules = ['dev', 'communication'];
+const projectModules = ['dev', 'communication', 'assistant'];
 
 export const assistantId = 'personal-assistant';
 export const isAssistant = project => project?.type === 'assistant';

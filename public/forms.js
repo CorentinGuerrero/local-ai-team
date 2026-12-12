@@ -100,7 +100,7 @@ function openForm(action, id) {
         show('Ajoute un premier agent', '', route('agents', 'Configurer les agents'));
         break;
       }
-      show('Nouvelle discussion', '', agentSelect(member.id) + '<div id="discussion-context">' + discussionRepoField(member) + '</div>' +
+      show('Nouvelle discussion', '', moduleField() + agentSelect(member.id) + '<div id="discussion-context">' + discussionRepoField(member) + '</div>' +
         area('message', 'Ton message', '', 'Ex. Fais-moi l’analyse d’impact de cette évolution.'), { action: 'discussionSend', submit: 'Envoyer' });
       break;
     }
@@ -249,9 +249,9 @@ function openForm(action, id) {
       show(data.id ? 'Réglages du projet' : 'Nouveau projet', '',
         field('name', 'Nom du projet', data.name, { placeholder: 'Ex. Running Coach' }) +
         area('description', 'Description', data.description, 'Quel est le but du projet ?') +
-        '<fieldset class="project-modules"><legend>Modules</legend>' +
-        ['dev', 'communication'].map(module => '<label class="check-field"><input type="checkbox" name="module-' + module + '"' +
-          (modules.includes(module) ? ' checked' : '') + '> ' + moduleLabels[module] + '</label>').join('') + '</fieldset>' +
+        '<fieldset class="project-modules"><legend>Que veux-tu faire ?</legend>' +
+        ['dev', 'communication', 'assistant'].map(module => '<label class="check-field"><input type="checkbox" name="module-' + module + '"' +
+          (modules.includes(module) ? ' checked' : '') + '> ' + ({ dev: 'Développement · gérer des dépôts et livrer des missions', assistant: 'Assistant · organiser mes mails et mon agenda', communication: 'Communication · préparer des textes, visuels et campagnes' })[module] + '</label>').join('') + '</fieldset>' +
         '<details data-brand' + (modules.includes('communication') ? '' : ' hidden') + '><summary>Charte de communication</summary>' +
         field('background', 'Fond', data.brand?.background || '#152239', { type: 'color' }) +
         field('accent', 'Accent', data.brand?.accent || '#69edc5', { type: 'color' }) +
@@ -259,8 +259,8 @@ function openForm(action, id) {
         '<label>Logo PNG ou JPEG<input type="file" name="logo" accept="image/png,image/jpeg"></label>' +
         (data.brand?.logo ? '<label><input type="checkbox" name="removeLogo"> Retirer le logo actuel</label>' : '') +
         area('tone', 'Ton', data.brand?.tone, 'Clair et factuel', 500) + area('avoid', 'Sujets à éviter', data.brand?.avoid, '', 500) + '</details>' +
-        (!isPreview && (!data.id || modules.includes('dev')) ? select('objectiveMode', 'Demandes confiées depuis l’accueil', objectiveModes, data.objectiveMode || 'manual') +
-          '<p class="note">Le plan reste visible dans l’objectif. Une question de l’équipe ou une modification de la CI demande toujours ta réponse.</p>' : '') +
+        (!isPreview ? '<div data-dev-mode' + (modules.includes('dev') ? '' : ' hidden') + '>' + select('objectiveMode', 'Demandes confiées depuis l’accueil', objectiveModes, data.objectiveMode || 'manual') +
+          '<p class="note">Le plan reste visible dans l’objectif. Une question de l’équipe ou une modification de la CI demande toujours ta réponse.</p></div>' : '') +
         (!data.id && !isPreview ? '<div data-dev-source>' + select('source', 'Dépôt initial', [['local', 'Dossier Git existant'], ['github', 'Cloner depuis GitHub'], ['new', 'Créer un nouveau dépôt'], ['none', 'Ajouter un dépôt plus tard']], 'local') +
           '<div data-new-source hidden>' + field('repoName', 'Nom du dépôt', '', { required: false, placeholder: 'Par défaut, le nom du projet en minuscules' }) +
           '<label class="check-field"><input type="checkbox" name="github"> Créer aussi le dépôt sur GitHub, en privé, avec gh</label>' +

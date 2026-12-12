@@ -192,6 +192,7 @@ export function createAssistant({ directory, env = process.env, getState, now, r
       return authorizationUrl({ clientId, redirectUri, state, challenge });
     },
     /** Completes the OAuth return. The state, single-use and short-lived, ties it to a connection started here. */
+    ownsState: state => pending.has(state),
     async completeGoogle(params) {
       const started = pending.get(params.get('state') || '');
       pending.delete(params.get('state') || '');
