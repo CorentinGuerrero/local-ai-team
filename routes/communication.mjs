@@ -1,6 +1,6 @@
 import { sourcesFor, importBrand } from '../communication/sources.mjs';
 import { brandFrom, ensureBrand } from '../communication/brand.mjs';
-import { moduleEnabled } from '../core/project-modules.mjs';
+import { isAssistant, moduleEnabled } from '../core/project-modules.mjs';
 
 export function communicationActions({ communication, commit, belongs, getState, clean, required }) {
   const only = project => {
@@ -10,7 +10,8 @@ export function communicationActions({ communication, commit, belongs, getState,
     async importBrand({ input, reply }) { return reply(200, await importBrand(input.site)); },
     /** Saves the visual and editorial identity. In automatic mode, a given site is read at once. */
     async brand({ input, project, reply }) {
-      only(project);
+      // Slides of the product manager use it too, without the Communication module.
+      if (!project || isAssistant(project)) throw new Error('Projet introuvable.');
       const brand = brandFrom(input, project.brand, clean);
       let detected;
       if (brand.mode === 'auto' && brand.site) {

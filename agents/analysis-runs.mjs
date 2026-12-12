@@ -150,13 +150,15 @@ export function createAnalysisRuns(/** @type {import('../core/types.mjs').Servic
         const memory = await memoryContext(project.id, instructions, repos, evidence?.fichiers.map(file => file.path), false, [agent]);
         const { access, script, scriptResult, failure } = !dev && !project.sample ? await discussionData(project, agent, selected, module, messages) : {};
         const issueRepos = dev && !project.sample ? scopedRepos(project, agent).filter(repo => repo.path) : [];
+        // The product manager presents the project too; the other Dev agents keep to the code.
+        const presents = !project.sample && (module === 'communication' || (dev && /^(product manager|pm)$/i.test(agent.role?.trim() ?? '')));
         const answer = await runDiscussion({ agent: selected, project, memory, messages, evidence, module, access, scriptResult, failure,
-          repos: issueRepos.map(repo => ({ id: repo.id, name: repo.name })), guide: module === 'communication' ? slidesBrief(project) : '' });
-        const slides = module !== 'communication' ? {} : await withSlides({ project, agent: selected, title, answer, request: instructions,
-          source: JSON.stringify([project.name, project.description, messages, memory, scriptResult]), previous: turns.find(turn => turn.discussion.deck)?.discussion.deck,
+          repos: issueRepos.map(repo => ({ id: repo.id, name: repo.name })), guide: presents ? slidesBrief(project) : '' });
+        const slides = !presents ? {} : await withSlides({ project, agent: selected, title, answer, request: instructions,
+          source: JSON.stringify([project.name, project.description, messages, memory, scriptResult, evidence]), previous: turns.find(turn => turn.discussion.deck)?.discussion.deck,
           urls: messages.filter(message => message.role === 'user').map(message => message.text) });
         const { reply, drafts } = issueRepos.length
-          ? await discussionIssueDrafts(answer, issueRepos, repos[0] || (issueRepos.length === 1 ? issueRepos[0] : undefined))
+          ? await discussionIssueDrafts(slides.text ?? answer, issueRepos, repos[0] || (issueRepos.length === 1 ? issueRepos[0] : undefined))
           : { reply: slides.text ?? answer, drafts: [] };
         commit(next => {
           const current = belongs(next.runs, id, project.id);

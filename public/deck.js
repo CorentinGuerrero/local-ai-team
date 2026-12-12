@@ -2,10 +2,11 @@
 // on a canvas by the interface and sent as native, editable elements to Google Slides by the service.
 const slideTypes = ['cover', 'idea', 'stat', 'steps', 'list', 'compare', 'quote', 'cta'];
 const formats = { portrait: [1080, 1350], landscape: [1920, 1080] };
+// `office` is a font present with PowerPoint: a missing one would be replaced by a serif.
 const fonts = {
-  'sans-serif': { css: 'Manrope, sans-serif', google: 'Manrope' },
-  Georgia: { css: 'Georgia, serif', google: 'Georgia' },
-  monospace: { css: 'ui-monospace, Menlo, Consolas, monospace', google: 'Roboto Mono' },
+  'sans-serif': { css: 'Manrope, sans-serif', google: 'Manrope', office: 'Arial' },
+  Georgia: { css: 'Georgia, serif', google: 'Georgia', office: 'Georgia' },
+  monospace: { css: 'ui-monospace, Menlo, Consolas, monospace', google: 'Roboto Mono', office: 'Courier New' },
 };
 const fontNames = Object.keys(fonts);
 const deckFont = brand => fonts[brand?.font] || fonts['sans-serif'];
@@ -94,13 +95,13 @@ function fit(text, { w, h, max, min = 24, leading = 1.3, weight = 500, family, b
 /**
  * Lays a plan out. Each scene has a background and shapes: rect, ellipse, text and logo.
  * @param {{ slides: any[] }} deck
- * @param {{ brand?: any, name?: string, format?: string, measure?: (text: string, font: { size: number, weight: number, family: string }) => number }} options
+ * @param {{ brand?: any, name?: string, format?: string, fontFamily?: string, measure?: (text: string, font: { size: number, weight: number, family: string }) => number }} options
  */
-function deckScenes(deck, { brand = {}, name = '', format = 'portrait', measure = estimate } = {}) {
+function deckScenes(deck, { brand = {}, name = '', format = 'portrait', fontFamily = '', measure = estimate } = {}) {
   const [W, H] = formats[format];
   const landscape = format === 'landscape';
   const M = landscape ? 120 : 88;
-  const family = deckFont(brand).css;
+  const family = fontFamily || deckFont(brand).css;
   const tones = surfaces(brand);
   const count = deck.slides.length;
   let papers = 0;
@@ -119,7 +120,7 @@ function deckScenes(deck, { brand = {}, name = '', format = 'portrait', measure 
       const set = fit(text, { w, h, max, weight, leading, family, min: options.min, balance: options.balance, whole: options.whole }, measure);
       const height = set.lines.length * set.size * leading;
       const top = anchor === 'bottom' ? y + h - height : anchor === 'middle' ? y + (h - height) / 2 : y;
-      shapes.push({ kind: 'text', x, y: top, w, h: height, text: set.lines.join(' '), lines: set.lines, size: set.size, weight, color, align, leading, family,
+      shapes.push({ kind: 'text', x, y: top, w, h: height, text: set.lines.join(' '), lines: set.lines, size: set.size, weight, color, align, leading, family, fitWidth: set.width,
         highlight: highlight && tidy(highlight), highlightColor: tone.bright, role });
       return height;
     };

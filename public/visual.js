@@ -1,4 +1,5 @@
 import { deckFont, deckScenes, formats } from './deck.js';
+import { pptx } from './pptx.js';
 // Local raster export. PDF embeds one JPEG per page, with byte offsets in xref.
 function carouselPdf(images, [width, height] = formats.portrait, scale = 1) {
   const parts = [], offsets = [0];
@@ -76,22 +77,36 @@ function paintScene(ctx, scene, logo) {
   }
 }
 
+async function loadLogo(source) {
+  if (!source) return undefined;
+  const logo = new Image();
+  logo.src = source;
+  await logo.decode();
+  return logo;
+}
+function textRuler() {
+  const ruler = document.createElement('canvas').getContext('2d');
+  return (text, font) => {
+    ruler.font = font.weight + ' ' + font.size + 'px ' + font.family;
+    return ruler.measureText(text).width;
+  };
+}
+async function deckPowerPoint(deck, project, format) {
+  const brand = project.brand || {};
+  const { office: font } = deckFont(brand);
+  const logo = await loadLogo(brand.logo);
+  const [, type, data] = /^data:(image\/(?:png|jpeg));base64,(.+)$/.exec(brand.logo || '') || [];
+  return pptx(deckScenes(deck, { brand, name: project.name, format, fontFamily: font, measure: textRuler() }), { title: deck.slides[0].title, font,
+    logo: data && { type, width: logo.width, height: logo.height, bytes: Uint8Array.from(atob(data), char => char.charCodeAt(0)) } });
+}
+
 /** Renders a plan on canvases, twice as large as the layout so that the exports stay sharp. */
 async function renderDeck(deck, project, format = 'portrait', scale = 2) {
   const brand = project.brand || {};
   const { css: family } = deckFont(brand);
   await Promise.all([500, 800].map(weight => document.fonts.load(weight + ' 40px ' + family).catch(() => {})));
-  let logo;
-  if (brand.logo) {
-    logo = new Image();
-    logo.src = brand.logo;
-    await logo.decode();
-  }
-  const ruler = document.createElement('canvas').getContext('2d');
-  const measure = (text, font) => {
-    ruler.font = font.weight + ' ' + font.size + 'px ' + font.family;
-    return ruler.measureText(text).width;
-  };
+  const logo = await loadLogo(brand.logo);
+  const measure = textRuler();
   return deckScenes(deck, { brand, name: project.name, format, measure }).map(scene => {
     const canvas = document.createElement('canvas');
     canvas.width = scene.width * scale;
@@ -110,26 +125,40 @@ async function showVisual(target, project, deck, { format = 'portrait', single =
   // The page shows light canvases; the files are painted again at full size.
   const canvases = await renderDeck(deck, project, format, 0.7);
   panel.classList.toggle('landscape', format === 'landscape');
-  const download = document.createElement('button');
-  download.type = 'button';
-  download.className = 'btn primary';
-  download.textContent = single ? 'Télécharger l’image PNG' : 'Télécharger le PDF';
-  download.onclick = async () => {
-    const encode = (canvas, type) => new Promise(resolve => canvas.toBlob(resolve, type, 0.94));
-    const pages = await renderDeck(deck, project, format);
-    const blob = single ? await encode(pages[0], 'image/png')
-      : carouselPdf(await Promise.all(pages.map(async c => new Uint8Array(await (await encode(c, 'image/jpeg')).arrayBuffer()))), formats[format], 2);
-    const link = document.createElement('a');
-    link.download = single ? 'visuel.png' : format === 'landscape' ? 'presentation.pdf' : 'carrousel.pdf';
-    link.href = URL.createObjectURL(blob);
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-  };
+  const name = single ? 'visuel' : format === 'landscape' ? 'presentation' : 'carrousel';
+  const encode = (canvas, type) => new Promise(resolve => canvas.toBlob(resolve, type, 0.94));
+  const exports = single ? [['Télécharger l’image PNG', 'png', async () => encode((await renderDeck(deck, project, format))[0], 'image/png')]]
+    : [['Télécharger le PDF', 'pdf', async () => carouselPdf(await Promise.all((await renderDeck(deck, project, format)).map(async canvas =>
+        new Uint8Array(await (await encode(canvas, 'image/jpeg')).arrayBuffer()))), formats[format], 2)],
+      ['PowerPoint (.pptx)', 'pptx', () => deckPowerPoint(deck, project, format)]];
+  const downloads = document.createElement('div');
+  downloads.className = 'page-actions';
+  for (const [label, extension, make] of exports) {
+    const download = document.createElement('button');
+    download.type = 'button';
+    download.className = 'btn ' + (extension === 'pptx' ? 'secondary' : 'primary');
+    download.textContent = label;
+    download.onclick = async () => {
+      download.disabled = true;
+      try {
+        const link = document.createElement('a');
+        link.download = name + '.' + extension;
+        link.href = URL.createObjectURL(await make());
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      } catch (error) {
+        download.textContent = 'Export impossible : ' + error.message;
+      } finally {
+        download.disabled = false;
+      }
+    };
+    downloads.append(download);
+  }
   const strip = document.createElement('div');
   strip.className = 'visual-strip';
   strip.tabIndex = 0;
   strip.append(...canvases);
-  panel.replaceChildren(strip, download);
+  panel.replaceChildren(strip, downloads);
 }
 const brandSample = { slides: [
   { type: 'cover', kicker: 'Exemple', title: 'Une accroche à tes couleurs', highlight: 'tes couleurs', text: 'Un sous-titre court.' },

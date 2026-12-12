@@ -289,7 +289,7 @@ function openForm(action, id) {
         field('name', 'Nom du projet', data.name, { placeholder: 'Ex. Running Coach' }) +
         area('description', 'Description', data.description, 'Quel est le but du projet ?') +
         (data.id && !isPreview && items('agents').length ? '<div class="page-actions">' + button('Contexte et site web', 'context', 'book', 'secondary') +
-          (modules.includes('communication') ? button('Charte de communication', 'brand', 'edit', 'secondary') : '') + '</div>' : '') +
+          button('Charte', 'brand', 'edit', 'secondary') + '</div>' : '') +
         '<fieldset class="project-modules"><legend>Que veux-tu faire ?</legend>' +
         ['dev', 'communication', 'assistant'].map(module => '<label class="check-field"><input type="checkbox" name="module-' + module + '"' +
           (modules.includes(module) ? ' checked' : '') + '> ' + ({ dev: 'Développement · gérer des dépôts et livrer des missions', assistant: 'Assistant · organiser mes mails et mon agenda', communication: 'Communication · préparer des textes, visuels et campagnes' })[module] + '</label>').join('') + '</fieldset>' +
