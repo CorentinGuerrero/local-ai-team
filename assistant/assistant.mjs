@@ -271,7 +271,7 @@ export function createAssistant({ directory, env = process.env, getState, now, r
     /**
      * The capabilities of the assistant context, present once an account is connected.
      * @param {(kind: string, proposal: { title: string, text: string }, decorate?: (item: any) => void) => { id: string }} enqueue
-     * @returns {Partial<import('./capabilities/capabilities.js').AssistantCapabilities>}
+     * @returns {Partial<import('../capabilities/capabilities.js').AssistantCapabilities>}
      */
     capabilities(enqueue) {
       if (!account()) return {};

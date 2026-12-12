@@ -1,5 +1,5 @@
 import { createCapabilities } from './capabilities/index.mjs';
-import { createAssistant } from './assistant.mjs';
+import { createAssistant } from './assistant/assistant.mjs';
 import { createReviewQueue } from './review-queue.mjs';
 import { skillCatalog } from './skills.mjs';
 import { welcomeActions } from './routes/welcome.mjs';

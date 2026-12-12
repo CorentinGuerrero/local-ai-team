@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGoogleFile } from '../google.mjs';
+import { createGoogleFile } from '../assistant/google.mjs';
 import { documentActions } from '../routes/documents.mjs';
 
 test('Docs and Slides only create then update their own file', async t => {
