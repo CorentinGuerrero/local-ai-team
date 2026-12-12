@@ -142,7 +142,7 @@ function discussionPage(first) {
         ? button('Créer dans Google Slides', 'discussion-slides', '', 'secondary', turn.id) : '' }) + scriptPanel(turn.script) + memoryPanel(turn.memoryUsed) + '</article></li>').join('') + '</ol>' +
     (agent ? '<form class="discussion-form" id="discussion-form" data-id="' + esc(first.id) + '"><label for="discussion-message">Ton message</label>' +
       '<textarea id="discussion-message" name="message" rows="3" maxlength="6000" required placeholder="Précise le périmètre ou pose une autre question.">' +
-      esc(discussionDrafts.get(first.id)) + '</textarea><div class="form-actions"><button class="btn primary" type="submit"' +
+      esc(discussionDrafts.get(first.id)) + '</textarea><div class="form-actions"><button class="btn primary" type="submit" aria-keyshortcuts="Control+Enter Meta+Enter" title="Envoyer (Ctrl ou ⌘ + Entrée)"' +
       (busy ? ' disabled' : '') + '>Envoyer</button></div></form>' : '') + '</section>' +
     (busy ? '' : removeButton('Supprimer la discussion', 'discussion-remove', first.id));
 }

@@ -133,3 +133,37 @@ test('an objective and a mission put the decision first and say who is working',
   mission.patches[0].origin = 'acme/app';
   assert.match(taskDetail(mission), /Préparer la publication/);
 });
+
+test('home drafts restore intent and escaped text only in their own workspace', () => {
+  reset();
+  view.page = 'overview';
+  view.state.onboardingVersion = 1;
+  view.askDrafts.set('p', { text: '</textarea> & suite', intent: 'question' });
+  try {
+    assert.match(overview(), /&lt;\/textarea&gt; &amp; suite<\/textarea>/);
+    assert.match(overview(), /value="question" selected/);
+    view.project = { ...other, modules: ['communication'] };
+    view.state.agents = [{ ...agents[0], project: 'o' }];
+    assert.match(overview(), /Prépare un post/);
+    assert.doesNotMatch(overview(), /&amp; suite|Type de demande/);
+  } finally { view.askDrafts.clear(); }
+});
+
+test('list search ignores accents, case, spacing and word order', async () => {
+  const { listMatcher } = await import('../public/ui.js');
+  const matches = listMatcher('  SAM   memoire #15 ');
+  assert.ok(matches('#15 · Mémoire du projet · Sam'));
+  assert.ok(!matches('#15 · Mémoire du projet · Alex'));
+  assert.ok(listMatcher('  ')('Travaux'));
+});
+
+test('search survives a return to the list and stays scoped to its page', () => {
+  reset();
+  view.page = 'work';
+  view.searches.set('work', 'test "cache"');
+  try {
+    assert.match(otherPage(), /id="list-search".*value="test &quot;cache&quot;"/);
+    view.page = 'activity';
+    assert.doesNotMatch(otherPage(), /&quot;cache&quot;/);
+  } finally { view.searches.clear(); }
+});
