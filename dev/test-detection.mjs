@@ -64,6 +64,11 @@ export async function detectTests(path, sha, { trusted = false, available = hasT
       const command = /\bpytest\b/.test(declared) ? 'python3 -m pytest' : 'python3 -m unittest discover' + (names.some(name => name.startsWith('tests/')) ? ' -s tests' : '');
       return { command, image: 'python:3.12-slim', source: python || 'tests Python' };
     }
+    // Tests written for the runner of Node, in a repository without a test script.
+    const nodeTests = names.filter(name => /\.test\.[cm]?js$|(^|\/)test\/[^/]+\.[cm]?js$/.test(name) && !name.includes('node_modules/'));
+    for (const file of nodeTests.slice(0, 5)) {
+      if (/['"]node:test['"]/.test(await read(file))) return { command: 'node --test', image: 'node:22-alpine', source: file, tool: 'node' };
+    }
     return null;
   };
   const detected = await found();

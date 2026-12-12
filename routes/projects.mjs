@@ -6,6 +6,7 @@ import { diagnostics } from '../scripts/doctor.mjs';
 import { gitRoot } from '../agents/runner.mjs';
 import { githubOrigin } from '../dev/git.mjs';
 import { command } from '../core/process.mjs';
+import { localGit } from '../dev/git.mjs';
 import { createRepository, linkGithub, projectsDir, repoSlug } from '../dev/local-repo.mjs';
 
 // A repository created by Local AI Team, as recorded on the project: local until it has a GitHub origin.
@@ -14,6 +15,9 @@ async function newRepository(parent, name, description, input) {
   // `created` lets the tests detected later run on this machine: the person asked Local AI Team for this repository.
   return { path: created.path, record: { name: created.origin || name, path: created.path, created: true, ...(created.origin ? {} : { local: true }) } };
 }
+
+// A folder without remote is delivered on its own branch, like a repository created here, and can be linked to GitHub later.
+const withoutRemote = async path => await localGit(path, ['remote']).then(text => !text.trim(), () => false) ? { local: true } : {};
 
 export function projectsActions({ serverMode, clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory, automationPolls, activeTask, tick }) {
   return {
@@ -62,7 +66,7 @@ export function projectsActions({ serverMode, clean, required, commit, belongs, 
         if (!isAbsolute(path)) throw new Error('Indique un chemin absolu vers un dossier.');
         if (input.source === 'local') {
           const gitPath = await gitRoot(path).catch(() => { throw new Error('Aucun dépôt Git lisible à ce chemin.'); });
-          repo = { id: randomUUID(), project: projectId, name: basename(gitPath), path: gitPath };
+          repo = { id: randomUUID(), project: projectId, name: basename(gitPath), path: gitPath, ...await withoutRemote(gitPath) };
         } else if (input.source === 'github') {
           const url = required(input.githubUrl, 'L’URL GitHub', 500);
           const origin = githubOrigin(url);
@@ -121,7 +125,8 @@ export function projectsActions({ serverMode, clean, required, commit, belongs, 
       if (!path.startsWith('/')) throw new Error('Indique un chemin absolu vers un dépôt cloné.');
       const gitPath = await gitRoot(path).catch(() => { throw new Error('Aucun dépôt Git lisible à ce chemin.'); });
       if (getState().repos.some(repo => repo.project === projectId && repo.path === gitPath)) throw new Error('Ce dépôt est déjà associé.');
-      commit(next => next.repos.push({ id: randomUUID(), project: projectId, name, path: gitPath }));
+      const local = await withoutRemote(gitPath);
+      commit(next => next.repos.push({ id: randomUUID(), project: projectId, name, path: gitPath, ...local }));
     },
     async repoGithub({ input, projectId, id }) {
       const repo = belongs(getState().repos, id, projectId);

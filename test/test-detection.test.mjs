@@ -25,6 +25,9 @@ test('the test command is deduced from the standard files, on this machine only 
   };
   const command = async files => (await repo(files))?.command ?? null;
   assert.equal(await command({ 'README.md': '# vide' }), null);
+  // Node tests without a package.json are run by Node itself; another runner is not guessed.
+  assert.equal(await command({ 'planning.test.mjs': "import { test } from 'node:test';\n" }), 'node --test');
+  assert.equal(await command({ 'planning.test.js': "import { test } from 'vitest';\n" }), null);
   assert.equal(await command({ 'package.json': '{"scripts":{"test":"vitest run"}}' }), 'npm test');
   // The npm placeholder and a broken package.json are not tests.
   assert.equal(await command({ 'package.json': '{"scripts":{"test":"echo \\"Error: no test specified\\" && exit 1"}}' }), null);

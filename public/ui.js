@@ -98,6 +98,9 @@ const chip = (text, style = '') => '<span class="chip ' + style + '">' + esc(tex
 const button = (label, action, glyph, style = 'secondary', id = '') =>
   '<button class="btn ' + style + '" data-action="' + action + '" data-id="' + esc(id) + '">' + (glyph ? icon(glyph) : '') + esc(label) + '</button>';
 const route = (key, label) => '<a class="text-link" href="#' + workspaceRoute(key) + '">' + esc(label) + icon('arrow') + '</a>';
+const back = (key, label) => '<a class="text-link back" href="#' + workspaceRoute(key) + '">' + icon('arrow') + esc(label) + '</a>';
+// Without GitHub, a validated proposal goes on the branch of the repository.
+const deliversLocally = task => task.kind === 'code' && Boolean(task.patches?.length) && task.patches.every(patch => !patch.origin);
 const empty = (glyph, title, text) => '<div class="empty"><span class="tile lilac">' + icon(glyph) + '</span><strong>' + esc(title) + '</strong><p>' + esc(text) + '</p></div>';
 const removeButton = (label, action, id) => id ? '<div class="danger-zone"><button class="btn secondary danger" type="button" data-action="' + action + '" data-id="' + esc(id) + '">' + esc(label) + '</button></div>' : '';
 const section = (title, subtitle, content, head = '') => '<section class="panel"><div class="panel-heading"><div><h2>' + title + '</h2><p>' + subtitle + '</p></div>' + head + '</div>' + content + '</section>';
@@ -219,5 +222,5 @@ function visualTools(post, kinds = ['image', 'carousel']) {
     (carousel && !isPreview ? '<div class="slides-form">' + (post.deck ? '<input data-slides-instruction maxlength="500" aria-label="Consigne pour les slides" placeholder="Consigne facultative : raccourcis la slide 3…">' : '') +
       button(post.deck ? 'Refaire les slides' : 'Concevoir le carrousel', 'post-slides', '', 'secondary', post.id) + '</div>' : '') + '</div>';
 }
-export { brandReady, deckPanel, visualTools };
+export { back, brandReady, deckPanel, deliversLocally, visualTools };
 export { api, pageAliases, avatar, button, byId, chip, filesPanel, scriptPanel, memoryPanel, prose, paint, dateLabel, quotaNote, days, dialog, empty, engines, esc, heading, icon, isPreview, items, jobAgent, modelSuggestions, modes, pages, moduleLabels, modulesOf, hasDev, pageGroups, workspaceRoute, workspaceById, inboxItems, removeButton, responseBody, roleScripts, route, runLabels, section, taskLabels, testScripts, toast, view };

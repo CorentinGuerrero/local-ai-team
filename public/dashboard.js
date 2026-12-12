@@ -143,15 +143,16 @@ function overview() {
     const tasks = standalone.filter(task => taskState(task)[0] === key);
     const decisions = key === 'decision';
     const proposals = decisions ? pending.map(item => proposalDecisionRow(item)).join('') : '';
-    const rows = goalRows(grouped[key], decisions) + (tasks.length ? taskRows(tasks, decisions) : '') + proposals;
+    const goals = goalRows(grouped[key], decisions);
+    const rows = (goals ? '<div class="rows">' + goals + '</div>' : '') + (tasks.length ? taskRows(tasks, decisions) : '') + (proposals ? '<div class="rows">' + proposals + '</div>' : '');
     const total = grouped[key].length + tasks.length + (key === 'decision' ? pending.length : 0);
     return '<div class="lane lane-' + key + '">' + section(title, subtitle, rows || '<p class="quiet">' + fallback + '</p>',
       '<span class="lane-count">' + total + '</span>') + '</div>';
   };
   const ready = items('repos').length && items('agents').length >= 2;
-  const next = !items('repos').length ? button('Associer un dépôt', 'repo', 'branch', 'primary') :
-    !ready ? button('Préparer le projet', 'setup-project', 'users', 'primary') :
-    !items('runs').length && !items('tasks').length ? button('Examiner mon dépôt', 'first-audit', 'book', 'primary', items('repos')[0].id) : '';
+  const started = items('runs').length || items('tasks').length || pending.length;
+  // The panel below the cover carries the action while the project is not ready.
+  const next = !ready ? '' : !items('runs').length && !items('tasks').length ? button('Examiner mon dépôt', 'first-audit', 'book', 'primary', items('repos')[0].id) : '';
   const restart = !isPreview && !view.state.onboardingVersion
     ? '<p class="note">L’interface Local AI Team a été mise à jour. Dans le terminal du serveur, appuie sur Ctrl+C puis relance npm start depuis le dossier local-ai-team pour activer les nouvelles actions.</p>' : '';
   return restart + studioCover(view.project.name, view.project.description, isPreview ? route('work', 'Explorer les travaux') : next) +
@@ -161,10 +162,10 @@ function overview() {
       '<div class="page-actions">' + (items('repos').length ? button('Préparer le projet', 'setup-project', 'users', 'primary') : button('Associer un dépôt', 'repo', 'branch', 'primary')) +
       button('Diagnostic local', 'diagnostics', 'check') + '</div>') : '') +
     decisionPortfolio() +
-    board('decision', 'À décider', 'Les réponses et validations attendues.', 'Aucune décision en attente.') +
+    (!ready && !started && !isPreview ? '' : board('decision', 'À décider', 'Les réponses et validations attendues.', 'Aucune décision en attente.') +
     '<div class="columns">' + board('active', 'En cours', 'Le travail pris en charge par les agents.', 'L’équipe est disponible.') +
     board('delivered', 'Livré', 'Les missions publiées.', 'Les premières livraisons apparaîtront ici.') + '</div>' +
-    deliveryMetrics() + teamDeck();
+    (started ? deliveryMetrics() : '')) + teamDeck();
 }
 function decisionPortfolio() {
   const decisions = [];

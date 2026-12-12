@@ -656,7 +656,7 @@ export function createMissions(/** @type {import('../core/types.mjs').ServiceCon
     const draft = task.publication?.draft ?? !(automatic && task.automatic?.mode === 'merge' && project.autonomy.mode === 'merge');
     const publication = task.publication || { text, links: {}, draft };
     // A repository without GitHub receives the validated commit directly on its branch, and only by a person.
-    const localRepo = patch => !patch.origin && belongs(getState().repos, patch.id, project.id)?.local;
+    const localRepo = patch => !patch.origin && Boolean(belongs(getState().repos, patch.id, project.id)?.path);
     if (task.kind === 'code' && task.patches.some(patch => !patch.branch || (!patch.origin && !localRepo(patch)))) {
       throw new Error('Chaque dépôt modifié doit avoir un remote origin GitHub et une branche locale active.');
     }
