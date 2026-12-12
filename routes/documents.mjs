@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { moduleEnabled } from '../project-modules.mjs';
-import { finalText } from '../communication.mjs';
+import { finalText } from '../communication/communication.mjs';
 
 export function documentActions({ assistantFor, getState, commit, now, belongs, decision }) {
   function check(project, agent, module) {

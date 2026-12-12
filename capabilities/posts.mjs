@@ -1,4 +1,4 @@
-import { aiTics, finalText, postFormats } from '../communication.mjs';
+import { aiTics, finalText, postFormats } from '../communication/communication.mjs';
 
 /**
  * Drafts of the Communication module. Reading is free; a new draft goes through the same review as the

@@ -5,7 +5,7 @@ import { skillCatalog } from './skills.mjs';
 import { welcomeActions } from './routes/welcome.mjs';
 import { documentActions } from './routes/documents.mjs';
 import { assistantActions } from './routes/assistant.mjs';
-import { createCommunication } from './communication.mjs';
+import { createCommunication } from './communication/communication.mjs';
 import { communicationActions } from './routes/communication.mjs';
 import { allowed, catalog, assistantId, hasDev, isAssistant, moduleEnabled } from './project-modules.mjs';
 import { dailyBlock, dailyCallLimit, engineStatus, quotaBlock, usageSummary, withUsage } from './usage.mjs';
