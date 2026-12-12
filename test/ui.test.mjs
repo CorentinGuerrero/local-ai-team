@@ -112,6 +112,34 @@ test('draft cards render the text and both local visual formats', () => {
   assert.match(otherPage(), /post-carousel[\s\S]*Le texte a changé[\s\S]*Refaire les slides/);
 });
 
+test('Communication offers video without a model, filters writers and lets a user edit a variant', async () => {
+  reset();
+  const { communicationPage } = await import('../public/dashboard.js');
+  const video = { id: 'v', theme: 'trace', title: 'Une <page>', voice: 'paul', date: new Date().toISOString(), status: 'ready',
+    music: false, scenes: [{ title: 'Titre', text: 'Contenu </textarea>', style: 'page' }] };
+  view.project = { ...project, modules: ['communication'], videos: [video] };
+  const { videoThemes, videoAnimations } = await import('../communication/video/style.mjs');
+  view.state.videoEngine = { ready: true, themes: videoThemes, animations: videoAnimations, voices: { estelle: 'Estelle', paul: 'Paul' }, progress: {} };
+  view.state.posts = [{ id: 'd', project: 'p', status: 'review', title: 'Avec ou sans agent', text: 'Mon texte' }];
+  view.state.agents = [{ ...agents[0], capabilities: [] }, { ...agents[1], capabilities: ['posts'] }];
+  const page = communicationPage();
+  assert.match(page, /data-action="post-video" data-id="d"/);
+  assert.match(page, /Une &lt;page&gt;/);
+  assert.match(page, /format=srt/);
+  openForm('post-video', 'd');
+  assert.match(dialogNode.innerHTML, /sans modèle/);
+  assert.match(dialogNode.innerHTML, /Sam · Claude Code/);
+  assert.doesNotMatch(dialogNode.innerHTML, /Camille|Texte de départ/);
+  openForm('video-edit', 'v');
+  assert.equal(view.activeForm.action, 'videoRender');
+  assert.match(dialogNode.innerHTML, /value="trace" selected/);
+  assert.match(dialogNode.innerHTML, /value="parcel"/);
+  assert.match(dialogNode.innerHTML, /value="paul" selected/);
+  assert.match(dialogNode.innerHTML, /value="page" selected/);
+  assert.match(dialogNode.innerHTML, /Contenu &lt;\/textarea&gt;/);
+  assert.doesNotMatch(dialogNode.innerHTML, /name="music" checked/);
+});
+
 test('an objective and a mission put the decision first and say who is working', () => {
   reset();
   const goal = { id: 'goal', project: 'p', agent: agents[0].id, title: 'Objectif', instructions: 'Brief', status: 'done', objective: { plan: 'Le plan', developer: agents[0].id, reviewer: agents[1].id } };

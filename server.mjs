@@ -1,3 +1,4 @@
+import { createVideos } from './communication/video.mjs';
 import { createCapabilities } from './capabilities/index.mjs';
 import { createAssistant } from './assistant/assistant.mjs';
 import { createReviewQueue } from './dev/review-queue.mjs';
@@ -99,6 +100,13 @@ function commit(update) {
   const kept = new Set((next.projects || []).map(project => project.id));
   const removed = (state.projects || []).map(project => project.id).filter(id => !kept.has(id));
   store.save(next, { immutable: true, archive: { ...archive, removed } });
+  for (const project of state.projects) {
+    if (!project.videos?.length) continue;
+    const current = next.projects.find(p => p.id === project.id)?.videos;
+    if (current !== project.videos) for (const video of project.videos) {
+      if (!current?.some(v => v.id === video.id)) videos.discard(video.id);
+    }
+  }
   state = next;
   announceChange();
 }
@@ -145,6 +153,12 @@ function initialize() {
   state = store.load();
   commit(next => {
     for (const project of next.projects) {
+      for (const video of project.videos || []) {
+        if (video.status === 'running') {
+          Object.assign(video, { status: 'failed', error: 'Rendu interrompu par l’arrêt du service.' });
+          videos.discard(video.id);
+        }
+      }
       project.modules ??= isAssistant(project) ? [] : ['dev'];
     }
     if (!next.projects.some(isAssistant)) next.projects.push({
@@ -417,7 +431,9 @@ const devActions = {
   ...missionsActions({ addressReview, requestReview, clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, releaseRevisions, now, automationPolls, activeTask, scopedRepos, launch, discussionTurns, discussionBusy, discussionMessages, dispatchObjective, addJournal, criterionChecks, checkObjective, recordObjectiveResult, refreshOutcomes, startTask, compareTask, taskFromIssue, sendTask }),
   ...automationActions({ commit, belongs, getState, automationPolls, configureAutomation, pollAutomation, automationAllowed, taskUpdate }),
 };
+const videos = createVideos({ data, getState, commit, announceChange, modelName, now });
 const actions = {
+  ...videos.actions,
   ...welcomeActions({ commit, required, modelName, agentModels }),
   ...projects, ...agents, ...memoryRoutes, retryAnalysis, ...documentActions({ assistantFor, getState, commit, now, belongs, decision }), discussionSend, discussionRemove,
   ...Object.fromEntries(Object.keys(assistantActions({ assistant, commit, getState, now, tick })).map(name =>
@@ -500,6 +516,7 @@ const server = createServer(async (req, res) => {
       access = auth.check(req);
       if (!access.ok) return refuse(access, 'Authentification requise.');
     }
+    if (req.method === 'GET' && endpoint === '/api/video') return await videos.serve(req, res, reply);
     if (req.method === 'GET' && endpoint === '/api/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', Connection: 'keep-alive' });
       res.write('retry: 2000\nevent: change\ndata: ' + stateVersion + '\n\n');
@@ -528,7 +545,7 @@ const server = createServer(async (req, res) => {
       const personal = workspaces.find(isAssistant);
       return reply(200, { ...snapshot, projects: workspaces.filter(project => !isAssistant(project)).map(p => moduleEnabled(p, 'assistant') ? { ...p, ...assistantFor(p.id).summary() } : { ...p, ...documentSettings(p.id) }), assistant: personal && { ...personal, ...assistant.summary() }, inbox, journal, tasks: state.tasks.map(taskSummary), metrics,
         lessonOutcomes: Object.fromEntries(lessonOutcomes(state.tasks)), lessonDuplicates: lessonDuplicates(state.lessons),
-        codexModels: models, skills: skillCatalog, onboardingVersion: 1, ...(auth.serverMode ? { serverMode: true } : {}) });
+        videoEngine: videos.summary(), codexModels: models, skills: skillCatalog, onboardingVersion: 1, ...(auth.serverMode ? { serverMode: true } : {}) });
     }
     if (req.method === 'GET' && endpoint === '/api/task') {
       const params = new URL(req.url, 'http://localhost').searchParams;
