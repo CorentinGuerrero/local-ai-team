@@ -8,10 +8,10 @@ import { containerEngine, verifyPatch } from '../dev/containers.mjs';
 import { develop, modelJson } from '../dev/development.mjs';
 import { checkoutBranch, githubOrigin, prepareRevision, pruneRevisions, validPath } from '../dev/git.mjs';
 import { correctionFeedback } from '../dev/github.mjs';
-import { createMemory } from '../memory.mjs';
-import { createProjectMemory } from '../project-memory.mjs';
+import { createMemory } from '../core/memory.mjs';
+import { createProjectMemory } from '../core/project-memory.mjs';
 import { agentsActions } from '../routes/agents.mjs';
-import { withUsage } from '../usage.mjs';
+import { withUsage } from '../core/usage.mjs';
 
 function developmentMemory(dir, path) {
   const lessons = [

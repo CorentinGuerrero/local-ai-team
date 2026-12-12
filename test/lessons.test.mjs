@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createProjectMemory, lessonDuplicates, lessonOutcomes, lessonPaths, proposeRecurringLessons, rememberReview } from '../project-memory.mjs';
+import { createProjectMemory, lessonDuplicates, lessonOutcomes, lessonPaths, proposeRecurringLessons, rememberReview } from '../core/project-memory.mjs';
 import { memoryActions } from '../routes/memory.mjs';
 
 test('recurring review remarks require three distinct non-confidential missions', () => {

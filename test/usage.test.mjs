@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { engineStatus, localDay, quotaFailure, startUsage, usageSummary, withUsage } from '../usage.mjs';
+import { engineStatus, localDay, quotaFailure, startUsage, usageSummary, withUsage } from '../core/usage.mjs';
 
 test('the daily share of the quota counts paid engines only and the summary reports delivery, not costs', () => {
   let state = { projects: [{ id: 'a', budget: { dailyCalls: 2 } }], agents: [], usage: [] };

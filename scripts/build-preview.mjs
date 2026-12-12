@@ -7,7 +7,7 @@ import { previewSeed } from './preview-seed.mjs';
 const modules = ['vendor/idiomorph', 'markdown', 'visual', 'ui', 'memory-view', 'missions', 'dashboard', 'forms', 'app'];
 const [html, css, favicon, adapter, delivery, lessonAnalysis, ask, ...sources] = await Promise.all([
   'public/index.html', 'public/style.css', 'public/favicon.svg', 'scripts/preview-adapter.js',
-  'dev/delivery.mjs', 'lesson-analysis.mjs', 'routes/ask.mjs',
+  'dev/delivery.mjs', 'core/lesson-analysis.mjs', 'routes/ask.mjs',
   ...modules.map(name => 'public/' + name + '.js'),
 ].map(path => readFile(path, 'utf8')));
 const withoutImports = text => text.replace(/^(?:import|export) \{[^\n]+\}[^\n]*;\n/gm, '');

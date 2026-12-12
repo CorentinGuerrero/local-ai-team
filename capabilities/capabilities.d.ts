@@ -1,4 +1,4 @@
-import type { JournalEntry, Lesson, WorkContext } from '../types.mjs';
+import type { JournalEntry, Lesson, WorkContext } from '../core/types.mjs';
 
 export interface ProposalInput {
   title: string;

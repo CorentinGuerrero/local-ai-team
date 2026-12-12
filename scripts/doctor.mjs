@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { containerEngine } from '../dev/containers.mjs';
-import { command } from '../process.mjs';
+import { command } from '../core/process.mjs';
 
 /** @type {[title: string, file: string, args: string[], next: string][]} */
 const checks = [

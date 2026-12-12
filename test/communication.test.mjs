@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { aiTics } from '../communication/communication.mjs';
 import { capabilityMethods } from '../sandbox.mjs';
-import { openStateStore } from '../storage.mjs';
+import { openStateStore } from '../core/storage.mjs';
 
 test('the writing check flags em dashes and phrases to avoid', () => {
   assert.deepEqual(aiTics('Un outil — vraiment — utile. Dans un monde où tout va vite, c’est un game changer.'),

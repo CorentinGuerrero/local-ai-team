@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createNotifier } from '../notify.mjs';
+import { createNotifier } from '../core/notify.mjs';
 
 test('notifications pass values as osascript arguments, post the webhook once per event and stay off when disabled', async () => {
   const runs = [];

@@ -1,6 +1,6 @@
 import { remoteGithub, ensureLabel, proposalLabel, publishIssue } from '../dev/github.mjs';
-import { command } from '../process.mjs';
-import { hasDev } from '../project-modules.mjs';
+import { command } from '../core/process.mjs';
+import { hasDev } from '../core/project-modules.mjs';
 
 export function analysesActions({ clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, scopedRepos, launch, discussionTurns, discussionBusy, addJournal, sendIssue, recoverableProposals, issueDraft, launchingDrafts, launchDraft, onDecision = undefined }) {
   return {

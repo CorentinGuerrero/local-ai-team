@@ -1,11 +1,11 @@
-import { hasDev, isAssistant, parseModules } from '../project-modules.mjs';
+import { hasDev, isAssistant, parseModules } from '../core/project-modules.mjs';
 import { randomUUID } from 'node:crypto';
 import { rm, mkdir, rmdir } from 'node:fs/promises';
 import { basename, isAbsolute, join } from 'node:path';
 import { diagnostics } from '../scripts/doctor.mjs';
 import { gitRoot } from '../runner.mjs';
 import { githubOrigin } from '../dev/git.mjs';
-import { command } from '../process.mjs';
+import { command } from '../core/process.mjs';
 import { createRepository, linkGithub, projectsDir, repoSlug } from '../dev/local-repo.mjs';
 
 // A repository created by Local AI Team, as recorded on the project: local until it has a GitHub origin.

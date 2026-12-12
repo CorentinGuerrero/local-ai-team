@@ -1,7 +1,7 @@
 // Test command of a repository whose tests are not configured, deduced from the files of a commit.
 import { createHash } from 'node:crypto';
 import { localGit } from './git.mjs';
-import { command as run } from '../process.mjs';
+import { command as run } from '../core/process.mjs';
 
 /**
  * Official images the tests may fall back to when a tool is missing on this machine, with the tool, its

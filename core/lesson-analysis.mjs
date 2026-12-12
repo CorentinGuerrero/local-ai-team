@@ -1,4 +1,4 @@
-import { isMerged } from './dev/delivery.mjs';
+import { isMerged } from '../dev/delivery.mjs';
 
 /** @param {import('./types.mjs').Lesson} lesson */
 export const activeLesson = lesson => lesson.status === 'accepted' && !lesson.replacedBy;

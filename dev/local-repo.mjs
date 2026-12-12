@@ -3,7 +3,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { githubOrigin, localGit, revisionPattern } from './git.mjs';
-import { command } from '../process.mjs';
+import { command } from '../core/process.mjs';
 
 export const repoNamePattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
 

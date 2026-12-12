@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { develop, review } from '../dev/development.mjs';
-import { awakeTimeout, keepAwake } from '../process.mjs';
-import { withUsage } from '../usage.mjs';
+import { awakeTimeout, keepAwake } from '../core/process.mjs';
+import { withUsage } from '../core/usage.mjs';
 import { prepareRevision, repoBase } from '../dev/git.mjs';
 import { checkoutPull } from '../dev/review-context.mjs';
 

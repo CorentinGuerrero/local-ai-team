@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { moduleEnabled } from '../project-modules.mjs';
+import { moduleEnabled } from '../core/project-modules.mjs';
 
 // Starting team of the assistant: one agent in code mode and its three routines. Activated once an account is connected.
 export const assistantRoutines = Object.freeze([

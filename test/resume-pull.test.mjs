@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
-import { openStateStore } from '../storage.mjs';
+import { openStateStore } from '../core/storage.mjs';
 
 test('a mission with an open PR resumes after a restart and keeps its review actions after an interrupted pass', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-resume-'));
