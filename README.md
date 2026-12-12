@@ -92,7 +92,7 @@ Avec le code mode, l’agent rassemble d’abord la matière utile (journal, mé
 
 ### Vidéos animées
 
-Dans **Communication → Publications → Créer une vidéo**, colle ton texte. Sur un brouillon, utilise **Générer une vidéo animée** pour partir de sa dernière version.
+Dans **Communication → Publications → Créer une vidéo**, donne une idée en une phrase ou laisse le champ vide avec **Idée ou carte blanche**. L’agent choisit un angle et propose les scènes et les animations à partir des informations du projet. Si ton texte est déjà écrit, choisis **Texte déjà rédigé**. Sur un brouillon, utilise **Générer une vidéo animée** pour partir de sa dernière version.
 
 - **Sans modèle** par défaut, le découpage reprend le carrousel à jour ou sélectionne jusqu’à huit passages du texte. Il privilégie le début et la fin. Pour maîtriser le découpage, écris une phrase courte par ligne.
 - **Avec un agent** autorisé à préparer les publications, utilise Claude Code, Codex, Copilot ou Ollama. Le modèle peut être remplacé pour cette vidéo uniquement. Le texte, la consigne et le ton sont transmis au moteur choisi. Si la charte automatique manque, l’app peut aussi consulter le site et demander une palette. L’éditeur signale un scénario complété ou remplacé à partir du texte source. Relis les faits et les chiffres.

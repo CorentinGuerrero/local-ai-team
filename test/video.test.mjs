@@ -178,3 +178,32 @@ test('website branding retains only a known visual topic and projects can pin or
   assert.equal(reset.siteTopic, undefined);
   assert.throws(() => brandFrom({ mode: 'auto', videoTheme: '../x' }, {}, clean), /inconnu/);
 });
+
+test('creative mode accepts an idea or a blank prompt and chooses a permitted project writer', async () => {
+  const local = { ...project, description: 'Un outil qui suit le parcours des colis.' };
+  const writer = { ...agent, id: 'writer', role: 'Communication' };
+  const context = { ...state, agents: [agent, { ...writer, id: 'other', project: 'o' }, writer],
+    posts: [{ status: 'published', project: 'o', text: 'Publication hors projet' }] };
+  for (const instruction of ['', 'Raconte une enquête autour d’un colis.']) {
+    const plan = await planVideo({ input: { sourceMode: 'creative', instruction }, project: local, state: context,
+      prompt: async (chosen, brief, { schema }) => {
+        assert.equal(chosen.id, 'writer');
+        assert.ok(brief.includes('Un outil qui suit le parcours des colis.'));
+        assert.ok(brief.includes(instruction));
+        assert.ok(!brief.includes('Publication hors projet'));
+        assert.ok(schema.properties.scenes.items.properties.style.enum.includes('parcel'));
+        return JSON.stringify({ theme: 'trace', scenes: [
+          { title: 'Une piste', text: 'Imagine un colis dont tu cherches le parcours.', style: 'parcel' },
+          { title: 'Le trajet', text: 'Tu rassembles les événements pour retrouver son trajet.', style: 'route' },
+          { title: 'À toi de jouer', text: 'Quelle piste suivrais-tu en premier ?', style: '../file' },
+        ] });
+      } });
+    assert.equal(plan.mode, 'creative');
+    assert.equal(plan.suggestion, 'trace');
+    assert.deepEqual(plan.scenes.map(s => s.style), ['parcel', 'route', undefined]);
+  }
+  await assert.rejects(planVideo({ input: { sourceMode: 'creative' }, project: local, state: context,
+    prompt: async () => '{}' }), /scénario exploitable/);
+  await assert.rejects(planVideo({ input: { sourceMode: 'creative' }, project: local, state: { ...context, agents: [] } }),
+    /Ajoute un agent/);
+});

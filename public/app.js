@@ -582,6 +582,15 @@ async function saveIssueDecision(control) {
   }
 }
 document.addEventListener('change', async event => {
+  if (view.activeForm?.action === 'videoPlan' && event.target.name === 'sourceMode') {
+    const form = event.target.form;
+    const creative = event.target.value === 'creative';
+    form.querySelector('[data-video-text]').hidden = creative;
+    form.querySelector('[data-video-creative]').hidden = !creative;
+    form.elements.agent.options[0].textContent = creative ? 'Choisi automatiquement' : 'Découper mon texte · sans modèle';
+    form.querySelector('button[type="submit"]').textContent = creative ? 'Proposer une vidéo' : 'Préparer le scénario';
+    view.activeForm.submit = form.querySelector('button[type="submit"]').textContent;
+  }
   if (view.activeForm?.action === 'videoPlan' && event.target.name === 'agent') {
     dialog.querySelector('[data-video-direction]').hidden = !event.target.value;
   }
