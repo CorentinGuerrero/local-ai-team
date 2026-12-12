@@ -100,3 +100,11 @@ test('a recent Google connection warns of the 7-day cut of apps left in Testing'
   view.project.accounts[0].connected = new Date(Date.now() - 8 * 86_400_000).toISOString();
   assert.doesNotMatch(accountsPage(), /Google coupera/);
 });
+
+test('draft cards render the text and both local visual formats', () => {
+  reset();
+  view.project = { ...project, modules:['communication'] };
+  view.page = 'communication';
+  view.state.posts = [{ id:'post',project:'p',format:'post',title:'Un test',text:'Corps du brouillon',status:'review' }];
+  assert.match(otherPage(),/Corps du brouillon[\s\S]*post-image[\s\S]*post-carousel/);
+});

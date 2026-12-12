@@ -189,4 +189,9 @@ function toast(message, error = false) {
   timer = setTimeout(() => { box.hidden = true; }, 4500);
 }
 
+function visualTools(id) {
+  return '<div class="visual-tools">' + button('Image', 'post-image', '', 'secondary', id) + ' ' +
+    button('Carrousel', 'post-carousel', '', 'secondary', id) + '<div class="visual-preview" aria-live="polite"></div></div>';
+}
+export { visualTools };
 export { api, pageAliases, avatar, button, byId, chip, filesPanel, scriptPanel, memoryPanel, prose, paint, dateLabel, quotaNote, days, dialog, empty, engines, esc, heading, icon, isPreview, items, jobAgent, modelSuggestions, modes, pages, moduleLabels, modulesOf, hasDev, pageGroups, workspaceRoute, workspaceById, inboxItems, removeButton, responseBody, roleScripts, route, runLabels, section, taskLabels, testScripts, toast, view };

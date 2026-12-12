@@ -1,3 +1,4 @@
+import { visualTools } from './ui.js';
 import { detailRoute, discussionTurns } from './missions.js';
 import { api, button, byId, chip, dateLabel, filesPanel, scriptPanel, memoryPanel, prose, quotaNote, days, dialog, engines, esc, icon, isPreview, items, jobAgent, modelSuggestions, modes, removeButton, roleScripts, route, hasDev, moduleLabels, modulesOf, view } from './ui.js';
 
@@ -668,7 +669,7 @@ function detail(action, id) {
       (draft.reason ? '<p class="note">' + esc(draft.reason) + '</p>' : '') +
       (draft.error ? '<p class="form-error">' + esc(draft.error) + '</p>' : '') + '</div>';
   }).join('');
-  show(source.title, jobAgent(source.agent)?.name || 'Résultat de mission', (source.confidential ? '<p class="note">Constat de sécurité confidentiel · boîte de réception locale</p>' : '') + prose(source.text) + memoryPanel(items('runs').find(run => run.id === source.run)?.memoryUsed) + filesPanel(items('runs').find(run => run.id === source.run)?.files) + scriptPanel(items('runs').find(run => run.id === source.run)?.script) +
+  show(source.title, jobAgent(source.agent)?.name || 'Résultat de mission', (source.confidential ? '<p class="note">Constat de sécurité confidentiel · boîte de réception locale</p>' : '') + prose(source.text) + (source.post ? visualTools(source.post) : '') + memoryPanel(items('runs').find(run => run.id === source.run)?.memoryUsed) + filesPanel(items('runs').find(run => run.id === source.run)?.files) + scriptPanel(items('runs').find(run => run.id === source.run)?.script) +
     (draftRows ? '<section class="issue-triage" data-proposal="' + esc(id) + '"><h3>Propositions d’issues</h3>' + draftRows + '</section>' : '') +
     (created.length ? '<section class="issue-triage" data-proposal="' + esc(id) + '"><h3>Issues créées par l’agent</h3>' +
       '<p class="note">Les choix sont enregistrés dans Local AI Team. Les issues restent ouvertes sur GitHub.</p>' +
