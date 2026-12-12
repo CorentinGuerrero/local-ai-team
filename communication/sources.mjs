@@ -1,3 +1,4 @@
+import { videoTopic } from './video/style.mjs';
 import { get } from 'node:https';
 import { lookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
@@ -186,7 +187,9 @@ export async function importBrand(site, load = download) {
   const logo = await findLogo(body, url, load);
   try {
     const brand = detectBrand(body, styles.join('\n'));
-    return logo ? { ...brand, logo } : brand;
+    // Keep only a known topic from the public page, never its raw text or instructions.
+    const siteTopic = videoTopic(pageText(body).slice(0, 1500));
+    return { ...brand, ...(logo ? { logo } : {}), ...(siteTopic ? { siteTopic } : {}) };
   } catch (error) {
     if (logo) return { logo };
     throw error;

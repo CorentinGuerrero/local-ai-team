@@ -90,6 +90,21 @@ Le module Communication prépare des brouillons. **Il ne publie rien sur LinkedI
 
 Avec le code mode, l’agent rassemble d’abord la matière utile (journal, mémoire, exemples) par un script, puis rédige à partir de ce résumé.
 
+### Vidéos animées
+
+Dans **Communication → Publications → Créer une vidéo**, colle ton texte. Sur un brouillon, utilise **Générer une vidéo animée** pour partir de sa dernière version.
+
+- **Sans modèle** par défaut, le découpage reprend le carrousel à jour ou sélectionne jusqu’à huit passages du texte. Il privilégie le début et la fin. Pour maîtriser le découpage, écris une phrase courte par ligne.
+- **Avec un agent** autorisé à préparer les publications, utilise Claude Code, Codex, Copilot ou Ollama. Le modèle peut être remplacé pour cette vidéo uniquement. Le texte, la consigne et le ton sont transmis au moteur choisi. Si la charte automatique manque, l’app peut aussi consulter le site et demander une palette. L’éditeur signale un scénario complété ou remplacé à partir du texte source. Relis les faits et les chiffres.
+- **Univers visuel** dans la charte du projet ou directement dans l’éditeur pour une seule vidéo. L’app interprète la consigne de mise en scène, même sans modèle. Essaie « Suivre un colis, sans robots » ou « Un univers minimaliste ». En mode automatique, elle utilise des mots-clés du texte, du nom, de la description, de l’adresse du site et du contexte renseigné. Lors d’un import de charte, elle peut aussi retenir un thème détecté dans le texte de la page. Un agent peut suggérer un thème si le contexte ne suffit pas. L’éditeur indique la sélection avant le montage.
+- **Animations** choisies parmi neuf univers prédéfinis. Les robots sont réservés à Local AI Team ou à un choix explicite. Pour un sujet inconnu, l’app utilise des formes abstraites. Le choix manuel d’une animation est prioritaire pour sa scène. Les variantes conservent l’univers du premier montage.
+- **Montage** sur la machine du service, avec les couleurs et le logo du projet quand ils sont disponibles. Ajuste les titres et les phrases, déplace les scènes et laisse le moteur choisir les animations ou choisis-les toi-même. Écoute les extraits des six voix françaises ou sélectionne **Sans voix**. La musique est indépendante.
+- **Export** MP4 portrait 1080 × 1350 à 30 images/s avec sous-titres intégrés et fichier SRT séparé. Le minutage suit chaque scène, puis estime les intervalles des phrases longues. Limites de 9 scènes, 150 secondes et un seul rendu simultané. L’interface permet de suivre le rendu, l’annuler, le reprendre ou créer une variante. Aucune publication automatique.
+
+Pour activer le montage sur macOS ou Linux, installe `uv`, `curl` et FFmpeg avec libx264 sur la machine du service. Depuis la racine du dépôt, lance une fois `npm run video:setup`. Cette étape télécharge Python 3.12 et ses dépendances, Manrope, le modèle français Pocket TTS de Kyutai sans clonage et les voix. Recharge la page après installation. Ollama est facultatif.
+
+Le moteur est dans `video-engine/` sous le répertoire de données, configurable séparément par `LOCAL_AI_TEAM_VIDEO_ENGINE`. Les fichiers restent dans `videos/` sous le répertoire de données. Supprimer la vidéo ou son projet efface les exports associés.
+
 ### Code mode
 
 Dans l’assistant et le module Communication, un agent peut activer **Code mode** dans sa configuration. Au lieu de recevoir toutes les données dans son contexte, il écrit un court script JavaScript qui lit l’API de capacités, filtre et résume, puis renvoie seulement ce qui sert à la tâche. Pour trier 200 éléments, le modèle ne voit que les quelques lignes retenues.

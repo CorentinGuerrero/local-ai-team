@@ -92,6 +92,40 @@ function moduleField(current) {
 
 const advancedTimeout = data => '<details class="advanced"><summary>Options avancées</summary>' +
   field('timeoutMinutes', 'Délai maximal par appel au moteur · minutes', data.timeoutMinutes || '', { required: false, type: 'number', placeholder: '5' }) + '</details>';
+function videoSceneFields(scene = {}) {
+  return '<fieldset class="video-scene"><legend>Scène</legend>' +
+    '<label>Titre à l’écran<input name="sceneTitle" required maxlength="72" value="' + esc(scene.title) + '"></label>' +
+    '<label>Narration et sous-titres<textarea rows="2" name="sceneText" maxlength="180" required>' + esc(scene.text) + '</textarea></label>' +
+    select('sceneStyle', 'Animation', Object.entries(view.state.videoEngine.animations), scene.style || 'auto') +
+    '<div class="page-actions"><button type="button" class="btn secondary" data-action="scene-up">Monter</button>' +
+    '<button type="button" class="btn secondary" data-action="scene-down">Descendre</button>' +
+    '<button type="button" class="btn secondary" data-action="scene-remove">Retirer</button></div></fieldset>';
+}
+
+function voiceSample(voice) {
+  return '/api/video?' + new URLSearchParams({ project: view.project.id, voice });
+}
+
+function showVideoEditor({ scenes, mode, theme = 'auto', voice = 'estelle', music = true }) {
+  const hint = {
+    local: 'Découpage automatique du texte, sans agent.',
+    completed: 'L’agent a proposé une partie du scénario. Le texte source a servi à le compléter.',
+    fallback: 'Aucun scénario exploitable reçu de l’agent. Voici un découpage du texte original.',
+    agent: 'Scénario proposé par l’agent. Vérifie les faits avant de lancer le rendu.',
+  }[mode] || 'Cette version sera enregistrée séparément.';
+  show('Monter la vidéo', hint,
+    select('theme', 'Univers visuel de cette vidéo', Object.entries(view.state.videoEngine.themes), theme) +
+      '<p class="note">Le choix s’applique aux scènes en mode automatique. Les animations choisies à la main sont conservées.</p>' +
+    select('voice', 'Voix off', [...Object.entries(view.state.videoEngine.voices), ['none', 'Sans voix']], voice) +
+    '<audio controls preload="none" aria-label="Écouter la voix"' + (voice === 'none' ? ' hidden' : ' src="' + esc(voiceSample(voice)) + '"') + '></audio>' +
+    '<label class="check-field"><input type="checkbox" name="music"' + (music ? ' checked' : '') + '> Musique de fond</label>' +
+    '<p class="note">Portrait 4:5 · Sous-titres intégrés et fichier SRT · 9 scènes maximum</p>' +
+    '<div class="video-scenes">' + scenes.map(videoSceneFields).join('') + '</div>' +
+    '<button type="button" class="btn secondary" data-action="scene-add"' + (scenes.length >= 9 ? ' disabled' : '') + '>Ajouter une scène</button>',
+    { action: 'videoRender', submit: 'Générer le MP4' });
+  dialog.scrollTop = 0;
+}
+
 function openForm(action, id) {
   if ((action === 'run' || action === 'schedule') && !items('agents').length) {
     show('Ajoute un premier agent', 'Une mission doit être confiée à un agent.', button('Configurer un agent', 'agent', 'plus', 'primary'));
@@ -153,6 +187,38 @@ function openForm(action, id) {
         area('idea', 'Idée', '', 'Ex. Parler de la mémoire d’équipe : ce que les agents retiennent d’une mission à l’autre') +
         sourceFields() + (items('agents').length ? select('agent', 'Agent', [['', 'Choisi automatiquement'], ...items('agents').map(agent => [agent.id, agent.name + ' · ' + agent.role])], '', false) : ''),
         { action: 'postIdea', submit: 'Préparer le brouillon' });
+      break;
+    case 'post-video':
+    case 'video-edit': {
+      if (view.state.videoEngine?.ready && !view.state.videoEngine.themes) {
+        show('Mettre à jour la vidéo', 'Le service utilise encore la version précédente.', '<p>Relance Local AI Team avec <code>npm start</code>, puis recharge cette page pour activer les univers visuels.</p>');
+        break;
+      }
+      if (!view.state.videoEngine?.ready) {
+        show('Activer la vidéo', 'Sur la machine qui héberge Local AI Team', view.state.videoEngine
+          ? '<p>Installe uv, curl et FFmpeg avec libx264, puis lance <code>npm run video:setup</code> dans le projet. Recharge ensuite cette page.</p>'
+          : '<p>Redémarre le service avec <code>npm start</code>, puis recharge cette page.</p>');
+        break;
+      }
+      if (action === 'video-edit') {
+        const video = view.project.videos.find(v => v.id === id);
+        if (video) showVideoEditor(video);
+        break;
+      }
+      const agents = items('agents').filter(a => a.capabilities == null || a.capabilities.includes('posts'));
+      const post = items('posts').find(p => p.id === id);
+      show('Créer une vidéo animée', post ? 'À partir de « ' + post.title + ' »' : 'Colle ton texte, puis ajuste chaque scène avant le montage.',
+        (post ? '' : area('text', 'Texte de départ', '', 'Une idée par ligne ou un post complet…', 20000)) +
+        select('agent', 'Scénario', [['', 'Découper mon texte · sans modèle'], ...agents.map(a => [a.id, [a.name, engines[a.cli], a.model].filter(Boolean).join(' · ')])], '', false) +
+        '<div data-video-direction hidden>' + modelField('model', 'Modèle pour cette vidéo (facultatif)', '', 'agent', '') + '</div>' +
+        area('instruction', 'Consigne de mise en scène (facultatif)', '', 'Ex. Suivre le parcours d’un colis, sans robots.', 400) +
+        '<p class="note">La consigne aide à choisir l’univers visuel. Garde tes mots ou choisis un agent pour les reformuler. L’agent écrit les titres et les phrases. Les animations et le son sont créés localement.</p>',
+        { action: 'videoPlan', id, submit: 'Préparer le scénario' });
+      break;
+    }
+    case 'video-remove':
+      show('Supprimer cette vidéo ?', 'Le scénario, le MP4 et les sous-titres seront supprimés. Le brouillon reste disponible.', '',
+        { action: 'videoRemove', id, submit: 'Supprimer' });
       break;
     case 'post-edit': {
       const post = items('posts').find(item => item.id === id);
@@ -277,6 +343,7 @@ function openForm(action, id) {
         '<div hidden data-brand-logo><img width="100" alt="Logo détecté"><label class="check-field"><input type="checkbox" name="useSiteLogo"> Utiliser ce logo</label></div>' +
         (brand.logo ? '<label class="check-field"><input type="checkbox" name="removeLogo"> Retirer le logo actuel</label>' : '') + '</fieldset>' +
         '<div class="visual-preview" data-brand-preview aria-live="polite"></div>' +
+        (view.state.videoEngine?.themes ? select('videoTheme', 'Univers des vidéos du projet', Object.entries(view.state.videoEngine.themes), brand.videoTheme || 'auto') : '') +
         area('tone', 'Ton', brand.tone, 'Clair et factuel', 500) + area('avoid', 'Sujets à éviter', brand.avoid, '', 500), { action: 'brand', submit: 'Enregistrer la charte' });
       break;
     }
@@ -767,4 +834,4 @@ function detail(action, id) {
     (hasDev() ? button(source.confidential ? 'Préparer une correction confidentielle' : 'Passer au développement', 'task-code', 'changes', 'primary', id) : '') + '</div>');
 }
 
-export { area, detail, discussionRepoField, discussionTeamFields, field, loadPullRequests, modelField, modelOptions, openForm, select, show, toggleManualPullNumber };
+export { area, detail, discussionRepoField, discussionTeamFields, field, loadPullRequests, modelField, modelOptions, openForm, select, show, toggleManualPullNumber, videoSceneFields, voiceSample, showVideoEditor };

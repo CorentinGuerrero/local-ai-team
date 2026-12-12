@@ -246,6 +246,7 @@ function postCard(post) {
     (post.url ? '<p><a class="text-link" href="' + esc(post.url) + '" target="_blank" rel="noreferrer">Voir la publication' + icon('arrow') + '</a></p>' : '') +
     '<div class="form-actions wrap">' + button('Copier', 'post-copy', '', 'secondary', post.id) +
     (post.format !== 'release' && post.status !== 'published' ? '<a class="btn secondary" href="https://www.linkedin.com/feed/?shareActive=true" target="_blank" rel="noreferrer">Ouvrir LinkedIn</a>' : '') +
+    (!isPreview ? button('Générer une vidéo animée', 'post-video', 'play', 'secondary', post.id) : '') +
     (!isPreview && !post.campaign ? button('Créer une campagne', 'campaign', '', 'secondary', post.id) : '') +
     (review || kept ? button('Modifier', 'post-edit', 'edit', 'secondary', post.id) : '') +
     (review ? button('Écarter', 'post-dismiss', '', 'secondary', post.id) + button('Garder', 'post-keep', 'check', 'primary', post.id) : '') +
@@ -263,12 +264,36 @@ function brandPanel() {
       : brand.mode !== 'auto' ? 'Personnalisée' : brand.origin === 'agent' ? 'Choisie par l’agent' : 'Déduite de ' + brand.origin) + '</small></span>' +
     button(ready ? 'Modifier' : 'Régler la charte', 'brand', 'edit', 'secondary') + '</section>';
 }
+function videoPanel() {
+  const videos = view.project.videos || [];
+  if (isPreview || !videos.length) return '';
+  const engine = view.state.videoEngine;
+  return '<h2 class="section-title">Vidéos · ' + videos.length + '</h2>' + videos.map(video => {
+    const { id, status, voice } = video;
+    const url = format => esc('/api/video?' + new URLSearchParams({ project: view.project.id, id, format }));
+    const done = status === 'ready';
+    const progress = engine?.progress?.[id] || 0;
+    return '<article class="panel standalone video-card">' +
+      (done ? '<video controls preload="metadata" playsinline aria-label="' + esc(video.title) + '" src="' + url('mp4') + '"></video>' : '') +
+      '<div><h3>' + esc(video.title) + '</h3><p class="note">' + esc(dateLabel(video.date)) + ' · ' +
+      (engine?.themes?.[video.theme] ? esc(engine.themes[video.theme]) + ' · ' : '') + esc(engine?.voices[voice] || 'Sans voix') + (video.music ? ' · Musique' : '') + '</p>' +
+      (status === 'running' ? '<p>Montage en cours · ' + progress + ' %</p><progress max="100" value="' + progress + '"></progress>' +
+        button('Annuler le rendu', 'video-cancel', '', 'secondary', id)
+        : (done ? '' : '<p class="form-error">' + esc(video.error) + '</p>') + '<div class="page-actions">' +
+        (done ? '<a class="btn primary" href="' + url('mp4') + '&amp;download=1" download>MP4</a>' +
+          '<a class="btn secondary" href="' + url('srt') + '&amp;download=1" download>Sous-titres SRT</a>' : '') +
+        button(done ? 'Créer une variante' : 'Reprendre', 'video-edit', 'edit', 'secondary', id) +
+        button('Supprimer', 'video-remove', '', 'secondary', id) + '</div>') + '</div></article>';
+  }).join('');
+}
 function communicationPage() {
   const posts = items('posts');
   const by = (...statuses) => posts.filter(post => statuses.includes(post.status));
   const writing = by('drafting', 'failed');
   const group = (title, list) => list.length ? '<h2 class="section-title">' + esc(title) + ' · ' + list.length + '</h2>' + list.map(postCard).join('') : '';
-  return heading('Communication', communicationIntro, isPreview ? '' : button('Noter une idée', 'post-idea', 'plus', 'primary') + button('Campagne', 'campaign', 'plus', 'secondary')) + brandPanel() +
+  return heading('Communication', communicationIntro, isPreview ? '' : '<div class="page-actions">' +
+    button('Noter une idée', 'post-idea', 'plus', 'primary') + button('Créer une vidéo', 'post-video', 'play') +
+    button('Campagne', 'campaign', 'plus') + '</div>') + brandPanel() + videoPanel() +
     (writing.length ? '<section class="panel standalone"><div class="rows">' + writing.map(post => '<div class="data-row"><span class="tile lilac">' + icon('chat') +
       '</span><span class="row-text"><strong>' + esc(post.idea || post.source?.title || postFormats[post.format]) + '</strong><small>' + esc(postFormats[post.format]) +
       (post.error ? ' · ' + esc(post.error) : ' · rédaction en cours') + '</small></span>' +

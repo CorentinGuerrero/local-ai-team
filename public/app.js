@@ -1,7 +1,7 @@
 import { brandReady, listMatcher } from './ui.js';
 import { coverOf, showBrand, showVisual } from './visual.js';
 import { firstVisit, otherPage, overview, sidebar, topbar } from './dashboard.js';
-import { area, detail, discussionRepoField, discussionTeamFields, field, loadPullRequests, modelField, modelOptions, openForm, select, show, toggleManualPullNumber } from './forms.js';
+import { area, detail, discussionRepoField, discussionTeamFields, field, loadPullRequests, modelField, modelOptions, openForm, select, show, toggleManualPullNumber, videoSceneFields, voiceSample, showVideoEditor } from './forms.js';
 import { memoryPage } from './memory-view.js';
 import { detailRoute, discussionDrafts, discussionPage, objectivePage, taskDetail } from './missions.js';
 import { api, button, engines, pageAliases, byId, dialog, esc, heading, icon, isPreview, items, jobAgent, pages, paint, pageGroups, workspaceRoute, workspaceById, hasDev, responseBody, roleScripts, route, testScripts, toast, view } from './ui.js';
@@ -214,6 +214,23 @@ document.addEventListener('click', async event => {
   const { action, id } = target.dataset;
   try {
     if (action === 'welcome') return await welcome();
+    if (action === 'video-cancel') {
+      await api({ action: 'videoCancel', project: view.project.id, id });
+      return await refresh();
+    }
+    if (action.startsWith('scene-')) {
+      const list = dialog.querySelector('.video-scenes');
+      const row = target.closest('.video-scene');
+      if (action === 'scene-add' && list.childElementCount < 9) {
+        list.insertAdjacentHTML('beforeend', videoSceneFields());
+        list.lastElementChild.querySelector('input').focus();
+      }
+      if (action === 'scene-remove' && list.childElementCount > 1) row.remove();
+      if (action === 'scene-up' && row.previousElementSibling) row.previousElementSibling.before(row);
+      if (action === 'scene-down' && row.nextElementSibling) row.nextElementSibling.after(row);
+      dialog.querySelector('[data-action="scene-add"]').disabled = list.childElementCount >= 9;
+      return;
+    }
     if (['draft-saved', 'draft-launch', 'draft-pending'].includes(action)) {
       const proposalId = target.closest('[data-proposal]').dataset.proposal;
       target.disabled = true;
@@ -392,6 +409,8 @@ document.addEventListener('click', async event => {
           preview.hidden = false;
         }
         if (brand.logo) fields.useSiteLogo.checked = true;
+        form.dataset.topic = brand.siteTopic || '';
+        form.dataset.topicSite = fields.site.value.trim();
         previewBrand(form);
         note.textContent = 'Détection indicative · ' + [brand.background, brand.accent, brand.font, brand.logo && 'logo'].filter(Boolean).join(' · ') + '. Vérifie avant d’enregistrer.';
       } catch (error) { note.textContent = error.message; }
@@ -563,6 +582,18 @@ async function saveIssueDecision(control) {
   }
 }
 document.addEventListener('change', async event => {
+  if (view.activeForm?.action === 'videoPlan' && event.target.name === 'agent') {
+    dialog.querySelector('[data-video-direction]').hidden = !event.target.value;
+  }
+  if (view.activeForm?.action === 'videoRender' && event.target.name === 'voice') {
+    const sample = dialog.querySelector('audio');
+    sample.pause();
+    sample.hidden = event.target.value === 'none';
+    if (sample.hidden) sample.removeAttribute('src');
+    else sample.src = voiceSample(event.target.value);
+    sample.load();
+    return;
+  }
   if (view.activeForm?.action === 'repoTest' && event.target.form?.id === 'action-form' && event.target.name === 'mode') {
     const local = event.target.value === 'local';
     event.target.form.querySelector('[data-container-test]').hidden = local;
@@ -797,6 +828,16 @@ document.addEventListener('submit', async event => {
   if (errorBox) errorBox.hidden = true;
   try {
     const { pullRequest, ...values } = Object.fromEntries(new FormData(form));
+    if (config.action === 'videoPlan') submit.textContent = 'Préparation en cours…';
+    if (config.action === 'videoRender') {
+      values.scenes = [...form.querySelectorAll('.video-scene')].map(row => ({
+        title: row.querySelector('input').value, text: row.querySelector('textarea').value, style: row.querySelector('select').value,
+      }));
+      delete values.sceneTitle;
+      delete values.sceneText;
+      delete values.sceneStyle;
+      values.music = values.music === 'on';
+    }
     if (config.action === 'welcome') {
       values.modules = new FormData(form).getAll('profiles');
       values.team = [...form.querySelectorAll('[data-team]:not([hidden]) [data-member]')].filter(row => row.querySelector('input').checked)
@@ -806,6 +847,7 @@ document.addEventListener('submit', async event => {
     if (config.action === 'campaign') values.formats = new FormData(form).getAll('formats');
     if (config.kind === 'pull' && pullRequest && pullRequest !== 'manual') values.number = pullRequest;
     if (config.action === 'brand') {
+      if (form.dataset.topicSite === values.site.trim()) values.siteTopic = form.dataset.topic;
       const siteLogo = values.useSiteLogo && !values.logo?.size && !values.removeLogo
         ? form.querySelector('[data-brand-logo] img') : null;
       delete values.useSiteLogo;
@@ -832,6 +874,10 @@ document.addEventListener('submit', async event => {
     }
     if (config.action === 'contextDraft') submit.textContent = 'Lecture et analyse en cours…';
     const result = await api({ ...values, ...config, project: config.targetProject || view.project?.id });
+    if (config.action === 'videoPlan') {
+      if (dialog.open && form.isConnected) showVideoEditor(result);
+      return;
+    }
     if (config.action === 'contextDraft') {
       await refresh();
       // Closed meanwhile: the sources are kept, the analysis can be started again.
@@ -874,6 +920,8 @@ document.addEventListener('submit', async event => {
     else if (config.action === 'taskCompare') toast(missionToast(result.id, 'tasks'));
     else if (config.action === 'objectiveApprove') location.hash = detailRoute('mission', result.id);
     else if (['postIdea','campaign'].includes(config.action)) { location.hash = 'communication'; toast('Idée notée : le brouillon est en rédaction.'); }
+    else if (config.action === 'videoRender') toast('Montage lancé. Tu peux suivre son avancement dans Communication.');
+    else if (config.action === 'videoRemove') toast('Vidéo supprimée.');
     else if (config.action === 'postRelease') toast('Release publiée sur GitHub.');
     else if (config.action === 'prepareAssistant') {
       location.hash = workspaceRoute(result.routines ? 'schedules' : 'accounts');
@@ -899,6 +947,7 @@ document.addEventListener('submit', async event => {
     } else toast(error.message, true);
   } finally {
     if (config.action === 'contextDraft') submit.textContent = 'Analyser';
+    if (config.action === 'videoPlan') submit.textContent = config.submit;
     submit.disabled = false;
   }
 });
@@ -972,4 +1021,4 @@ function follow() {
   } else setInterval(markStale, 2500);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void applyRemoteState(); });
-dialog.addEventListener('close', () => { void applyRemoteState(); });
+dialog.addEventListener('close', () => { dialog.querySelector('audio')?.pause(); void applyRemoteState(); });
