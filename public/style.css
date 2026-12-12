@@ -463,5 +463,15 @@ a.data-row { color: inherit; text-decoration: none; }
 .visual-strip canvas { flex:none; width:min(82%,300px); height:auto; border-radius:12px; scroll-snap-align:start; }
 .visual-preview.landscape canvas { width:min(92%,520px); }
 .post-card > .visual-tools { padding-inline:18px; margin-top:12px; }
+.brand-panel { display:flex; align-items:center; flex-wrap:wrap; gap:10px; padding:14px 18px; }
+.brand-panel img { max-width:90px; max-height:32px; }
+.brand-panel .row-text { flex:1 1 180px; }
+.swatch { width:28px; height:28px; flex:none; }
+.brand-fields { border:0; margin:0; padding:0; display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.brand-fields > :not([hidden]):nth-of-type(n+3) { grid-column:1 / -1; }
+.brand-fields legend { font-weight:700; margin-bottom:8px; }
+.brand-fields input[type="color"] { height:44px; padding:5px; cursor:pointer; }
+.brand-fields[hidden] { display:none; }
+.visual-strip.brand-sample canvas { width:130px; }
 .slides-form { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
 .slides-form input { flex:1 1 220px; }

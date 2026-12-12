@@ -1,9 +1,38 @@
-import { coverOf, showVisual } from './visual.js';
+import { brandReady } from './ui.js';
+import { coverOf, showBrand, showVisual } from './visual.js';
 import { firstVisit, otherPage, overview, sidebar, topbar } from './dashboard.js';
 import { area, detail, discussionRepoField, discussionTeamFields, field, loadPullRequests, modelField, modelOptions, openForm, select, show, toggleManualPullNumber } from './forms.js';
 import { memoryPage } from './memory-view.js';
 import { detailRoute, discussionDrafts, discussionPage, objectivePage, taskDetail } from './missions.js';
 import { api, button, engines, pageAliases, byId, dialog, esc, heading, icon, isPreview, items, jobAgent, pages, paint, pageGroups, workspaceRoute, workspaceById, hasDev, responseBody, roleScripts, route, testScripts, toast, view } from './ui.js';
+
+/** Paints the slides named by "run:<id>:<format>" or "inbox:<id>:<format>". */
+async function showDeck(target, key) {
+  const [kind, id, format] = key.split(':');
+  const item = view.state[kind === 'run' ? 'runs' : 'inbox'].find(entry => entry.id === id);
+  if (item) await showVisual(target, workspaceById(item.project) || view.project, item.deck || item.discussion.deck, { format });
+}
+new MutationObserver(() => {
+  for (const panel of document.querySelectorAll('.visual-preview[data-auto]:empty')) {
+    panel.textContent = 'Mise en page des slides…';
+    showDeck(panel, panel.dataset.auto).catch(error => { panel.textContent = 'Slides non affichées : ' + error.message; });
+  }
+  const preview = document.querySelector('[data-brand-preview]:empty');
+  if (preview) previewBrand(preview.closest('form'));
+}).observe(document.body, { childList: true, subtree: true });
+
+function previewBrand(form) {
+  const fields = form.elements;
+  const auto = fields.mode.value === 'auto';
+  form.querySelector('[data-brand]').hidden = auto;
+  const panel = form.querySelector('[data-brand-preview]');
+  const saved = view.project.brand || {};
+  if (auto && !brandReady(saved)) { panel.textContent = 'L’identité sera visible dès le premier visuel.'; return; }
+  const detected = fields.useSiteLogo.checked && form.querySelector('[data-brand-logo] img').src;
+  const brand = auto ? saved : { background: fields.background.value, accent: fields.accent.value, font: fields.font.value,
+    logo: detected || (fields.removeLogo?.checked ? undefined : saved.logo) };
+  showBrand(panel, { ...view.project, brand }).catch(error => { panel.textContent = error.message; });
+}
 
 const projectKey = 'local-ai-team-project';
 
@@ -180,8 +209,12 @@ document.addEventListener('click', async event => {
       const post = items('posts').find(item => item.id === id);
       await showVisual(target, view.project, action === 'post-image' ? coverOf(post) : post.deck, { single: action === 'post-image' });
     }
-    else if (action === 'deck-view') {
-      await showVisual(target, view.project, items('inbox').find(item => item.id === id).deck, { format: 'landscape' });
+    else if (action === 'deck-view') await showDeck(target, id);
+    else if (action === 'discussion-slides') {
+      target.disabled = true;
+      const result = await api({ action: 'proposeSlides', project: view.project.id, id });
+      await refresh();
+      detail('proposal', result.id);
     }
     else if (action === 'post-slides') {
       const instruction = target.closest('.visual-tools').querySelector('[data-slides-instruction]')?.value || '';
@@ -301,12 +334,15 @@ document.addEventListener('click', async event => {
       preview.querySelector('img').removeAttribute('src');
       note.textContent = 'Lecture du site et de ses styles…';
       try {
-        const brand = await api({ action: 'importBrand', project: view.project?.id, site: fields.brandSite.value.trim() });
+        const brand = await api({ action: 'importBrand', project: view.project?.id, site: fields.site.value.trim() });
+        fields.mode.value = 'manual';
         for (const key of ['background', 'accent', 'font']) if (brand[key]) fields[key].value = brand[key];
         if (brand.logo) {
           preview.querySelector('img').src = brand.logo;
           preview.hidden = false;
         }
+        if (brand.logo) fields.useSiteLogo.checked = true;
+        previewBrand(form);
         note.textContent = 'Détection indicative · ' + [brand.background, brand.accent, brand.font, brand.logo && 'logo'].filter(Boolean).join(' · ') + '. Vérifie avant d’enregistrer.';
       } catch (error) { note.textContent = error.message; }
       finally { target.disabled = false; }
@@ -520,7 +556,7 @@ document.addEventListener('change', async event => {
     return;
   }
   if (event.target.name === 'profiles') event.target.closest('fieldset').querySelector('[data-team]').hidden = !event.target.checked;
-  if (event.target.name === 'module-communication') event.target.form.querySelector('[data-brand]').hidden = !event.target.checked;
+  if (event.target.form?.querySelector('[data-brand-preview]')) previewBrand(event.target.form);
   if (event.target.name === 'module-dev') {
     const form = event.target.form;
     form.querySelector('[data-dev-mode]')?.toggleAttribute('hidden', !event.target.checked);
@@ -683,8 +719,7 @@ document.addEventListener('submit', async event => {
     if (config.action === 'agent' && view.project.catalog) values.capabilities = new FormData(form).getAll('capabilities');
     if (config.action === 'campaign') values.formats = new FormData(form).getAll('formats');
     if (config.kind === 'pull' && pullRequest && pullRequest !== 'manual') values.number = pullRequest;
-    if (config.action === 'project') {
-      delete values.brandSite;
+    if (config.action === 'brand') {
       const siteLogo = values.useSiteLogo && !values.logo?.size && !values.removeLogo
         ? form.querySelector('[data-brand-logo] img') : null;
       delete values.useSiteLogo;
@@ -704,6 +739,8 @@ document.addEventListener('submit', async event => {
         bitmap.close();
         values.logo = canvas.toDataURL();
       } else delete values.logo;
+    }
+    if (config.action === 'project') {
       values.modules = ['dev', 'communication', 'assistant'].filter(module => values['module-' + module] === 'on');
       if (!values.modules.includes('dev')) values.source = 'none';
     }

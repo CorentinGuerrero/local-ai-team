@@ -2,6 +2,7 @@
 // happened in the project (merged PRs marked "to announce") or from ideas the person notes.
 // Nothing is published to LinkedIn; a GitHub release is created only for a kept release note.
 import { collectSources } from './sources.mjs';
+import { ensureBrand } from './brand.mjs';
 import { designDeck } from './slides.mjs';
 import { randomUUID } from 'node:crypto';
 import { gatherWithScript } from '../agents/code-mode.mjs';
@@ -134,7 +135,7 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
       const slides = {};
       if (post.visual === 'carousel') {
         try {
-          slides.deck = await designDeck({ agent, project, title: draft.title, text: finalText(draft), prompt });
+          slides.deck = await designDeck({ agent, project: await ensureBrand({ project, agent, commit, urls: [post.sources?.pages, post.idea], prompt }), title: draft.title, text: finalText(draft), prompt });
           slides.deckText = finalText(draft);
         } catch (error) { slides.deckError = error.message.slice(0, 500); }
       }
@@ -202,7 +203,8 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
       designing.add(id);
       try {
         const content = finalText(post);
-        const deck = await designDeck({ agent, project, title: post.title, text: content, previous: instruction ? post.deck : undefined, instruction, prompt });
+        const branded = await ensureBrand({ project, agent, commit, urls: [post.sources?.pages, post.idea], prompt });
+        const deck = await designDeck({ agent, project: branded, title: post.title, text: content, previous: instruction ? post.deck : undefined, instruction, prompt });
         commit(next => {
           const current = find(next, id, project.id);
           if (current) Object.assign(current, { deck, deckText: content, deckError: null });

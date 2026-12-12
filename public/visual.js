@@ -107,7 +107,8 @@ async function renderDeck(deck, project, format = 'portrait', scale = 2) {
 
 async function showVisual(target, project, deck, { format = 'portrait', single = false } = {}) {
   const panel = target.closest('.visual-tools').querySelector('.visual-preview');
-  const canvases = await renderDeck(deck, project, format);
+  // The page shows light canvases; the files are painted again at full size.
+  const canvases = await renderDeck(deck, project, format, 0.7);
   panel.classList.toggle('landscape', format === 'landscape');
   const download = document.createElement('button');
   download.type = 'button';
@@ -115,10 +116,11 @@ async function showVisual(target, project, deck, { format = 'portrait', single =
   download.textContent = single ? 'Télécharger l’image PNG' : 'Télécharger le PDF';
   download.onclick = async () => {
     const encode = (canvas, type) => new Promise(resolve => canvas.toBlob(resolve, type, 0.94));
-    const blob = single ? await encode(canvases[0], 'image/png')
-      : carouselPdf(await Promise.all(canvases.map(async c => new Uint8Array(await (await encode(c, 'image/jpeg')).arrayBuffer()))), formats[format], 2);
+    const pages = await renderDeck(deck, project, format);
+    const blob = single ? await encode(pages[0], 'image/png')
+      : carouselPdf(await Promise.all(pages.map(async c => new Uint8Array(await (await encode(c, 'image/jpeg')).arrayBuffer()))), formats[format], 2);
     const link = document.createElement('a');
-    link.download = single ? 'visuel.png' : 'carrousel.pdf';
+    link.download = single ? 'visuel.png' : format === 'landscape' ? 'presentation.pdf' : 'carrousel.pdf';
     link.href = URL.createObjectURL(blob);
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
@@ -129,10 +131,21 @@ async function showVisual(target, project, deck, { format = 'portrait', single =
   strip.append(...canvases);
   panel.replaceChildren(strip, download);
 }
+const brandSample = { slides: [
+  { type: 'cover', kicker: 'Exemple', title: 'Une accroche à tes couleurs', highlight: 'tes couleurs', text: 'Un sous-titre court.' },
+  { type: 'idea', kicker: 'Exemple', title: 'Une idée claire par slide', highlight: 'idée claire', text: 'Le texte reste lisible sur chaque fond.' },
+  { type: 'stat', kicker: 'Exemple', value: '42', title: 'un chiffre mis en avant', text: '' },
+] };
+async function showBrand(panel, project) {
+  const strip = document.createElement('div');
+  strip.className = 'visual-strip brand-sample';
+  strip.append(...await renderDeck(brandSample, project, 'portrait', 0.35));
+  panel.replaceChildren(strip);
+}
 /** The single image is a cover: the one of the plan, or the hook of the draft. */
 const coverOf = post => {
   const hook = post.final ? post.final.trim().split('\n')[0] : post.hooks?.[post.hook ?? 0] || post.title;
   const cover = post.deck?.slides[0];
   return { slides: [{ type: 'cover', kicker: cover?.kicker || '', title: hook, highlight: hook.includes(cover?.highlight || '\0') ? cover.highlight : '', text: '' }] };
 };
-export { carouselPdf, coverOf, renderDeck, showVisual };
+export { carouselPdf, coverOf, renderDeck, showBrand, showVisual };

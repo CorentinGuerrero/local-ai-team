@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { carouselPdf, coverOf } from '../public/visual.js';
 import { contrast, deckScenes, ink, surfaces, wrap } from '../public/deck.js';
-import { designDeck, parseDeck } from '../communication/slides.mjs';
+import { brandFrom, brandReady, ensureBrand, siteCandidates } from '../communication/brand.mjs';
+import { designDeck, parseDeck, slidesFrom } from '../communication/slides.mjs';
 import { slideRequests } from '../assistant/google.mjs';
 
 const slide = fields => ({ kicker: '', title: 'Un titre', highlight: '', text: '', value: '', points: [], before: [], after: [], ...fields });
@@ -79,4 +80,41 @@ test('PDF offsets point to each object even with binary images', async () => {
 test('brand contrast follows relative luminance', () => {
   assert.equal(ink('#152239'), '#ffffff');
   assert.equal(ink('#69edc5'), '#000000');
+});
+
+test('an answer turns its plan into slides and never leaves a page of code to copy', async () => {
+  const base = { source: '40 %', agent: {}, project: { name: 'P' }, title: 'T', request: 'fais des slides' };
+  const direct = await slidesFrom({ ...base, answer: 'Voici mon parti pris.\n```slides\n' + JSON.stringify(deck) + '\n```', prompt: async () => assert.fail('aucun appel attendu') });
+  assert.equal(direct.text, 'Voici mon parti pris.');
+  assert.equal(direct.deck.slides.length, 8);
+  const page = '```html\n<style>a{}</style><h1>Mes slides</h1>\n```';
+  const rescued = await slidesFrom({ ...base, answer: 'Colle ce code.\n' + page, prompt: async () => JSON.stringify(deck) });
+  assert.equal(rescued.text, 'Voici les slides.');
+  assert.equal(rescued.deck.slides.length, 8);
+  // Code asked for another reason is left alone.
+  assert.deepEqual(await slidesFrom({ ...base, request: 'un modèle de mail', answer: page }), { text: page });
+  const failed = await slidesFrom({ ...base, answer: 'Ok.\n```slides\n{"slides":[]}\n```', prompt: async () => '{}' });
+  assert.match(failed.text, /^Ok\.[\s\S]*n’ont pas pu/);
+  assert.equal(failed.deck, undefined);
+});
+test('an automatic brand comes from the site, then from the agent, and is decided once', async () => {
+  const clean = value => String(value ?? '').trim();
+  assert.equal(brandReady({ background: '#152239', accent: '#69edc5', font: 'sans-serif' }), false);
+  assert.equal(brandReady(brandFrom({ mode: 'manual', background: '#152239', accent: '#69edc5', font: 'sans-serif' }, {}, clean)), true);
+  assert.throws(() => brandFrom({ mode: 'manual', background: 'red', accent: '#69edc5', font: 'sans-serif' }, {}, clean), /invalide/);
+  assert.deepEqual(siteCandidates('Voir https://github.com/a/b et https://exemple.fr/produit.'), ['https://exemple.fr/produit']);
+  const run = async (project, options) => {
+    const state = { projects: [project] };
+    const result = await ensureBrand({ project, agent: {}, commit: change => change(state), ...options });
+    assert.equal(brandReady(state.projects[0].brand), true);
+    assert.deepEqual(result.brand, state.projects[0].brand);
+    return result.brand;
+  };
+  const site = await run({ id: 'p', name: 'P', brand: { mode: 'auto', site: 'https://exemple.fr/', tone: 'Direct' } },
+    { load: async () => ({ background: '#ffffff', accent: '#aa2200', font: 'Georgia' }), prompt: async () => assert.fail('aucun appel attendu') });
+  assert.deepEqual([site.accent, site.origin, site.tone], ['#aa2200', 'exemple.fr', 'Direct']);
+  const chosen = await run({ id: 'p', name: 'P' }, { prompt: async () => '{"background":"#101418","accent":"#FFB000","font":"monospace"}' });
+  assert.deepEqual([chosen.accent, chosen.font, chosen.origin], ['#ffb000', 'monospace', 'agent']);
+  const fallback = await run({ id: 'p', name: 'P' }, { prompt: async () => { throw new Error('indisponible'); } });
+  assert.equal(fallback.background, '#152239');
 });

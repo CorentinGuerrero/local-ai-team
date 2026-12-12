@@ -25,9 +25,16 @@ Les discussions avec un agent sont disponibles partout. Les accès sont réglabl
 
 Dans **Communication → Noter une idée** ou **Créer une campagne**, ouvre **Sources** pour joindre un dépôt du projet et jusqu’à trois sites HTTPS publics. L’agent lit jusqu’à cinq pages par site (même nom d’hôte), liens fournis inclus. Il suit les liens directs vers les rubriques produit, présentation, documentation et tarifs, avec un budget de 6 000 caractères par site. L’agent doit avoir accès au dépôt via le module Dev et la permission GitHub. Il reçoit des extraits de documentation du dernier commit local, une liste de fichiers et les derniers titres de commits. Les pages sont lues sans cookies, redirection ni JavaScript (IPv4, 1 Mo par page). Utilise des liens directs sans jeton. Les URL restent associées au brouillon et les extraits partent au modèle sélectionné. Un lien fourni inaccessible interrompt la rédaction. Les pages découvertes inaccessibles sont ignorées.
 
-Dans **Réglages du projet → Charte de communication**, indique le site et clique sur **Détecter la charte du site**. Les couleurs et la famille de police sont estimées depuis le HTML et jusqu’à trois feuilles CSS de même origine. Vérifie les champs, sélectionne le logo détecté (PNG ou JPEG du même site, 300 Ko maximum) ou importe le tien et enregistre pour appliquer la charte aux images et carrousels.
+Dans **Communication → Charte**, choisis l’identité des visuels et des textes, avec un aperçu immédiat :
 
-Dans Communication, règle la charte depuis les réglages du projet. Crée une campagne à partir d’une idée ou d’un brouillon. Dans **À décider**, vérifie les pièces, écarte celles à retirer et retiens le reste. L’image PNG reprend l’accroche du post.
+- **Automatique** (par défaut) : le service lit le site indiqué, sinon un site cité dans tes sources, ton message ou la description du projet. Sans site exploitable, l’agent choisit une palette adaptée au projet. Le résultat est enregistré au premier visuel et reste le même ensuite.
+- **Personnalisée** : fond, accent, police et logo (PNG ou JPEG). **Détecter la charte du site** préremplit ces champs.
+
+Les couleurs et la police sont estimées depuis le HTML et jusqu’à trois feuilles CSS de même origine. Le logo détecté doit être un PNG ou un JPEG du même site, 300 Ko maximum. Un logo SVG n’est pas repris.
+
+Dans une **discussion** avec un agent de Communication, demande des slides ou une présentation : elles s’affichent sous sa réponse, en 16:9 ou en 4:5, avec le PDF. Poursuis la discussion pour les corriger. Si Docs et Slides sont connectés, **Créer dans Google Slides** prépare la demande à valider.
+
+Crée une campagne à partir d’une idée ou d’un brouillon. Dans **À décider**, vérifie les pièces, écarte celles à retirer et retiens le reste. L’image PNG reprend l’accroche du post.
 
 **Concevoir le carrousel** demande à l’agent un plan de 5 à 8 slides à partir du texte : couverture, idée, chiffre, étapes, liste, avant/après, citation et appel à l’action. Le service les met en page avec les couleurs, la police et le logo de la charte. Un chiffre, une citation ou un lien absent du texte n’est pas mis en avant, mais relis les titres et les phrases. Écris une consigne puis clique sur **Refaire les slides** pour corriger le plan. Le PDF (1080 × 1350) contient des images : son texte n’est pas sélectionnable.
 
@@ -137,7 +144,7 @@ flowchart LR
 | `dev/objectives.mjs` | Objectifs, envoi des issues, suivi des PR fusionnées et commandes de vérification. |
 | `dev/security-updates.mjs` | Corrections Dependabot planifiées et conditions de leur publication. |
 | `assistant/` | Assistant personnel : connexion Google, mails, agenda et graphe des contacts (`assistant.sqlite`). |
-| `communication/` | Brouillons, campagnes, plan des slides, et lecture des sources Git et Web. |
+| `communication/` | Brouillons, campagnes, charte, plan des slides, et lecture des sources Git et Web. |
 | `capabilities/` | API de capacités exposée aux agents, et son contrat de types. |
 | `agents/code-mode.mjs` et `agents/sandbox.mjs` | Code mode : scripts des agents et bac à sable QuickJS ou conteneur. |
 | `core/types.d.mts` | Types de l’état partagés par les modules via JSDoc. |

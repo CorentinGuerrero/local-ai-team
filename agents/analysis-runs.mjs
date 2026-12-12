@@ -2,6 +2,8 @@ import { planUpdates } from '../dev/security-updates.mjs';
 import { isMerged } from '../dev/delivery.mjs';
 import { pendingItem } from '../capabilities/inbox.mjs';
 import { allowed, isAssistant, workContext } from '../core/project-modules.mjs';
+import { ensureBrand } from '../communication/brand.mjs';
+import { slidesBrief, slidesFrom } from '../communication/slides.mjs';
 import { runSpaceAnalysis } from './space-analysis.mjs';
 import { gatherWithScript, readOnlyCapabilities, scriptRecord } from './code-mode.mjs';
 import { randomUUID } from 'node:crypto';
@@ -43,10 +45,12 @@ export function createAnalysisRuns(/** @type {import('../core/types.mjs').Servic
   const discussionTurns = (project, id) => getState().runs.filter(run => run.project === project && run.discussion?.id === id);
   function discussionMessages(turns) {
     const context = turns.length > 4 ? [...turns.slice(0, 3), turns.at(-1)] : [...turns];
+    const shown = turns.find(turn => turn.discussion.deck);
     return context.reverse().flatMap(turn => [
       { role: 'user', text: turn.instructions },
       ...(turn.discussion.reply ? [{ role: 'assistant', text: (turn.discussion.reply.slice(0, 4500) + (turn.discussion.issues || []).map(issue =>
-        '\n[Issue « ' + issue.title + ' » : ' + ({ done: 'publiée ' + issue.url, dismissed: 'écartée', failed: 'non publiée' }[issue.status] || 'en attente de publication') + ']').join('')) }] : []),
+        '\n[Issue « ' + issue.title + ' » : ' + ({ done: 'publiée ' + issue.url, dismissed: 'écartée', failed: 'non publiée' }[issue.status] || 'en attente de publication') + ']').join('')) +
+        (turn === shown ? '\n[Slides affichées : ' + JSON.stringify(turn.discussion.deck) + ']' : '') }] : []),
     ]);
   }
   function pendingProposals(project, agent) {
@@ -99,6 +103,13 @@ export function createAnalysisRuns(/** @type {import('../core/types.mjs').Servic
     return { reply: issues.length ? text || 'Voici l’issue préparée.' : answer, drafts };
   }
 
+  /** Slides written by a Communication agent, with the visual identity of the project. */
+  async function withSlides({ project, agent, title, answer, request, source, urls, previous = undefined }) {
+    const { text, deck } = await slidesFrom({ answer, source, agent, project, title, request, previous });
+    if (deck) await ensureBrand({ project, agent, commit, urls });
+    return { text, deck };
+  }
+
   async function executeRun(run) {
     const { id, title, instructions } = run;
     const temporaryBases = [];
@@ -140,15 +151,19 @@ export function createAnalysisRuns(/** @type {import('../core/types.mjs').Servic
         const { access, script, scriptResult, failure } = !dev && !project.sample ? await discussionData(project, agent, selected, module, messages) : {};
         const issueRepos = dev && !project.sample ? scopedRepos(project, agent).filter(repo => repo.path) : [];
         const answer = await runDiscussion({ agent: selected, project, memory, messages, evidence, module, access, scriptResult, failure,
-          repos: issueRepos.map(repo => ({ id: repo.id, name: repo.name })) });
+          repos: issueRepos.map(repo => ({ id: repo.id, name: repo.name })), guide: module === 'communication' ? slidesBrief(project) : '' });
+        const slides = module !== 'communication' ? {} : await withSlides({ project, agent: selected, title, answer, request: instructions,
+          source: JSON.stringify([project.name, project.description, messages, memory, scriptResult]), previous: turns.find(turn => turn.discussion.deck)?.discussion.deck,
+          urls: messages.filter(message => message.role === 'user').map(message => message.text) });
         const { reply, drafts } = issueRepos.length
           ? await discussionIssueDrafts(answer, issueRepos, repos[0] || (issueRepos.length === 1 ? issueRepos[0] : undefined))
-          : { reply: answer, drafts: [] };
+          : { reply: slides.text ?? answer, drafts: [] };
         commit(next => {
           const current = belongs(next.runs, id, project.id);
           current.status = 'done';
           current.discussion.reply = reply;
           if (drafts.length) current.discussion.issues = drafts;
+          if (slides.deck) current.discussion.deck = slides.deck;
           current.memoryUsed = memory.trace;
           if (script) current.script = script;
         });
@@ -198,12 +213,15 @@ export function createAnalysisRuns(/** @type {import('../core/types.mjs').Servic
         commit(next => { belongs(next.runs, id, run.project).script = gathered.unavailable ? { attempts: 0, skipped: true, unavailable: gathered.unavailable } : scriptRecord(gathered); });
       }
       const scriptResult = gathered && 'text' in gathered ? gathered.text : undefined;
-      const rawText = project.sample
+      const guide = module === 'communication' && !project.sample ? slidesBrief(project) : '';
+      const answer = project.sample
         ? await new Promise(resolveText => setTimeout(() => resolveText('Exemple · Dans une mission réelle, ' + agent.name + ' synthétise ici ses observations, les fichiers examinés et les prochaines actions proposées.\n\nAjoute un projet et des dépôts Git locaux pour lancer une analyse réelle.'), 650))
-        : !dev ? await runSpaceAnalysis({ project, agent: selected, module, title, brief, memory, prior, scheduled, proposalLimit,
+        : !dev ? await runSpaceAnalysis({ project, agent: selected, module, title, brief, memory, prior, scheduled, proposalLimit, guide,
           ...(scriptResult === undefined ? { activity, projects } : { scriptResult }) })
         : await runAnalysis({ project, agent: selected, repos: planningRepos, title, instructions: brief, prior, memory,
           objective: run.objective, backlog, evidence, scheduled, security, delta: useDelta, proposalLimit, onCoverage: coverage => { files = coverage; } });
+      const { text: rawText, deck } = guide ? await withSlides({ project, agent: selected, title, answer, request: title + '\n' + brief,
+        source: JSON.stringify([project.name, project.description, title, brief, memory, scriptResult, activity]), urls: [brief] }) : { text: answer, deck: undefined };
       const updates = security && evidence && schedule?.updatePolicy && schedule.agent === agent.id
         ? await planUpdates({ repos, evidence, schedule, externalSecurity, project, getState, startTask }) : '';
       const text = scheduled ? limitAnalysisProposals(rawText, Math.min(proposalLimit, remaining())) :
@@ -244,7 +262,7 @@ export function createAnalysisRuns(/** @type {import('../core/types.mjs').Servic
           const goal = next.runs.find(item => item.id === id).objective;
           goal.plan = text.replace(/^QUESTION\s*:\s*.+$/im, '').trim().slice(0, 6000) || run.instructions;
           goal.question = /^QUESTION\s*:\s*(.+)$/im.exec(text)?.[1] || '';
-        } else if (!scheduled || finalProposals.length) next.inbox.unshift({ ...result, run: id, repoIds: repos.map(repo => repo.id), confidential: security || undefined, externalSecurity,
+        } else if (!scheduled || finalProposals.length) next.inbox.unshift({ ...result, run: id, ...(deck ? { deck } : {}), repoIds: repos.map(repo => repo.id), confidential: security || undefined, externalSecurity,
           issueDrafts: scheduled ? issueDrafts.filter(draft => finalProposals.some(proposal => proposal.number === draft.number)).slice(0, acceptedLimit) : issueDrafts,
           issueError });
         const question = run.objective && next.runs.find(item => item.id === id).objective.question;

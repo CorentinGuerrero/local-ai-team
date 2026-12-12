@@ -1,4 +1,5 @@
 import { sourcesFor, importBrand } from '../communication/sources.mjs';
+import { brandFrom, ensureBrand } from '../communication/brand.mjs';
 import { moduleEnabled } from '../core/project-modules.mjs';
 
 export function communicationActions({ communication, commit, belongs, getState, clean, required }) {
@@ -7,6 +8,19 @@ export function communicationActions({ communication, commit, belongs, getState,
   };
   return {
     async importBrand({ input, reply }) { return reply(200, await importBrand(input.site)); },
+    /** Saves the visual and editorial identity. In automatic mode, a given site is read at once. */
+    async brand({ input, project, reply }) {
+      only(project);
+      const brand = brandFrom(input, project.brand, clean);
+      let detected;
+      if (brand.mode === 'auto' && brand.site) {
+        detected = await importBrand(brand.site).catch(error => { throw new Error('Site non exploitable : ' + error.message + ' Retire-le pour laisser l’agent choisir, ou personnalise la charte.'); });
+      }
+      commit(next => { next.projects.find(item => item.id === project.id).brand = brand; });
+      if (detected) await ensureBrand({ project: { ...project, brand }, commit, load: async () => detected,
+        agent: getState().agents.find(agent => agent.project === project.id) });
+      return reply(200, { ok: true });
+    },
     campaign({ input, project, reply }) {
       only(project);
       const original = getState().posts.find(p => p.project === project.id && p.id === input.id);

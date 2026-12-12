@@ -7,6 +7,7 @@ const fonts = {
   Georgia: { css: 'Georgia, serif', google: 'Georgia' },
   monospace: { css: 'ui-monospace, Menlo, Consolas, monospace', google: 'Roboto Mono' },
 };
+const fontNames = Object.keys(fonts);
 const deckFont = brand => fonts[brand?.font] || fonts['sans-serif'];
 
 const channels = hex => hex.slice(1).match(/../g).map(part => parseInt(part, 16));
@@ -262,4 +263,4 @@ const slideText = slide => [slide.type === 'stat' && slide.value, slide.title, s
 /** The readable content of a plan, shown where a person validates it. */
 const deckText = deck => deck.slides.map((slide, i) => '**Slide ' + (i + 1) + '**\n\n' + slideText(slide)).join('\n\n');
 
-export { slideTypes, formats, deckFont, ink, contrast, surfaces, wrap, fit, deckScenes, deckText };
+export { fontNames, slideTypes, formats, deckFont, ink, contrast, surfaces, wrap, fit, deckScenes, deckText };

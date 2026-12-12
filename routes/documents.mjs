@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { moduleEnabled } from '../core/project-modules.mjs';
 import { finalText } from '../communication/communication.mjs';
+import { ensureBrand } from '../communication/brand.mjs';
 import { designDeck } from '../communication/slides.mjs';
 import { deckText } from '../public/deck.js';
 
-export function documentActions({ assistantFor, getState, commit, now, belongs, decision, design = designDeck }) {
+export function documentActions({ assistantFor, getState, commit, now, belongs, decision, design = designDeck, brandOf = ensureBrand }) {
   function check(project, agent, module) {
     if (!agent?.capabilities?.includes('documents') || !moduleEnabled(project, module))
       throw new Error('Active le profil et l’accès Docs et Slides de cet agent.');
@@ -40,9 +41,24 @@ export function documentActions({ assistantFor, getState, commit, now, belongs, 
       };
       if (input.format === 'doc') return propose({});
       // Slides are designed before the validation, which then shows exactly what will be created.
-      const ready = post?.deck && post.deckText === item.text ? Promise.resolve(post.deck)
-        : design({ agent: author, project, title: fileTitle, text: item.text });
+      const existing = post ? post.deckText === item.text && post.deck : original.deck;
+      const ready = existing ? Promise.resolve(existing)
+        : brandOf({ project, agent: author, commit }).then(branded => design({ agent: author, project: branded, title: fileTitle, text: item.text }));
       return ready.then(deck => propose({ deck, text: deckText(deck) }));
+    },
+    /** The slides of a discussion go through the same validation as the others. */
+    proposeSlides({ project, projectId, id, reply }) {
+      const state = getState();
+      const run = belongs(state.runs, id, projectId);
+      if (!run?.discussion?.deck) throw new Error('Slides introuvables.');
+      const module = run.module || 'communication';
+      check(project, belongs(state.agents, run.agent, projectId), module);
+      const { deck } = run.discussion;
+      const fileTitle = (deck.slides[0].title || run.title).slice(0, 160);
+      const item = { id: randomUUID(), date: now(), project: projectId, agent: run.agent, module, kind: 'google.file', status: 'pending',
+        title: 'Créer dans Google Slides · ' + fileTitle, text: deckText(deck), fileTitle, format: 'slides', deck };
+      commit(next => next.inbox.unshift(item));
+      return reply(200, { id: item.id });
     },
     async decision(ctx) {
       const { project, projectId, id, input } = ctx;

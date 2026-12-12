@@ -51,7 +51,7 @@ test('slides are designed before the validation and exported with the brand', as
   const state = { agents:[agent], posts:[post], inbox:[{ project:'p', id:'s', post:'post', module:'communication', status:'accepted', agent:'a', title:'Titre', text:'' }] };
   let designs = 0, sent;
   const actions = documentActions({ getState:()=>state, now:()=>'', commit:fn=>fn(state), belongs:(list,id,p)=>list.find(i=>i.id===id && i.project===p),
-    design: async () => { designs++; return deck; },
+    design: async () => { designs++; return deck; }, brandOf: async ({ project }) => project,
     assistantFor:()=>({ documentsEnabled:()=>true, exportDocument:async content=>{ sent = content; return 'link'; } }) });
   const ctx = { project, projectId:'p', input:{ format:'slides' }, id:'s', reply(){} };
   await actions.proposeDocument(ctx);

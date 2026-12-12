@@ -158,6 +158,8 @@ function paint(element, html) {
     return;
   }
   Idiomorph.morph(element, html, { morphStyle: 'innerHTML', ignoreActiveValue: true, restoreFocus: true, callbacks: {
+    // Slides are painted after the page: they stay as long as their content is the same.
+    beforeNodeMorphed: (old, next) => !old.dataset?.visual || old.dataset.visual !== next.dataset?.visual,
     beforeAttributeUpdated: (name, node) => !preservedAttributes[node.tagName]?.includes(name),
   } });
 }
@@ -190,6 +192,21 @@ function toast(message, error = false) {
   timer = setTimeout(() => { box.hidden = true; }, 4500);
 }
 
+/** Same rule as communication/brand.mjs: the default colors alone are not a choice. */
+const brandReady = brand => brand?.mode ? brand.mode === 'manual' || Boolean(brand.origin)
+  : Boolean(brand?.background && (brand.logo || brand.background !== '#152239' || brand.accent !== '#69edc5' || brand.font !== 'sans-serif'));
+const stamp = value => {
+  let hash = 0;
+  for (const char of JSON.stringify(value) || '') hash = (hash * 31 + char.codePointAt(0)) | 0;
+  return hash.toString(36);
+};
+/** Slides of a discussion or of a proposal. The latest ones are painted at once, see app.js. */
+function deckPanel(kind, item, { auto = true, actions = '' } = {}) {
+  if (!item?.deck && !item?.discussion?.deck) return '';
+  const key = kind + ':' + item.id;
+  return '<div class="visual-tools">' + button('Présentation 16:9', 'deck-view', '', 'secondary', key + ':landscape') + ' ' + button('Carrousel 4:5', 'deck-view', '', 'secondary', key + ':portrait') + ' ' + actions +
+    '<div class="visual-preview" aria-live="polite" data-visual="' + esc(key + stamp([item.deck || item.discussion.deck, workspaceById(item.project)?.brand])) + '"' + (auto ? ' data-auto="' + esc(key) + ':landscape"' : '') + '></div></div>';
+}
 function visualTools(post, kinds = ['image', 'carousel']) {
   if (!post) return '';
   const text = post.final ?? ((post.hooks?.length ? post.hooks[post.hook ?? 0] + '\n\n' : '') + (post.text || ''));
@@ -198,9 +215,9 @@ function visualTools(post, kinds = ['image', 'carousel']) {
     (carousel && post.deck ? button('Voir les slides', 'post-carousel', '', 'secondary', post.id) : '') +
     (carousel && post.deckError ? '<p class="form-error">' + esc(post.deckError) + '</p>' : '') +
     (carousel && post.deck && post.deckText !== text ? '<p class="note">Le texte a changé depuis la conception des slides.</p>' : '') +
-    '<div class="visual-preview" aria-live="polite"></div>' +
+    '<div class="visual-preview" aria-live="polite" data-visual="' + esc(post.id + stamp([post.deck, text, view.project?.brand])) + '"></div>' +
     (carousel && !isPreview ? '<div class="slides-form">' + (post.deck ? '<input data-slides-instruction maxlength="500" aria-label="Consigne pour les slides" placeholder="Consigne facultative : raccourcis la slide 3…">' : '') +
       button(post.deck ? 'Refaire les slides' : 'Concevoir le carrousel', 'post-slides', '', 'secondary', post.id) + '</div>' : '') + '</div>';
 }
-export { visualTools };
+export { brandReady, deckPanel, visualTools };
 export { api, pageAliases, avatar, button, byId, chip, filesPanel, scriptPanel, memoryPanel, prose, paint, dateLabel, quotaNote, days, dialog, empty, engines, esc, heading, icon, isPreview, items, jobAgent, modelSuggestions, modes, pages, moduleLabels, modulesOf, hasDev, pageGroups, workspaceRoute, workspaceById, inboxItems, removeButton, responseBody, roleScripts, route, runLabels, section, taskLabels, testScripts, toast, view };
