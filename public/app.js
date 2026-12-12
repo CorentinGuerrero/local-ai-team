@@ -153,6 +153,12 @@ document.addEventListener('click', async event => {
     else if (action === 'post-image' || action === 'post-carousel') {
       await previewVisual(target, view.project, items('posts').find(item => item.id === id), action === 'post-carousel');
     }
+    else if (action === 'discardPiece' || action === 'removeVisual') {
+      const campaign = items('posts').find(p => p.id === id).campaign;
+      await api({ action: action === 'discardPiece' ? 'postDismiss' : action, project: view.project.id, id });
+      await refresh();
+      detail('proposal', campaign);
+    }
     else if (action === 'post-copy') {
       const post = items('posts').find(item => item.id === id);
       await navigator.clipboard.writeText(post.final ?? ((post.hooks?.length ? post.hooks[post.hook ?? 0] + '\n\n' : '') + post.text));
@@ -584,6 +590,7 @@ document.addEventListener('submit', async event => {
   if (errorBox) errorBox.hidden = true;
   try {
     const { pullRequest, ...values } = Object.fromEntries(new FormData(form));
+    if (config.action === 'campaign') values.formats = new FormData(form).getAll('formats');
     if (config.kind === 'pull' && pullRequest && pullRequest !== 'manual') values.number = pullRequest;
     if (config.action === 'project') {
       if (values.logo?.size) {
@@ -621,7 +628,7 @@ document.addEventListener('submit', async event => {
     else if (config.action === 'draftDecision') detail('proposal', config.id);
     else if (config.action === 'taskCompare') toast(missionToast(result.id, 'tasks'));
     else if (config.action === 'objectiveApprove') location.hash = detailRoute('mission', result.id);
-    else if (config.action === 'postIdea') { location.hash = 'communication'; toast('Idée notée : le brouillon est en rédaction.'); }
+    else if (['postIdea','campaign'].includes(config.action)) { location.hash = 'communication'; toast('Idée notée : le brouillon est en rédaction.'); }
     else if (config.action === 'postRelease') toast('Release publiée sur GitHub.');
     else if (config.action === 'prepareAssistant') {
       location.hash = workspaceRoute(result.routines ? 'schedules' : 'accounts');

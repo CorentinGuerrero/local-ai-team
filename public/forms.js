@@ -122,6 +122,16 @@ function openForm(action, id) {
         { action: 'discussionDeliver', id, submit: 'Confier la livraison' });
       break;
     }
+    case 'campaign': {
+      const original = items('posts').find(p => p.id === id);
+      show('Créer une campagne', 'Un message commun, une seule validation dans la boîte de réception.',
+        area('idea', 'Message commun', original?.idea || original?.source?.title || original?.title, '', 4000) +
+        [['post','Post LinkedIn'],['release','Note de version'],['long','Billet']].map(([key,label]) =>
+          '<label class="check-field"><input type="checkbox" name="formats" value="' + key + '"' + (key === 'long' ? '' : ' checked') + '> ' + label + '</label>').join('') +
+        select('visual', 'Visuel du post', [['image','Image'],['carousel','Carrousel'],['none','Sans visuel']], 'image') +
+        agentSelect(original?.agent), { action: 'campaign', id, submit: 'Préparer la campagne' });
+      break;
+    }
     case 'post-idea':
       show('Noter une idée', 'Un agent prépare un brouillon dans ta voix. Tu le relis avant toute publication.',
         select('format', 'Format', [['post', 'Post LinkedIn'], ['long', 'Newsletter ou billet'], ['release', 'Note de version']], 'post') +
@@ -676,7 +686,12 @@ function detail(action, id) {
       (draft.reason ? '<p class="note">' + esc(draft.reason) + '</p>' : '') +
       (draft.error ? '<p class="form-error">' + esc(draft.error) + '</p>' : '') + '</div>';
   }).join('');
-  show(source.title, jobAgent(source.agent)?.name || 'Résultat de mission', (source.confidential ? '<p class="note">Constat de sécurité confidentiel · boîte de réception locale</p>' : '') + prose(source.text) + (source.post ? visualTools(source.post) : '') + memoryPanel(items('runs').find(run => run.id === source.run)?.memoryUsed) + filesPanel(items('runs').find(run => run.id === source.run)?.files) + scriptPanel(items('runs').find(run => run.id === source.run)?.script) +
+  const campaignBody = source.campaign ? items('posts').filter(p => p.campaign === source.id && p.status !== 'dismissed').map(p =>
+    '<section class="panel standalone"><h3>' + esc(p.title) + '</h3>' + prose(p.final ?? [...p.hooks, p.text].join('\n\n')) +
+    (p.visual ? '<div class="visual-tools">' + button(p.visual === 'image' ? 'Voir l’image' : 'Voir le carrousel', p.visual === 'image' ? 'post-image' : 'post-carousel', '', 'secondary', p.id) +
+      '<div class="visual-preview"></div></div>' + (p.status === 'review' ? button('Écarter le visuel', 'removeVisual', '', 'secondary', p.id) : '') : '') +
+    (p.status === 'review' ? button('Écarter cette pièce', 'discardPiece', '', 'secondary', p.id) : '') + '</section>').join('') : '';
+  show(source.title, jobAgent(source.agent)?.name || 'Résultat de mission', (source.confidential ? '<p class="note">Constat de sécurité confidentiel · boîte de réception locale</p>' : '') + prose(source.text) + campaignBody + (source.post ? visualTools(source.post) : '') + memoryPanel(items('runs').find(run => run.id === source.run)?.memoryUsed) + filesPanel(items('runs').find(run => run.id === source.run)?.files) + scriptPanel(items('runs').find(run => run.id === source.run)?.script) +
     (draftRows ? '<section class="issue-triage" data-proposal="' + esc(id) + '"><h3>Propositions d’issues</h3>' + draftRows + '</section>' : '') +
     (created.length ? '<section class="issue-triage" data-proposal="' + esc(id) + '"><h3>Issues créées par l’agent</h3>' +
       '<p class="note">Les choix sont enregistrés dans Local AI Team. Les issues restent ouvertes sur GitHub.</p>' +

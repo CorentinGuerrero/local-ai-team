@@ -64,6 +64,36 @@ export function createCommunication({ getState, commit, now, notify, addJournal,
     return agents.find(agent => agent.id === requested) || agents.find(agent => /communic|rédact|redact|content|marketing/i.test(agent.role || '')) || agents[0];
   }
 
+  function syncCampaign(next, post) {
+    const pieces = next.posts.filter(p => p.project === post.project && p.campaign === post.campaign);
+    if (pieces.some(p => ['drafting','failed'].includes(p.status))) return false;
+    const active = pieces.filter(p => p.status === 'review');
+    let item = next.inbox.find(i => i.id === post.campaign && i.project === post.project);
+    if (!active.length) {
+      if (item?.status === 'pending') item.status = pieces.some(p => p.status === 'kept') ? 'accepted' : 'dismissed';
+      return false;
+    }
+    const fresh = !item;
+    if (!item) {
+      item = { id: post.campaign, campaign: true, project: post.project, agent: active[0].agent, date: now(),
+        module: 'communication', kind: 'post.draft', status: 'pending', title: 'Campagne · ' + active[0].title };
+      next.inbox.unshift(item);
+    }
+    item.text = active.map(p => postFormats[p.format] + ' · ' + p.title).join('\n\n');
+    return fresh;
+  }
+
+  function campaign(project, { formats, idea, source, agent, visual }) {
+    if (!moduleEnabled(project, 'communication') || !Array.isArray(formats) || !formats.length ||
+      new Set(formats).size !== formats.length || formats.some(f => !Object.hasOwn(postFormats, f))) throw new Error('Choisis les formats de la campagne.');
+    const id = randomUUID();
+    const pieces = formats.map(format => ({ id: randomUUID(), campaign: id, inbox: id, project: project.id, agent, idea, format,
+      source, visual: format === 'post' && ['image','carousel'].includes(visual) ? visual : null, status: 'drafting', date: now() }));
+    commit(next => next.posts.unshift(...pieces));
+    for (const piece of pieces) void write(piece.id, project.id);
+    return id;
+  }
+
   async function write(id, projectId) {
     if (writing.has(id)) return;
     writing.add(id);
@@ -93,12 +123,17 @@ export function createCommunication({ getState, commit, now, notify, addJournal,
         'Réponds uniquement par un objet JSON {"title": "…", "hooks": ["…", "…", "…"], "text": "…"}.',
         JSON.stringify({ charte: { ton: project.brand?.tone, sujetsAEviter: project.brand?.avoid }, projectInstructions: agent.instructions, source: post.source, idea: post.idea, material, voiceExamples: voiceExamples(projectId, post.format) }),
       ].join('\n\n'), { schema: draftSchema });
+      let ready = true;
       const draft = parseDraft(answer, post.format);
       const warnings = aiTics(draft.hooks.join('\n') + '\n' + draft.text);
       commit(next => {
         const current = find(next, id, projectId);
         if (!current || current.status !== 'drafting') return;
         Object.assign(current, { ...draft, hook: 0, warnings, status: 'review', agent: agent.id, drafted: now(), error: null });
+        if (current.campaign) {
+          ready = syncCampaign(next, current);
+          return;
+        }
         const item = { id: randomUUID(), project: projectId, agent: agent.id, date: now(), module: 'communication', kind: 'post.draft', post: id, status: 'pending',
           title: postFormats[post.format] + ' · ' + draft.title,
           text: (draft.hooks.length ? '**Accroches**\n\n' + draft.hooks.map((hook, index) => (index + 1) + '. ' + hook).join('\n') + '\n\n' : '') + draft.text +
@@ -107,7 +142,7 @@ export function createCommunication({ getState, commit, now, notify, addJournal,
         next.inbox.unshift(item);
         addJournal(next, projectId, { kind: 'communication', agent: agent.id, title: 'Brouillon prêt · ' + draft.title, attention: true, path: 'inbox/' + projectId + '/' + item.id });
       });
-      notify({ project: project.name, title: 'Brouillon à relire · ' + draft.title, path: 'communication/' + projectId });
+      if (ready) notify({ project: project.name, title: 'Brouillon à relire · ' + draft.title, path: 'communication/' + projectId });
     } catch (error) {
       commit(next => {
         const current = find(next, id, projectId);
@@ -143,7 +178,14 @@ export function createCommunication({ getState, commit, now, notify, addJournal,
   }
 
   return {
-    create, announce, write, voiceExamples,
+    create, campaign, announce, write, voiceExamples,
+    removeVisual(projectId, id) {
+      commit(next => {
+        const post = find(next, id, projectId);
+        if (!post?.campaign || post.status !== 'review') throw new Error('Visuel indisponible.');
+        post.visual = null;
+      });
+    },
     retry(project, id) {
       commit(next => {
         const post = find(next, id, project.id);
@@ -166,6 +208,13 @@ export function createCommunication({ getState, commit, now, notify, addJournal,
     },
     /** Applies the decision taken in the inbox on the draft. Runs inside the commit of the decision. */
     decide(next, item, status) {
+      if (item.campaign) {
+        for (const piece of next.posts.filter(p => p.project === item.project && p.campaign === item.id && p.status === 'review')) {
+          if (status === 'dismissed') piece.status = status;
+          else Object.assign(piece, { status: 'kept', keptAt: now(), final: finalText(piece) });
+        }
+        return;
+      }
       const post = find(next, item.post, item.project);
       if (!post || post.status !== 'review') return;
       if (status === 'dismissed') post.status = 'dismissed';
@@ -176,6 +225,7 @@ export function createCommunication({ getState, commit, now, notify, addJournal,
         const post = find(next, id, projectId);
         if (!post || post.status !== 'review') throw new Error('Ce brouillon n’est plus à relire.');
         Object.assign(post, { status: 'kept', keptAt: now(), final: finalText(post) });
+        if (post.campaign) return syncCampaign(next, post);
         const item = next.inbox.find(entry => entry.id === post.inbox && entry.status === 'pending');
         if (item) item.status = 'accepted';
         addJournal(next, projectId, { kind: 'communication', title: 'Brouillon gardé · ' + post.title, detail: post.edited ? 'Corrigé avant validation' : undefined });
@@ -186,6 +236,7 @@ export function createCommunication({ getState, commit, now, notify, addJournal,
         const post = find(next, id, projectId);
         if (!post || !['review', 'failed', 'kept'].includes(post.status)) throw new Error('Brouillon introuvable.');
         post.status = 'dismissed';
+        if (post.campaign) return syncCampaign(next, post);
         const item = next.inbox.find(entry => entry.id === post.inbox && entry.status === 'pending');
         if (item) item.status = 'dismissed';
       });
