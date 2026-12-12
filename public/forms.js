@@ -9,6 +9,13 @@ const area = (name, label, value = '', placeholder = '', maxLength = 6000) =>
 const select = (name, label, options, current, required = true) =>
   '<label>' + label + '<select name="' + name + '"' + (required ? ' required' : '') + '>' + options.map(([value, text]) => '<option value="' + esc(value) + '"' +
     (String(current) === String(value) ? ' selected' : '') + '>' + esc(text) + '</option>').join('') + '</select></label>';
+function sourceFields(sources) {
+  const repos = hasDev() ? items('repos').filter(repo => repo.path) : [];
+  return '<details' + (sources ? ' open' : '') + '><summary>Sources · dépôt Git et sites web</summary>' +
+    (repos.length ? select('sourceRepo', 'Dépôt à lire', [['', 'Aucun'], ...repos.map(repo => [repo.id, repo.name])], sources?.repo, false) : '') +
+    area('sourcePages', 'Sites HTTPS publics (3 maximum)', sources?.pages.join('\n'), 'https://exemple.fr · un site par ligne') +
+    '<p class="note">Jusqu’à 5 pages par site, liens fournis inclus. Les extraits sont transmis au modèle choisi. Utilise des liens directs sans jeton privé. La lecture Git nécessite l’accès GitHub au dépôt.</p></details>';
+}
 const agentSelect = current => select('agent', 'Agent', items('agents').map(agent => [agent.id, agent.name + ' · ' + agent.role]), current);
 const agentsForRepo = repo => items('agents').filter(agent => !agent.repoIds || agent.repoIds.includes(repo));
 // A new repository starts with a README from the description: the team chooses the stack in its first objective.
@@ -136,14 +143,14 @@ function openForm(action, id) {
         [['post','Post LinkedIn'],['release','Note de version'],['long','Billet']].map(([key,label]) =>
           '<label class="check-field"><input type="checkbox" name="formats" value="' + key + '"' + (key === 'long' ? '' : ' checked') + '> ' + label + '</label>').join('') +
         select('visual', 'Visuel du post', [['image','Image'],['carousel','Carrousel'],['none','Sans visuel']], 'image') +
-        agentSelect(original?.agent), { action: 'campaign', id, submit: 'Préparer la campagne' });
+        sourceFields(original?.sources) + agentSelect(original?.agent), { action: 'campaign', id, submit: 'Préparer la campagne' });
       break;
     }
     case 'post-idea':
       show('Noter une idée', 'Un agent prépare un brouillon dans ta voix. Tu le relis avant toute publication.',
         select('format', 'Format', [['post', 'Post LinkedIn'], ['long', 'Newsletter ou billet'], ['release', 'Note de version']], 'post') +
         area('idea', 'Idée', '', 'Ex. Parler de la mémoire d’équipe : ce que les agents retiennent d’une mission à l’autre') +
-        (items('agents').length ? select('agent', 'Agent', [['', 'Choisi automatiquement'], ...items('agents').map(agent => [agent.id, agent.name + ' · ' + agent.role])], '', false) : ''),
+        sourceFields() + (items('agents').length ? select('agent', 'Agent', [['', 'Choisi automatiquement'], ...items('agents').map(agent => [agent.id, agent.name + ' · ' + agent.role])], '', false) : ''),
         { action: 'postIdea', submit: 'Préparer le brouillon' });
       break;
     case 'post-edit': {
@@ -260,6 +267,9 @@ function openForm(action, id) {
         ['dev', 'communication', 'assistant'].map(module => '<label class="check-field"><input type="checkbox" name="module-' + module + '"' +
           (modules.includes(module) ? ' checked' : '') + '> ' + ({ dev: 'Développement · gérer des dépôts et livrer des missions', assistant: 'Assistant · organiser mes mails et mon agenda', communication: 'Communication · préparer des textes, visuels et campagnes' })[module] + '</label>').join('') + '</fieldset>' +
         '<details data-brand' + (modules.includes('communication') ? '' : ' hidden') + '><summary>Charte de communication</summary>' +
+        (!isPreview ? '<label>Site du projet<input name="brandSite" placeholder="https://exemple.fr"></label>' +
+          '<button type="button" class="btn secondary" data-action="import-brand">Détecter la charte du site</button><p class="note" role="status" data-brand-result></p>' +
+          '<div hidden data-brand-logo><img width="100" alt="Logo détecté"><label class="check-field"><input type="checkbox" name="useSiteLogo"> Utiliser ce logo</label></div>' : '') +
         field('background', 'Fond', data.brand?.background || '#152239', { type: 'color' }) +
         field('accent', 'Accent', data.brand?.accent || '#69edc5', { type: 'color' }) +
         select('font', 'Police', [['sans-serif','Sans sérif'],['Georgia','Georgia'],['monospace','Monospace']], data.brand?.font) +
@@ -310,6 +320,8 @@ function openForm(action, id) {
         modelField('model', 'Modèle', data.model, 'cli', data.cli || 'claude', false) +
         (hasDev() ? '<div class="template-row">' + select('roleTemplate', 'Script de départ', [['', 'Choisir un rôle'], ...Object.entries(roleScripts).map(([key, script]) => [key, script.role])], '', false) +
         '<button class="btn secondary" type="button" data-action="apply-agent-template">Utiliser ce script</button></div>' : '') +
+        (hasDev() ? select('securityMode', 'Confidentialité du rôle Sécurité', [['strict', 'Stricte · Ollama uniquement'], ['external', 'Autoriser les moteurs externes']], data.externalSecurity ? 'external' : 'strict') +
+          '<p class="note">En mode externe, les fournisseurs choisis peuvent recevoir les alertes, le code et les corrections. Ce réglage concerne uniquement le rôle Sécurité.</p>' : '') +
         area('instructions', 'Instructions', data.instructions, 'Explique à l’agent ce qu’il doit rechercher et restituer.') +
         '<details class="advanced"><summary>Options avancées</summary>' +
         permissionFields(data) +
@@ -404,6 +416,7 @@ function openForm(action, id) {
     }
     case 'schedule': {
       const data = items('schedules').find(item => item.id === id) || {};
+      const securityTeam = items('agents').map(a => [a.id, a.name + ' · ' + a.cli]);
       const day = data.day ?? 'available';
       const proposalMode = data.proposalMode === undefined ? 'auto' : data.proposalMode ? 'on' : 'off';
       const choices = [['available', 'Dès que l’agent est disponible'], ['hourly', 'Toutes les heures'], ['daily', 'Tous les jours'], ...[1, 2, 3, 4, 5, 6, 0].map(index => [index, days[index]])];
@@ -411,6 +424,12 @@ function openForm(action, id) {
         field('title', 'Mission', data.title, { placeholder: 'Ex. Explorer de nouvelles fonctionnalités' }) +
         moduleField(data.id ? data.module ?? 'dev' : undefined) + agentSelect(data.agent) + modelField('model', 'Modèle pour cette planification', data.model, 'agent', data.agent || items('agents')[0]?.id) +
         select('day', 'Déclenchement', choices, day) +
+        (hasDev() ? '<details' + (data.updateDeveloper ? ' open' : '') + '><summary>Sécurité · mises à jour Dependabot</summary>' +
+          '<p class="note">En mode strict, les trois rôles utilisent Ollama. Choisis un développeur distinct du relecteur. Après tests et revue, une PR brouillon sera ouverte sur chaque dépôt GitHub privé concerné.</p>' +
+          select('updateDeveloper', 'Développeur des corrections', [['', 'Rapport seul'], ...securityTeam], data.updateDeveloper, false) +
+          modelField('updateDevModel', 'Modèle de développement', data.updateDevModel, 'updateDeveloper', data.updateDeveloper) +
+          select('updateReviewer', 'Relecteur', [['', 'Agent Sécurité de la mission'], ...securityTeam], data.updateReviewer, false) +
+          modelField('updateReviewModel', 'Modèle de revue', data.updateReviewModel, 'updateReviewer', data.updateReviewer || data.agent || items('agents')[0]?.id) + '</details>' : '') +
         select('proposalMode', 'Mode propositions', [['auto', 'Selon le rôle de l’agent'], ['on', 'Activé'], ['off', 'Désactivé']], proposalMode) +
         field('proposalLimit', 'Propositions maximum par passage', data.proposalLimit ?? 3, { type: 'number' }) +
         field('pendingLimit', 'Propositions en attente maximum pour cet agent', data.pendingLimit ?? 9, { type: 'number' }) +
@@ -441,7 +460,7 @@ function openForm(action, id) {
     case 'task-compare': {
       const task = items('tasks').find(item => item.id === id);
       if (!task) return;
-      const team = agentsForRepo(task.repos[0]).filter(agent => !task.confidential || agent.cli === 'ollama');
+      const team = agentsForRepo(task.repos[0]).filter(agent => !task.confidential || task.externalSecurity || agent.cli === 'ollama');
       const options = role => [['', 'Choisir un agent'], ...team.filter(agent => agent.id !== task[role]).map(agent => [agent.id, agent.name + ' · ' + agent.role])];
       show('Comparer avec une autre équipe', 'Les deux équipes travaillent à partir du même commit. Publier une variante annule l’autre.',
         select('developer', 'Autre développeur', options('developer'), '') + select('reviewer', 'Autre relecteur', options('reviewer'), ''),
@@ -600,11 +619,11 @@ async function openSetup() {
 }
 function openTaskForm(kind, id) {
   const source = items('inbox').find(item => item.id === id);
-  const agents = items('agents').filter(agent => !source?.confidential || agent.cli === 'ollama');
+  const agents = items('agents').filter(agent => !source?.confidential || source?.externalSecurity || agent.cli === 'ollama');
   const repos = items('repos');
   const code = kind !== 'pull';
   if (agents.length < (code ? 2 : 1) || !repos.length || (kind === 'issue' && view.project.sample)) {
-    show('Configure le projet', source?.confidential ? 'Cette correction confidentielle nécessite deux agents Ollama et un dépôt.' : code ? 'Une mission de code nécessite deux agents et au moins un dépôt. Les issues utilisent un projet réel connecté à GitHub.' : 'Une revue nécessite un agent et un dépôt GitHub associé.',
+    show('Configure le projet', source?.confidential ? 'Choisis deux agents et un dépôt. En mode strict, les deux agents doivent utiliser Ollama.' : code ? 'Une mission de code nécessite deux agents et au moins un dépôt. Les issues utilisent un projet réel connecté à GitHub.' : 'Une revue nécessite un agent et un dépôt GitHub associé.',
       '<div class="form-actions wrap">' + route('repos', 'Gérer les dépôts') + route('agents', 'Gérer les agents') + '</div>');
     return;
   }
@@ -709,7 +728,7 @@ function detail(action, id) {
     (p.visual ? '<div class="visual-tools">' + button(p.visual === 'image' ? 'Voir l’image' : 'Voir le carrousel', p.visual === 'image' ? 'post-image' : 'post-carousel', '', 'secondary', p.id) +
       '<div class="visual-preview"></div></div>' + (p.status === 'review' ? button('Écarter le visuel', 'removeVisual', '', 'secondary', p.id) : '') : '') +
     (p.status === 'review' ? button('Écarter cette pièce', 'discardPiece', '', 'secondary', p.id) : '') + '</section>').join('') : '';
-  show(source.title, jobAgent(source.agent)?.name || 'Résultat de mission', (source.confidential ? '<p class="note">Constat de sécurité confidentiel · boîte de réception locale</p>' : '') + output + prose(source.text) + campaignBody + (source.post ? visualTools(source.post) : '') + memoryPanel(items('runs').find(run => run.id === source.run)?.memoryUsed) + filesPanel(items('runs').find(run => run.id === source.run)?.files) + scriptPanel(items('runs').find(run => run.id === source.run)?.script) +
+  show(source.title, jobAgent(source.agent)?.name || 'Résultat de mission', (source.confidential ? '<p class="note">Constat confidentiel · ' + (source.externalSecurity ? 'Moteurs externes autorisés' : 'Ollama uniquement') + '</p>' : '') + output + prose(source.text) + campaignBody + (source.post ? visualTools(source.post) : '') + memoryPanel(items('runs').find(run => run.id === source.run)?.memoryUsed) + filesPanel(items('runs').find(run => run.id === source.run)?.files) + scriptPanel(items('runs').find(run => run.id === source.run)?.script) +
     (draftRows ? '<section class="issue-triage" data-proposal="' + esc(id) + '"><h3>Propositions d’issues</h3>' + draftRows + '</section>' : '') +
     (created.length ? '<section class="issue-triage" data-proposal="' + esc(id) + '"><h3>Issues créées par l’agent</h3>' +
       '<p class="note">Les choix sont enregistrés dans Local AI Team. Les issues restent ouvertes sur GitHub.</p>' +

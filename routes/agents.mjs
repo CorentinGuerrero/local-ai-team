@@ -59,14 +59,15 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
       if (timeout && !/^([1-9]|[1-5]\d|60)$/.test(timeout)) throw new Error('Le délai doit être compris entre 1 et 60 minutes.');
       if (input.cli === 'ollama' && !modelName(input.model)) throw new Error('Indique un modèle Ollama installé.');
       const security = dev && role.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase() === 'securite';
-      if (security && input.cli !== 'ollama') throw new Error('Sélectionne Ollama pour garder les preuves de sécurité en local.');
+      const externalSecurity = security && input.securityMode === 'external';
+      if (security && !externalSecurity && input.cli !== 'ollama') throw new Error('Choisis Ollama ou autorise les moteurs externes pour le rôle Sécurité.');
       const capabilities = input.capabilities;
       const available = catalog(project).map(item => item.key);
       if (capabilities !== undefined && (!Array.isArray(capabilities) || capabilities.some(key => !available.includes(key))))
         throw new Error('Capacité indisponible sur ce projet.');
       const value = { project: projectId, name, role, ...(capabilities ? { capabilities: [...new Set(capabilities)] } : {}), cli: input.cli, model: modelName(input.model),
         timeoutMinutes: timeout ? Number(timeout) : null, instructions: clean(input.instructions, 6000), codeMode: personal || input.codeMode === 'on',
-        ...(dev ? { security, repoIds, githubBacklog: input.githubBacklog === 'on',
+        ...(dev ? { security, externalSecurity, repoIds, githubBacklog: input.githubBacklog === 'on',
           ...developmentChoice(input),
           createIssues: !security && input.createIssues === 'on', skills: chosenSkills(input) } : {}) };
 
@@ -88,6 +89,10 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
         throw new Error('Cet agent est utilisé par le workflow GitHub. Modifie le workflow avant de le supprimer.');
       }
       commit(next => {
+        for (const schedule of next.schedules) {
+          if (schedule.project === projectId && (schedule.updateDeveloper === id || schedule.updateReviewer === id))
+            Object.assign(schedule, { updateDeveloper: null, updateReviewer: null, updatePolicy: null });
+        }
         next.schedules = next.schedules.filter(item => item.project !== projectId || item.agent !== id);
         next.agents = next.agents.filter(item => item.project !== projectId || item.id !== id);
       });
@@ -106,7 +111,19 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
       const proposalMode = input.proposalMode === 'on' ? true : input.proposalMode === 'off' ? false : undefined;
       const existingSchedule = belongs(getState().schedules, id, projectId);
       const module = workContext(project, input.module ?? (existingSchedule ? existingSchedule.module ?? 'dev' : undefined));
-      const value = { module, proposalMode, proposalLimit, pendingLimit, project: projectId, agent: agent.id, model: modelName(input.model), title: required(input.title, 'Le titre'), instructions: clean(input.instructions, 6000), day: input.day,
+      const updateDeveloper = input.updateDeveloper || null;
+      const updateReviewer = updateDeveloper && (input.updateReviewer || agent.id);
+      if (updateDeveloper) {
+        const developer = belongs(getState().agents, updateDeveloper, projectId);
+        const reviewer = belongs(getState().agents, updateReviewer, projectId);
+        if (module !== 'dev' || !agent.security || !developer || !reviewer || reviewer.id === developer.id)
+          throw new Error('Choisis un agent Sécurité, un développeur et un relecteur distinct du développeur.');
+        if (!agent.externalSecurity && [agent, developer, reviewer].some(a => a.cli !== 'ollama'))
+          throw new Error('Le mode strict de l’agent Sécurité exige Ollama pour les trois rôles.');
+        if (input.day === 'available') throw new Error('Choisis une fréquence récurrente pour les PR de sécurité.');
+      }
+      const value = { updateDeveloper, updateReviewer, updateDevModel: modelName(input.updateDevModel),
+        updateReviewModel: modelName(input.updateReviewModel), externalSecurity: agent.externalSecurity === true, updatePolicy: updateDeveloper ? randomUUID() : null, module, proposalMode, proposalLimit, pendingLimit, project: projectId, agent: agent.id, model: modelName(input.model), title: required(input.title, 'Le titre'), instructions: clean(input.instructions, 6000), day: input.day,
         time: input.day === 'available' || hourly ? null : input.time, active: input.active === 'on', changed: now(), lastSlot: null };
       commit(next => {
         const existing = belongs(next.schedules, id, projectId);
@@ -146,6 +163,10 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
       commit(next => {
         for (const run of next.runs.filter(run => run.scheduleId === id && run.status === 'queued')) {
           Object.assign(run, { status: 'canceled', error: 'La planification a été supprimée.' });
+        }
+        for (const schedule of next.schedules) {
+          if (schedule.project === projectId && schedule.updateDeveloper === id)
+            Object.assign(schedule, { updateDeveloper: null, updatePolicy: null });
         }
         next.schedules = next.schedules.filter(item => item.project !== projectId || item.id !== id);
       });
