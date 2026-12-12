@@ -242,6 +242,13 @@ function openForm(action, id) {
         '<fieldset class="project-modules"><legend>Modules</legend>' +
         ['dev', 'communication'].map(module => '<label class="check-field"><input type="checkbox" name="module-' + module + '"' +
           (modules.includes(module) ? ' checked' : '') + '> ' + moduleLabels[module] + '</label>').join('') + '</fieldset>' +
+        '<details data-brand' + (modules.includes('communication') ? '' : ' hidden') + '><summary>Charte de communication</summary>' +
+        field('background', 'Fond', data.brand?.background || '#152239', { type: 'color' }) +
+        field('accent', 'Accent', data.brand?.accent || '#69edc5', { type: 'color' }) +
+        select('font', 'Police', [['sans-serif','Sans sérif'],['Georgia','Georgia'],['monospace','Monospace']], data.brand?.font) +
+        '<label>Logo PNG ou JPEG<input type="file" name="logo" accept="image/png,image/jpeg"></label>' +
+        (data.brand?.logo ? '<label><input type="checkbox" name="removeLogo"> Retirer le logo actuel</label>' : '') +
+        area('tone', 'Ton', data.brand?.tone, 'Clair et factuel', 500) + area('avoid', 'Sujets à éviter', data.brand?.avoid, '', 500) + '</details>' +
         (!isPreview && (!data.id || modules.includes('dev')) ? select('objectiveMode', 'Demandes confiées depuis l’accueil', objectiveModes, data.objectiveMode || 'manual') +
           '<p class="note">Le plan reste visible dans l’objectif. Une question de l’équipe ou une modification de la CI demande toujours ta réponse.</p>' : '') +
         (!data.id && !isPreview ? '<div data-dev-source>' + select('source', 'Dépôt initial', [['local', 'Dossier Git existant'], ['github', 'Cloner depuis GitHub'], ['new', 'Créer un nouveau dépôt'], ['none', 'Ajouter un dépôt plus tard']], 'local') +

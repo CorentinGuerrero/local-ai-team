@@ -432,6 +432,7 @@ document.addEventListener('change', async event => {
     }
     return;
   }
+  if (event.target.name === 'module-communication') event.target.form.querySelector('[data-brand]').hidden = !event.target.checked;
   if (event.target.name === 'module-dev') {
     const form = event.target.form;
     const source = form.querySelector('[data-dev-source]');
@@ -585,6 +586,17 @@ document.addEventListener('submit', async event => {
     const { pullRequest, ...values } = Object.fromEntries(new FormData(form));
     if (config.kind === 'pull' && pullRequest && pullRequest !== 'manual') values.number = pullRequest;
     if (config.action === 'project') {
+      if (values.logo?.size) {
+        if (values.logo.size > 4000000 || !['image/png','image/jpeg'].includes(values.logo.type)) throw new Error('Choisis un PNG ou JPEG de 4 Mo maximum.');
+        const bitmap = await createImageBitmap(values.logo);
+        const canvas = document.createElement('canvas');
+        const ratio = Math.min(1, 150 / bitmap.width, 72 / bitmap.height);
+        canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
+        canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
+        canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        bitmap.close();
+        values.logo = canvas.toDataURL();
+      } else delete values.logo;
       values.modules = ['dev', 'communication'].filter(module => values['module-' + module] === 'on');
       if (!values.modules.includes('dev')) values.source = 'none';
     }

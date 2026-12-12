@@ -56,12 +56,24 @@ function slideLines(text, measure, count) {
   return line ? [...lines, line] : lines;
 }
 
+function ink(background) {
+  const [r,g,b] = background.slice(1).match(/../g).map(hex => parseInt(hex,16)/255)
+    .map(c => c <= 0.04045 ? c/12.92 : ((c+0.055)/1.055)**2.4);
+  return 0.2126*r + 0.7152*g + 0.0722*b > 0.179 ? '#000000' : '#ffffff';
+}
+
 async function previewVisual(target, project, post, multi) {
   const content = post.final ?? [post.hooks?.[post.hook ?? 0], post.text].filter(Boolean).join('\n');
   const panel = target.closest('.visual-tools').querySelector('.visual-preview');
   const context = document.createElement('canvas').getContext('2d');
   const size = multi ? 54 : 68;
-  const font = 'bold ' + size + 'px sans-serif';
+  const { font: family = 'sans-serif', background = '#152239', accent = '#69edc5', logo } = project.brand || {};
+  const image = new Image();
+  if (logo) {
+    image.src = logo;
+    await image.decode();
+  }
+  const font = 'bold ' + size + 'px ' + family;
   context.font = font;
   const per = multi ? 12 : 9;
   const lines = slideLines(content, s => context.measureText(s).width, per * (multi ? 8 : 1));
@@ -72,14 +84,15 @@ async function previewVisual(target, project, post, multi) {
     canvas.width = 1080;
     canvas.height = 1350;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#152239';
+    ctx.fillStyle = background;
     ctx.fillRect(0, 0, 1080, 1350);
-    ctx.fillStyle = '#69edc5';
+    ctx.fillStyle = accent;
     ctx.fillRect(86, 200, 150, 16);
     ctx.fillRect(86, 1230, 908 * (index+1) / pages.length, 8);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 42px sans-serif';
-    ctx.fillText(project.name, 86, 128, 690);
+    ctx.fillStyle = ink(background);
+    ctx.font = 'bold 42px ' + family;
+    if (logo) ctx.drawImage(image, 86, 74, image.width, image.height);
+    ctx.fillText(project.name, logo ? 260 : 86, 128, logo ? 510 : 690);
     if (multi) ctx.fillText((index+1) + ' / ' + pages.length, 870, 128);
     ctx.font = font;
     rows.forEach((row, i) => ctx.fillText(row, 86, 330 + i * size * 1.38));
@@ -101,4 +114,4 @@ async function previewVisual(target, project, post, multi) {
   };
   panel.replaceChildren(...canvases, download);
 }
-export { carouselPdf, slideLines, previewVisual };
+export { ink, carouselPdf, slideLines, previewVisual };

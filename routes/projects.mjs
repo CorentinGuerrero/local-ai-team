@@ -35,6 +35,17 @@ export function projectsActions({ serverMode, clean, required, commit, belongs, 
       const editing = projectId === project?.id;
       if (editing && isAssistant(project)) throw new Error('L’assistant personnel est géré séparément.');
       const modules = parseModules(input.modules ?? (editing ? project.modules : ['dev']));
+      const brand = structuredClone(editing ? project.brand ?? {} : {});
+      if (input.background) {
+        if (![input.background, input.accent].every(color => /^#[0-9a-f]{6}$/i.test(color)) ||
+          !['sans-serif', 'Georgia', 'monospace'].includes(input.font)) throw new Error('Charte invalide.');
+        Object.assign(brand, { background: input.background, accent: input.accent, font: input.font,
+          tone: clean(input.tone, 500), avoid: clean(input.avoid, 500) });
+        if (input.logo) {
+          if (input.logo.length > 60000 || !/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/=]+$/.test(input.logo)) throw new Error('Logo PNG invalide.');
+          brand.logo = input.logo;
+        } else if (input.removeLogo) delete brand.logo;
+      }
       const disablingDev = editing && hasDev(project) && !modules.includes('dev');
       if (disablingDev) {
         const { tasks, runs, inbox } = getState();
@@ -95,8 +106,8 @@ export function projectsActions({ serverMode, clean, required, commit, belongs, 
           const existing = next.projects.find(item => item.id === projectId);
           // Objectives started from the request box follow this policy: validate the plan, or go straight to a draft PR.
           const objectiveMode = input.objectiveMode === 'draft' ? 'draft' : input.objectiveMode === 'manual' ? 'manual' : existing?.objectiveMode;
-          if (existing) Object.assign(existing, { name, description, modules, ...(objectiveMode ? { objectiveMode } : {}) });
-          else next.projects.push({ id: projectId, name, description, modules, sample: false, ...(objectiveMode ? { objectiveMode } : {}) });
+          if (existing) Object.assign(existing, { name, description, modules, brand, ...(objectiveMode ? { objectiveMode } : {}) });
+          else next.projects.push({ id: projectId, name, description, modules, brand, sample: false, ...(objectiveMode ? { objectiveMode } : {}) });
           if (repo) next.repos.push(repo);
         });
       } catch (error) {
