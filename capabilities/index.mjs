@@ -42,7 +42,7 @@ export function createCapabilities({ getState, commit, now, required, scopedRepo
     };
     const context = workContext(project, requestedModule);
     // Mail, calendar and graph exist only in the assistant, once an account is connected.
-    if (context === 'assistant') return { ...shared, ...assistant?.capabilities(enqueue, { direct }) };
+    if (context === 'assistant') return { ...shared, ...(assistant?.forProject?.(projectId) ?? assistant)?.capabilities(enqueue, { direct }) };
     if (context === 'communication') return communication ? { ...shared, posts: postsCapability({ getState, projectId, ...communication() }) } : shared;
     if (context !== 'dev') return shared;
     return { ...shared, github: githubCapability({ enqueue, now, repoFor(id) {

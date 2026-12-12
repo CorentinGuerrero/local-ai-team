@@ -2,7 +2,7 @@
 // (`@param {import('./types').Task} task`). Fields not listed yet stay allowed
 // through the index signatures, so the types can be tightened gradually.
 
-export type ProjectModule = 'dev' | 'communication';
+export type ProjectModule = 'dev' | 'communication' | 'assistant';
 export type WorkContext = ProjectModule | 'assistant';
 
 export type Engine = 'claude' | 'codex' | 'copilot' | 'ollama';

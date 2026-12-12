@@ -379,15 +379,25 @@ const { automationPolls, automationAllowed, configureAutomation, pollAutomation 
   },
 });
 // Google returns to this address after consent: it must be declared as is in the OAuth client.
-const assistant = createAssistant({ directory: data, getState, now,
+const assistants = new Map();
+function assistantFor(id) {
+  if (assistants.has(id)) return assistants.get(id);
+  const directory = id === assistantId ? data : join(data, 'accounts', Buffer.from(id).toString('hex'));
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const instance = createAssistant({ directory, now,
+  getState: () => ({ projects: getState().projects.filter(p => p.id === id || !isAssistant(p)).map(p => p.id === id ? { ...p, type: 'assistant' } : p) }),
   redirectUri: (auth.serverMode ? auth.publicUrl : 'http://127.0.0.1:' + port) + '/oauth/google/callback',
-  journal: entry => commit(next => addJournal(next, assistantId, { kind: 'assistant', ...entry })) });
-const capabilitiesFor = createCapabilities({ getState, commit, now, required, scopedRepos, projectNotes, notify, assistant,
+  journal: entry => commit(next => addJournal(next, id, { kind: 'assistant', ...entry })) });
+  assistants.set(id, instance);
+  return instance;
+}
+const assistant = assistantFor(assistantId);
+const capabilitiesFor = createCapabilities({ getState, commit, now, required, scopedRepos, projectNotes, notify, assistant: { forProject: assistantFor },
   communication: () => ({ create: communication.create, voiceExamples: communication.voiceExamples }) });
 const communication = createCommunication({ getState, commit, now, notify, addJournal, capabilitiesFor });
 // Decisions taken in the inbox on proposals that have their own effect: graph links, post drafts.
 function onDecision(item, status, next) {
-  if (['graph.link', 'calendar.event'].includes(item.kind) && status === 'accepted') assistant.applyProposal(item);
+  if (['graph.link', 'calendar.event'].includes(item.kind) && status === 'accepted') assistantFor(item.project).applyProposal(item);
   if (item.kind === 'post.draft') communication.decide(next, item, status);
 }
 const { repo, repoRemove, repoTest, repoGithub, ...projects } = projectsActions({ serverMode: auth.serverMode, clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory: memory.clear, automationPolls, activeTask, tick });
@@ -402,7 +412,8 @@ const devActions = {
 };
 const actions = {
   ...projects, ...agents, ...memoryRoutes, retryAnalysis, decision, discussionSend, discussionRemove,
-  ...assistantActions({ assistant, commit, getState, now, tick }),
+  ...Object.fromEntries(Object.keys(assistantActions({ assistant, commit, getState, now, tick })).map(name =>
+    [name, ctx => assistantActions({ assistant: assistantFor(ctx.projectId), commit, getState, now, tick })[name](ctx)])),
   ...communicationActions({ communication, commit, belongs, getState, clean, required }),
   ...askActions({ required, getState, scopedRepos, belongs, handlers: () => ({ ...actions, ...devActions }) }),
   projectBudget({ input, projectId, project }) {
@@ -470,8 +481,9 @@ const server = createServer(async (req, res) => {
     // Return of the Google consent. Only a state created by "Connecter Google", single-use and valid 10 minutes, is accepted.
     if (req.method === 'GET' && endpoint === '/oauth/google/callback') {
       const params = new URL(req.url, 'http://localhost').searchParams;
+      const [id, assistant] = [...assistants].find(([, service]) => service.ownsState(params.get('state'))) ?? [assistantId, assistantFor(assistantId)];
       await assistant.completeGoogle(params).then(() => assistant.connectionResult(null), error => assistant.connectionResult(error.message));
-      res.writeHead(302, { Location: '/#assistant/accounts', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+      res.writeHead(302, { Location: id === assistantId ? '/#assistant/accounts' : '/#accounts/' + encodeURIComponent(id), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
       return res.end();
     }
     // Every other API route requires access in server mode.
@@ -506,7 +518,7 @@ const server = createServer(async (req, res) => {
       const workspaces = state.projects.map(project => ({ ...project, engineStatus: engineStatus({ ...state, usage: calls }, project.id), modelUsage: usageSummary(
         calls.filter(entry => entry.project === project.id), state.tasks.filter(task => task.project === project.id)) }));
       const personal = workspaces.find(isAssistant);
-      return reply(200, { ...snapshot, projects: workspaces.filter(project => !isAssistant(project)), assistant: personal && { ...personal, ...assistant.summary() }, inbox, journal, tasks: state.tasks.map(taskSummary), metrics,
+      return reply(200, { ...snapshot, projects: workspaces.filter(project => !isAssistant(project)).map(p => moduleEnabled(p, 'assistant') ? { ...p, ...assistantFor(p.id).summary() } : p), assistant: personal && { ...personal, ...assistant.summary() }, inbox, journal, tasks: state.tasks.map(taskSummary), metrics,
         lessonOutcomes: Object.fromEntries(lessonOutcomes(state.tasks)), lessonDuplicates: lessonDuplicates(state.lessons),
         codexModels: models, skills: skillCatalog, onboardingVersion: 1, ...(auth.serverMode ? { serverMode: true } : {}) });
     }

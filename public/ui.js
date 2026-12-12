@@ -53,6 +53,7 @@ const assistantGroups = () => [
 const available = key => !devPages.has(key) || hasDev();
 const pageGroups = () => view.project?.type === 'assistant' ? assistantGroups() : !view.project ? [['', [page('overview')]]] : [
   ['', ['overview', 'inbox', 'discussions', 'work'].map(page).filter(entry => entry && available(entry[0]))],
+  ...(modulesOf(view.project).includes('assistant') ? [['Assistant', [['mails','mail','Mails'],['accounts','key','Comptes']]]] : []),
   ...(modulesOf(view.project).includes('communication') ? [['Communication', [['communication', 'chat', 'Publications']]]] : []),
   ['Réglages', settingsPages.map(page).filter(entry => available(entry[0]))],
 ];

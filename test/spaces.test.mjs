@@ -111,7 +111,13 @@ printf '%s' '{"number":4,"title":"Fixture","body":"Texte","state":"open"}'
   assert.deepEqual((await request('/api/projects'))[1].projects.map(item => item.id), ['existing']);
   await act({ action: 'projectRemove', project: assistant, confirm: 'Mon assistant' }, 400);
   await act({ action: 'project', project: assistant, id: assistant, name: 'Renommage', modules: ['dev'] }, 400);
-  await act({ action: 'project', name: 'Invalide', modules: ['assistant'] }, 400);
+  const mixed = (await act({ action: 'project', name: 'Mixte', modules: ['dev','communication','assistant'] })).id;
+  await act({ action: 'project', project: mixed, id: mixed, name: 'Mixte', modules: ['assistant'] });
+  await act({ action: 'assistantPrivacy', project: mixed, domains: 'secret.fr' });
+  const snapshot = (await request('/api/state'))[1];
+  assert.deepEqual(snapshot.projects.find(p => p.id === mixed).confidential.domains, ['secret.fr']);
+  assert.ok(!snapshot.assistant.confidential?.domains?.includes('secret.fr'));
+  await act({ action: 'projectRemove', project: mixed, confirm: 'Mixte' });
   await act({ action: 'project', name: 'Invalide', modules: [] }, 400);
   await act({ action: 'project', name: 'Sans Git', modules: ['communication'], source: 'local', sourcePath: repo }, 400);
 
