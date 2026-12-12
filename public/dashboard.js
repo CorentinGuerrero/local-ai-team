@@ -98,7 +98,7 @@ const communicationIntro = 'Brouillons de posts, notes de version et billets, é
 
 function firstVisit() {
   return studioCover('Monte ton équipe IA.', 'Crée un projet, associe ton dépôt et confie une première mission à tes agents.',
-    button('Créer mon projet', 'project', 'plus', 'primary')) +
+    (isPreview ? '' : button('Composer mon équipe', 'welcome', 'users', 'primary')) + button('Créer mon projet', 'project', 'plus', 'secondary')) +
     '<ol class="first-steps">' + [
       ['folder', 'Choisir un dépôt', 'Utilise un clone local ou importe un dépôt GitHub.'],
       ['users', 'Composer l’équipe', 'Choisis les rôles, les modèles et les consignes.'],
@@ -361,7 +361,7 @@ function otherPage(notes) {
     case 'workflow':
       return workflowPage();
     case 'agents':
-      return heading(view.project.type === 'assistant' ? 'Assistante' : 'Agents', view.project.type === 'assistant' ? 'Son moteur, son ton et ses consignes.' : 'Choisis qui intervient sur ' + view.project.name + '.', '<div class="page-actions">' + (hasDev() && !isPreview ? button('Préparer mon équipe', 'prepare-team', 'users') : '') +
+      return heading(view.project.type === 'assistant' ? 'Assistante' : 'Agents', view.project.type === 'assistant' ? 'Son moteur, son ton et ses consignes.' : 'Choisis qui intervient sur ' + view.project.name + '.', '<div class="page-actions">' + (!isPreview ? button('Démarrage guidé', 'welcome', 'users', 'secondary') : '') + (hasDev() && !isPreview ? button('Préparer mon équipe', 'prepare-team', 'users') : '') +
         (view.project.type === 'assistant' && !items('agents').length ? button('Préparer mon assistant', 'prepare-assistant', 'users', 'primary') : button('Ajouter un agent', 'agent', 'plus', 'primary')) + '</div>') +
         '<section class="panel standalone">' + agentRows(items('agents')) + '</section>' + (hasDev() ? '' : usagePanel());
     case 'repos':
