@@ -59,7 +59,7 @@ L’assistant trie tes mails, prépare des brouillons de réponse, résume ta jo
 3. Crée un **ID client OAuth** de type *Application Web*. Déclare comme URI de redirection `http://127.0.0.1:4317/oauth/google/callback` en local, ou `LOCAL_AI_TEAM_PUBLIC_URL` suivi de `/oauth/google/callback` en mode serveur.
 4. Dans **Mon assistant › Comptes**, renseigne le Client ID et le secret (ou `LOCAL_AI_TEAM_GOOGLE_CLIENT_ID` et `LOCAL_AI_TEAM_GOOGLE_CLIENT_SECRET`), puis clique sur **Connecter Google**.
 
-Les autorisations demandées sont `gmail.readonly`, `gmail.compose` (brouillons) et `calendar.readonly`. Gmail fait partie des API « restreintes » de Google : une application non vérifiée affiche un avertissement au consentement et reste limitée à 100 utilisateurs, ce qui suffit pour un usage personnel. En statut « Testing », Google retire l’accès au bout de 7 jours : publie l’application depuis l’écran de consentement pour garder la connexion. Pendant les 7 jours qui suivent une connexion, **Comptes** rappelle la date de coupure. Si Google refuse le jeton, une notification te demande de reconnecter le compte au lieu de laisser les routines échouer en silence. Ces règles dépendent de Google : vérifie-les dans sa documentation.
+Les autorisations demandées sont `gmail.readonly`, `gmail.compose` (brouillons), `calendar.readonly` et `calendar.events` (création d’un événement, uniquement après ton acceptation). Un compte connecté avant l’ajout de `calendar.events` doit être reconnecté pour l’accorder. Gmail fait partie des API « restreintes » de Google : une application non vérifiée affiche un avertissement au consentement et reste limitée à 100 utilisateurs, ce qui suffit pour un usage personnel. En statut « Testing », Google retire l’accès au bout de 7 jours : publie l’application depuis l’écran de consentement pour garder la connexion. Pendant les 7 jours qui suivent une connexion, **Comptes** rappelle la date de coupure. Si Google refuse le jeton, une notification te demande de reconnecter le compte au lieu de laisser les routines échouer en silence. Ces règles dépendent de Google : vérifie-les dans sa documentation.
 
 **Vérifier la configuration**, dans **Comptes**, contrôle chaque étape dans l’ordre : client OAuth, compte connecté, jeton, puis un appel réel à Gmail et à Google Agenda. Une API restée désactivée dans Google Cloud est nommée, avec l’endroit où l’activer. L’URI de redirection se copie d’un clic.
 
@@ -133,6 +133,11 @@ flowchart LR
 | `core/project-memory.mjs` | Notes, journal et leçons du projet, et contexte de mémoire envoyé aux agents. |
 | `agents/analysis-runs.mjs` | Exécution des analyses, planifications et discussions, et brouillons d’issues. |
 | `dev/objectives.mjs` | Objectifs, envoi des issues, suivi des PR fusionnées et commandes de vérification. |
+| `dev/security-updates.mjs` | Corrections Dependabot planifiées et conditions de leur publication. |
+| `assistant/` | Assistant personnel : connexion Google, mails, agenda et graphe des contacts (`assistant.sqlite`). |
+| `communication/` | Brouillons, campagnes, et lecture des sources Git et Web. |
+| `capabilities/` | API de capacités exposée aux agents, et son contrat de types. |
+| `agents/code-mode.mjs` et `agents/sandbox.mjs` | Code mode : scripts des agents et bac à sable QuickJS ou conteneur. |
 | `core/types.d.mts` | Types de l’état partagés par les modules via JSDoc. |
 | `core/notify.mjs` | Notifications macOS et webhook quand une décision attend la personne. |
 | `core/auth.mjs` | Mode serveur : configuration, mot de passe, sessions et limite de tentatives. |
