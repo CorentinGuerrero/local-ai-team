@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
-import { createRepository, deliverLocally, isFreshRepo, linkGithub, repoSlug } from '../local-repo.mjs';
+import { createRepository, deliverLocally, isFreshRepo, linkGithub, repoSlug } from '../dev/local-repo.mjs';
 
 const git = (path, ...args) => execFileSync('git', ['-C', path, ...args], { encoding: 'utf8' }).trim();
 

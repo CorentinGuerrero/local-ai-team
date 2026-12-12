@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { develop } from '../development.mjs';
+import { develop } from '../dev/development.mjs';
 import { agentSkills, chosenSkills, skillCatalog, skillPrompt } from '../skills.mjs';
 
 test('skills are chosen from the catalog and added only at their step', () => {

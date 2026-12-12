@@ -16,7 +16,7 @@ const maxPullRounds = 2;
 
 const maxCheckWait = 20 * 60_000;
 
-export function createMissions(/** @type {import('./types.mjs').ServiceContext} */ { getState, commit, belongs, now, clean, required, modelName, scopedRepos, activeTask,
+export function createMissions(/** @type {import('../types.mjs').ServiceContext} */ { getState, commit, belongs, now, clean, required, modelName, scopedRepos, activeTask,
   issueVersion, nextQueueOrder, drainQueue, taskUpdate, memoryContext, mergeTrace, addJournal, addLessons, journalEntry, releaseRevisions,
   missionDir, revisionsDir, intakeDir, testDir, reserveReviewer = async () => true, releaseReviewer = () => {} }) {
   // Keeps on the task what memory its agents received, across development steps and review.
@@ -60,7 +60,7 @@ export function createMissions(/** @type {import('./types.mjs').ServiceContext} 
     if (confidential && (kind !== 'code' || developer.cli !== 'ollama' || reviewer.cli !== 'ollama')) {
       throw new Error('Choisis deux agents Ollama pour traiter le constat confidentiel.');
     }
-    /** @type {import('./types.mjs').Task} */
+    /** @type {import('../types.mjs').Task} */
     const task = {
       id: previous?.id || randomUUID(), project: project.id, kind, confidential: confidential || undefined,
       title: confidential ? 'Correction de sécurité confidentielle' : previous?.title || original?.title || (kind === 'pull' ? 'Revue de la PR #' + number : required(input.title, 'Le titre')),

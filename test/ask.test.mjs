@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { askActions, classifyRequest, defaultTeam, requestRepo, requestTitle } from '../routes/ask.mjs';
 import { setupActions } from '../routes/setup.mjs';
 import { agentsActions } from '../routes/agents.mjs';
-import { escalatedTimeout, nextTimeoutBoost, resolveDevelopment } from '../development.mjs';
+import { escalatedTimeout, nextTimeoutBoost, resolveDevelopment } from '../dev/development.mjs';
 
 test('a request is routed to a pull request review, an issue mission, a discussion or an objective', () => {
   const cases = [

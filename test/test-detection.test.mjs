@@ -4,8 +4,8 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { verifyPatch } from '../containers.mjs';
-import { detectInstall, detectTests } from '../test-detection.mjs';
+import { verifyPatch } from '../dev/containers.mjs';
+import { detectInstall, detectTests } from '../dev/test-detection.mjs';
 
 test('the test command is deduced from the standard files, on this machine only for repositories Local AI Team created', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-detect-'));

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
-import { createAutomation } from '../automation.mjs';
-import { createReviewQueue } from '../review-queue.mjs';
+import { createAutomation } from '../dev/automation.mjs';
+import { createReviewQueue } from '../dev/review-queue.mjs';
 
 const workflowTask = (id, developer, order) => ({ id, kind: 'code', automatic: { policy: 'p' }, developer, reviewer: 'lead', order });
 

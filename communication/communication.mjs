@@ -3,8 +3,8 @@
 // Nothing is published to LinkedIn; a GitHub release is created only for a kept release note.
 import { randomUUID } from 'node:crypto';
 import { gatherWithScript } from '../code-mode.mjs';
-import { isMerged } from '../delivery.mjs';
-import { createRelease, remoteGithub } from '../github.mjs';
+import { isMerged } from '../dev/delivery.mjs';
+import { createRelease, remoteGithub } from '../dev/github.mjs';
 import { allowed, moduleEnabled } from '../project-modules.mjs';
 import { runPrompt } from '../runner.mjs';
 

@@ -1,6 +1,6 @@
 import { diagnostics as defaultDiagnostics } from '../scripts/doctor.mjs';
-import { detectTests as defaultDetectTests } from '../test-detection.mjs';
-import { localGit } from '../git.mjs';
+import { detectTests as defaultDetectTests } from '../dev/test-detection.mjs';
+import { localGit } from '../dev/git.mjs';
 
 // The first setup of a Dev project in one dialog: the engines found on this machine, the team, and the
 // test command read from the repository. It replaces three trips through Agents, Dépôts and the doctor.

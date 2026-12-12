@@ -98,14 +98,14 @@ flowchart LR
   UI -->|"API et /api/events"| S["server.mjs"]
   S --> ST["storage.mjs"]
   ST --> DB[(".data/local-ai-team.sqlite")]
-  S -->|"développement et revue"| D["development.mjs"]
+  S -->|"développement et revue"| D["dev/development.mjs"]
   S -->|"analyses"| R["runner.mjs"]
   D --> R
   R -->|"CLI"| AI["Claude Code · Codex · Copilot"]
   R -->|"HTTP 127.0.0.1:11434"| OL["Ollama"]
-  D --> G["git.mjs"]
-  D --> C["containers.mjs"]
-  S --> H["github.mjs"]
+  D --> G["dev/git.mjs"]
+  D --> C["dev/containers.mjs"]
+  S --> H["dev/github.mjs"]
   G -->|"git"| REPO["Dépôts locaux"]
   C -->|"conteneur sans réseau"| T["Docker ou Podman"]
   H -->|"gh"| GH["GitHub"]
@@ -116,19 +116,19 @@ flowchart LR
 | Fichier | Rôle |
 | --- | --- |
 | `server.mjs` et `routes/` | Serveur local et actions de l’API, regroupées par domaine. |
-| `automation.mjs` et `delivery.mjs` | Suivi des étapes, contrôles de publication et métriques de livraison. |
+| `dev/automation.mjs` et `dev/delivery.mjs` | Suivi des étapes, contrôles de publication et métriques de livraison. |
 | `memory.mjs` | Sélection du contexte de mission à partir de la mémoire du projet. |
-| `missions.mjs` | Exécution des missions, de la préparation à la publication. |
-| `development.mjs` | Développement (sélection de fichiers, boucle agentique, mode Codex), revue et discussions. |
-| `evidence.mjs` | Sélection et lecture bornée des fichiers pour les analyses et les discussions. |
-| `review-context.mjs` | Lecture seule du dépôt par le relecteur, au commit relu. |
-| `git.mjs` | Révisions de départ, copies Git isolées, chemins autorisés et révisions proposées. |
-| `containers.mjs` | Choix de Docker ou Podman et exécution des tests, en conteneur ou sur la machine. |
-| `github.mjs` | Appels à GitHub CLI : issues, PR, checks, merge et retours de correction. |
+| `dev/missions.mjs` | Exécution des missions, de la préparation à la publication. |
+| `dev/development.mjs` | Développement (sélection de fichiers, boucle agentique, mode Codex), revue et discussions. |
+| `dev/evidence.mjs` | Sélection et lecture bornée des fichiers pour les analyses et les discussions. |
+| `dev/review-context.mjs` | Lecture seule du dépôt par le relecteur, au commit relu. |
+| `dev/git.mjs` | Révisions de départ, copies Git isolées, chemins autorisés et révisions proposées. |
+| `dev/containers.mjs` | Choix de Docker ou Podman et exécution des tests, en conteneur ou sur la machine. |
+| `dev/github.mjs` | Appels à GitHub CLI : issues, PR, checks, merge et retours de correction. |
 | `process.mjs` | Lancement des commandes externes avec délai et taille de sortie bornés. |
 | `project-memory.mjs` | Notes, journal et leçons du projet, et contexte de mémoire envoyé aux agents. |
 | `analysis-runs.mjs` | Exécution des analyses, planifications et discussions, et brouillons d’issues. |
-| `objectives.mjs` | Objectifs, envoi des issues, suivi des PR fusionnées et commandes de vérification. |
+| `dev/objectives.mjs` | Objectifs, envoi des issues, suivi des PR fusionnées et commandes de vérification. |
 | `types.d.mts` | Types de l’état partagés par les modules via JSDoc. |
 | `notify.mjs` | Notifications macOS et webhook quand une décision attend la personne. |
 | `auth.mjs` | Mode serveur : configuration, mot de passe, sessions et limite de tentatives. |
@@ -498,7 +498,7 @@ Une correction repart de la dernière proposition et soumet le diff cumulé aux 
 
 ## Contribuer
 
-Le service Node.js (`server.mjs`) sert l’interface et orchestre les missions. L’interface est dans `public/`, la préparation et l’exécution des appels aux modèles dans `runner.mjs`, le développement et la revue dans `development.mjs`, les opérations Git dans `git.mjs`, GitHub dans `github.mjs`, les tests dans `containers.mjs`, et la persistance SQLite dans `storage.mjs`.
+Le service Node.js (`server.mjs`) sert l’interface et orchestre les missions. L’interface est dans `public/`, la préparation et l’exécution des appels aux modèles dans `runner.mjs`, le développement et la revue dans `dev/development.mjs`, les opérations Git dans `dev/git.mjs`, GitHub dans `dev/github.mjs`, les tests dans `dev/containers.mjs`, et la persistance SQLite dans `storage.mjs`.
 
 | Commande | Résultat |
 | --- | --- |

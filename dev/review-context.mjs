@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join, posix } from 'node:path';
-import { command } from './process.mjs';
+import { command } from '../process.mjs';
 import { localGit, namePattern, repoBase, revisionPattern, validPath } from './git.mjs';
 
 // What a reviewer may read around the diff. Local models get less, their context window being small.

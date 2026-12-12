@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { deliveryBlocked, deliveryMetrics, transitionAutomation } from '../delivery.mjs';
+import { deliveryBlocked, deliveryMetrics, transitionAutomation } from '../dev/delivery.mjs';
 
 const timestamp = '2026-11-27T16:00:00.000Z';
 const now = () => timestamp;

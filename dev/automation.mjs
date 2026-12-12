@@ -1,10 +1,10 @@
-import { hasDev } from './project-modules.mjs';
-import { dailyCallLimit } from './usage.mjs';
+import { hasDev } from '../project-modules.mjs';
+import { dailyCallLimit } from '../usage.mjs';
 import { randomUUID } from 'node:crypto';
 import { isMerged, modifiesCI, sameAutomation, transitionAutomation } from './delivery.mjs';
 import { correctionFeedback, eligibleIssues, matchesWorkflowIssue, mergeCheckedPull, proposalLabel, readIssue, remoteGithub } from './github.mjs';
 
-export function createAutomation(/** @type {import('./types.mjs').ServiceContext} */ { getState, commit, belongs, now, clean, scopedRepos, activeTask,
+export function createAutomation(/** @type {import('../types.mjs').ServiceContext} */ { getState, commit, belongs, now, clean, scopedRepos, activeTask,
   issueVersion, sendTask, taskFromIssue, journalEntry, releaseRevisions, runCorrection, engineBlocked = () => false }) {
   const automationPolls = new Set();
   function automationAllowed(task, mode) {

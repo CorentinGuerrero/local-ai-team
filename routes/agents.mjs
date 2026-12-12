@@ -2,7 +2,7 @@ import { chosenSkills } from '../skills.mjs';
 import { catalog, hasDev, workContext, isAssistant } from '../project-modules.mjs';
 import { randomUUID } from 'node:crypto';
 import { runPrompt } from '../runner.mjs';
-import { developmentModes } from '../development.mjs';
+import { developmentModes } from '../dev/development.mjs';
 
 // The form sends a development mode; older clients and scripts still send the two flags.
 function developmentChoice(input) {

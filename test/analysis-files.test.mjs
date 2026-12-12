@@ -7,7 +7,7 @@ import { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { contentBudget } from '../evidence.mjs';
+import { contentBudget } from '../dev/evidence.mjs';
 import { runAnalysis } from '../runner.mjs';
 
 async function fixture(dir, name, files) {

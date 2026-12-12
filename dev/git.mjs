@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { command } from './process.mjs';
+import { command } from '../process.mjs';
 
 export const revisionPattern = /^[a-f0-9]{40,64}$/;
 export const namePattern = /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/;

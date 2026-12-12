@@ -1,4 +1,4 @@
-import { remoteGithub, ensureLabel, proposalLabel, publishIssue } from '../github.mjs';
+import { remoteGithub, ensureLabel, proposalLabel, publishIssue } from '../dev/github.mjs';
 import { command } from '../process.mjs';
 import { hasDev } from '../project-modules.mjs';
 
