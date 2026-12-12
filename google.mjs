@@ -21,9 +21,9 @@ export function pkcePair() {
   return { verifier, challenge: base64url(createHash('sha256').update(verifier).digest()) };
 }
 
-export function authorizationUrl({ clientId, redirectUri, state, challenge }) {
+export function authorizationUrl({ clientId, redirectUri, state, challenge, documents = false }) {
   const url = new URL(authorizeEndpoint);
-  url.search = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, response_type: 'code', scope: googleScopes.join(' '),
+  url.search = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, response_type: 'code', scope: documents ? fileScope : googleScopes.join(' '),
     code_challenge: challenge, code_challenge_method: 'S256', state, access_type: 'offline', prompt: 'consent', include_granted_scopes: 'false' }).toString();
   return url.toString();
 }
@@ -126,4 +126,50 @@ export function googleClient(accessToken) {
         location: item.location || '', organizer: item.organizer?.email || '', attendees: (item.attendees || []).map(attendee => attendee.email).filter(Boolean) }));
     },
   };
+}
+
+export const fileScope = 'https://www.googleapis.com/auth/drive.file';
+
+// Only POST to a new document and its own batchUpdate endpoint. No Drive listing or file lookup.
+export async function createGoogleFile(token, { format, title, text }) {
+  const slides = format === 'slides';
+  if (!slides && format !== 'doc') throw new Error('Format Google inconnu.');
+  const base = slides ? 'https://slides.googleapis.com/v1/presentations' : 'https://docs.googleapis.com/v1/documents';
+  async function send(url, body) {
+    const response = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });
+    if (!response.ok) throw new Error('Google a refusé la création (HTTP ' + response.status + ').');
+    return /** @type {any} */ (await response.json());
+  }
+  const created = await send(base, { title });
+  const id = slides ? created.presentationId : created.documentId;
+  if (!id || !/^[\w-]+$/.test(id)) throw new Error('Identifiant Google manquant.');
+  const url = 'https://docs.google.com/' + (slides ? 'presentation' : 'document') + '/d/' + id + '/edit';
+  const requests = [];
+  if (slides) {
+    let remaining = text.trim();
+    const pages = [title];
+    while (remaining) {
+      let end = Math.min(300, remaining.length);
+      if (end < remaining.length) {
+        const boundary = remaining.lastIndexOf(' ', end);
+        if (boundary > 150) end = boundary;
+        if (/[\uD800-\uDBFF]/.test(remaining[end-1])) end--;
+      }
+      pages.push(remaining.slice(0, end));
+      remaining = remaining.slice(end).trimStart();
+    }
+    const pt = magnitude => ({ magnitude, unit: 'PT' });
+    pages.forEach((value, i) => {
+      const pageObjectId = 'lat_page_' + i, objectId = 'lat_text_' + i;
+      requests.push({ createSlide: { objectId: pageObjectId, slideLayoutReference: { predefinedLayout:'BLANK' } } },
+        { createShape: { objectId, shapeType:'TEXT_BOX', elementProperties:{ pageObjectId, size:{ width:pt(620), height:pt(305) },
+          transform:{ scaleX:1, scaleY:1, translateX:50, translateY:50, unit:'PT' } } } },
+        { insertText:{ objectId, text:value } },
+        { updateTextStyle:{ objectId, textRange:{ type:'ALL' }, style:{ fontSize:pt(i ? 21 : 30) }, fields:'fontSize' } });
+    });
+  } else requests.push({ insertText: { location: { index:1 }, text } });
+  try { await send(base + '/' + id + ':batchUpdate', { requests }); }
+  catch { throw Object.assign(new Error('Fichier créé, mais contenu non confirmé. Vérifie le fichier avant de réessayer.'), { url }); }
+  return url;
 }

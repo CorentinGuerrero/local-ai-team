@@ -3,7 +3,7 @@
 // Calendar events and graph links proposed by agents wait for validation in the inbox, including live discussions.
 import { randomBytes } from 'node:crypto';
 import { normalizeAddress, openAssistantStore, organizationOf } from './assistant-store.mjs';
-import { authorizationUrl, exchangeCode, googleClient, googleScopes, pkcePair, rawMessage, refreshAccess, revokeToken } from './google.mjs';
+import { createGoogleFile, fileScope, authorizationUrl, exchangeCode, googleClient, googleScopes, pkcePair, rawMessage, refreshAccess, revokeToken } from './google.mjs';
 
 export const mailLabels = Object.freeze(['à traiter', 'à lire', 'sans action']);
 export const linkRelations = Object.freeze({ project: 'concerne le projet', colleague: 'travaille avec', alias: 'même personne' });
@@ -132,7 +132,7 @@ export function createAssistant({ directory, env = process.env, getState, now, r
     redirectUri,
     summary() {
       const google = googleSettings();
-      return { google: { configured: Boolean(google.clientId && google.clientSecret), clientId: google.clientId, fromEnv: google.fromEnv, redirectUri },
+      return { documentsEnabled: this.documentsEnabled(), google: { configured: Boolean(google.clientId && google.clientSecret), clientId: google.clientId, fromEnv: google.fromEnv, redirectUri },
         accounts: store.accounts().map(({ id, provider: kind, email, connected, error }) => ({ id, provider: kind, email, connected, error })),
         mails: store.recentMessages(40).map(message => ({ ...message, confidential: confidential(message) })),
         labels: mailLabels, connection };
@@ -180,15 +180,24 @@ export function createAssistant({ directory, env = process.env, getState, now, r
       if (String(clientSecret || '').trim()) store.setSetting('google.secret', store.seal(String(clientSecret).trim()));
       else if (!store.setting('google.secret')) throw new Error('Renseigne le secret du client.');
     },
-    startGoogle() {
+    documentsEnabled: () => Boolean(store.setting('documents.token')),
+    forgetDocuments() { store.setSetting('documents.token', null); },
+    async exportDocument(content) {
+      const sealed = store.setting('documents.token');
+      if (!sealed) throw new Error('Reconnecte Docs et Slides.');
+      const { clientId, clientSecret } = googleSettings();
+      const token = await refreshAccess({ clientId, clientSecret, refreshToken: store.open(sealed) });
+      return createGoogleFile(token.access_token, content);
+    },
+    startGoogle(documents = false) {
       const { clientId, clientSecret } = googleSettings();
       if (!clientId || !clientSecret) throw new Error('Renseigne d’abord le Client ID et le secret de ton client OAuth Google.');
       if (!/^https?:\/\//.test(redirectUri)) throw new Error('Définis LOCAL_AI_TEAM_PUBLIC_URL : Google doit pouvoir revenir sur l’adresse publique du service.');
       for (const [key, value] of pending) if (value.expires < Date.now()) pending.delete(key);
       const state = randomBytes(24).toString('base64url');
       const { verifier, challenge } = pkcePair();
-      pending.set(state, { verifier, expires: Date.now() + 10 * 60_000 });
-      return authorizationUrl({ clientId, redirectUri, state, challenge });
+      pending.set(state, { documents, verifier, expires: Date.now() + 10 * 60_000 });
+      return authorizationUrl({ clientId, redirectUri, state, challenge, documents });
     },
     /** Completes the OAuth return. The state, single-use and short-lived, ties it to a connection started here. */
     ownsState: state => pending.has(state),
@@ -201,6 +210,11 @@ export function createAssistant({ directory, env = process.env, getState, now, r
       const granted = await exchangeCode({ clientId, clientSecret, redirectUri, code: params.get('code') || '', verifier: started.verifier });
       if (!granted.refresh_token) throw new Error('Google n’a pas renvoyé de jeton de rafraîchissement. Retire l’accès de Local AI Team dans ton compte Google, puis reconnecte-le.');
       const scopes = String(granted.scope || '').split(' ').filter(Boolean);
+      if (started.documents) {
+        if (!scopes.includes(fileScope)) throw new Error('Autorisation drive.file manquante.');
+        store.setSetting('documents.token', store.seal(granted.refresh_token));
+        return;
+      }
       const missing = googleScopes.filter(scope => !scopes.includes(scope));
       if (missing.length) {
         await revokeToken(granted.refresh_token).catch(() => {});

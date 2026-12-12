@@ -150,7 +150,10 @@ return due.map(item => item.subject);`,
   assert.deepEqual((({ role, codeMode }) => ({ role, codeMode }))(prepared.agents.find(item => item.name === 'Simple')), { role: 'Assistante personnelle', codeMode: true });
   await action('googleClient', { clientId: 'pas-un-client', clientSecret: 'x' }, 400);
   await action('googleClient', { clientId: '123-abc.apps.googleusercontent.com', clientSecret: 'client-secret-456' });
-  await act({ action: 'googleClient', project: site, clientId: '123-abc.apps.googleusercontent.com', clientSecret: 'x' }, 400);
+  await act({ action: 'googleClient', project: site, clientId: '123-abc.apps.googleusercontent.com', clientSecret: 'x' });
+  const docAuth = await act({ action:'connectDocuments', project:site });
+  assert.equal(new URL(docAuth.url).searchParams.get('scope'), 'https://www.googleapis.com/auth/drive.file');
+  await act({ action:'googleConnect', project:site }, 400);
 
   // OAuth with PKCE: the state is single-use, the code is exchanged with its verifier.
   const { url } = await action('googleConnect');

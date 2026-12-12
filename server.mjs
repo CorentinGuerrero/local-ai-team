@@ -2,6 +2,7 @@ import { createCapabilities } from './capabilities/index.mjs';
 import { createAssistant } from './assistant.mjs';
 import { createReviewQueue } from './review-queue.mjs';
 import { skillCatalog } from './skills.mjs';
+import { documentActions } from './routes/documents.mjs';
 import { assistantActions } from './routes/assistant.mjs';
 import { createCommunication } from './communication.mjs';
 import { communicationActions } from './routes/communication.mjs';
@@ -391,6 +392,10 @@ function assistantFor(id) {
   assistants.set(id, instance);
   return instance;
 }
+function documentSettings(id) {
+  const { google, connection, documentsEnabled } = assistantFor(id).summary();
+  return { google, connection, documentsEnabled };
+}
 const assistant = assistantFor(assistantId);
 const capabilitiesFor = createCapabilities({ getState, commit, now, required, scopedRepos, projectNotes, notify, assistant: { forProject: assistantFor },
   communication: () => ({ create: communication.create, voiceExamples: communication.voiceExamples }) });
@@ -411,7 +416,7 @@ const devActions = {
   ...automationActions({ commit, belongs, getState, automationPolls, configureAutomation, pollAutomation, automationAllowed, taskUpdate }),
 };
 const actions = {
-  ...projects, ...agents, ...memoryRoutes, retryAnalysis, decision, discussionSend, discussionRemove,
+  ...projects, ...agents, ...memoryRoutes, retryAnalysis, ...documentActions({ assistantFor, getState, commit, now, belongs, decision }), discussionSend, discussionRemove,
   ...Object.fromEntries(Object.keys(assistantActions({ assistant, commit, getState, now, tick })).map(name =>
     [name, ctx => assistantActions({ assistant: assistantFor(ctx.projectId), commit, getState, now, tick })[name](ctx)])),
   ...communicationActions({ communication, commit, belongs, getState, clean, required }),
@@ -518,7 +523,7 @@ const server = createServer(async (req, res) => {
       const workspaces = state.projects.map(project => ({ ...project, catalog: catalog(project), engineStatus: engineStatus({ ...state, usage: calls }, project.id), modelUsage: usageSummary(
         calls.filter(entry => entry.project === project.id), state.tasks.filter(task => task.project === project.id)) }));
       const personal = workspaces.find(isAssistant);
-      return reply(200, { ...snapshot, projects: workspaces.filter(project => !isAssistant(project)).map(p => moduleEnabled(p, 'assistant') ? { ...p, ...assistantFor(p.id).summary() } : p), assistant: personal && { ...personal, ...assistant.summary() }, inbox, journal, tasks: state.tasks.map(taskSummary), metrics,
+      return reply(200, { ...snapshot, projects: workspaces.filter(project => !isAssistant(project)).map(p => moduleEnabled(p, 'assistant') ? { ...p, ...assistantFor(p.id).summary() } : { ...p, ...documentSettings(p.id) }), assistant: personal && { ...personal, ...assistant.summary() }, inbox, journal, tasks: state.tasks.map(taskSummary), metrics,
         lessonOutcomes: Object.fromEntries(lessonOutcomes(state.tasks)), lessonDuplicates: lessonDuplicates(state.lessons),
         codexModels: models, skills: skillCatalog, onboardingVersion: 1, ...(auth.serverMode ? { serverMode: true } : {}) });
     }

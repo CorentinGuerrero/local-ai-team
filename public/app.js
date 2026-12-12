@@ -178,9 +178,20 @@ document.addEventListener('click', async event => {
       if (dialog.open) location.hash = detailRoute('mission', id);
       toast(target.dataset.announce === 'off' ? 'Mission retirée des annonces.' : result.drafts ? 'PR fusionnée : un post et une note de version sont en rédaction.' : 'Mission à annoncer : les brouillons seront préparés quand sa PR sera fusionnée.');
     }
-    else if (action === 'google-connect') {
+    else if (action === 'forget-documents') {
+      await api({ action:'disconnectDocuments', project:view.project.id });
+      await refresh();
+    }
+    else if (['export-doc','export-slides'].includes(action)) {
       target.disabled = true;
-      const { url } = await api({ action: 'googleConnect', project: view.project.id });
+      const [source, post] = id.split(':');
+      const result = await api({ action:'proposeDocument', id:source, post, project:view.project.id, format:action.slice(7) });
+      await refresh();
+      detail('proposal', result.id);
+    }
+    else if (action === 'google-connect' || action === 'connect-documents') {
+      target.disabled = true;
+      const { url } = await api({ action: action === 'google-connect' ? 'googleConnect' : 'connectDocuments', project: view.project.id });
       location.assign(url);
     }
     else if (action === 'google-disconnect') {

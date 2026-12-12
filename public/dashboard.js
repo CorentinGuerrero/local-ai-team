@@ -273,6 +273,14 @@ const googleSteps = ['Dans Google Cloud Console, crée un projet et active les A
 function accountsPage() {
   const { google = {}, accounts = [], connection, confidential = {} } = view.project;
   const connected = accounts.length > 0;
+  const documents = '<section class="panel standalone"><h2>Google Docs et Slides</h2>' +
+    '<p>Active les API Google Docs et Slides dans Google Cloud. Autorise ensuite les agents dans leurs réglages. Seuls les nouveaux fichiers sont créés, après validation.</p>' +
+    (connection?.error ? '<p class="form-error">' + esc(connection.error) + '</p>' : '') +
+    (view.project.documentsEnabled ? button('Retirer l’accès local', 'forget-documents', '', 'secondary') :
+      google.configured ? button('Connecter Docs et Slides', 'connect-documents', '', 'primary') : '') + '</section>';
+  if (!modulesOf(view.project).includes('assistant') && view.project.type !== 'assistant') return heading('Comptes', 'Export de documents') +
+    documents + '<section class="panel standalone"><p>URI OAuth · ' + esc(google.redirectUri) + '</p>' +
+    (google.fromEnv ? '' : button('Configurer le client Google', 'google-client', 'key', 'secondary')) + '</section>';
   const setup = '<section class="panel standalone"><div class="panel-heading"><h2>Client OAuth Google</h2>' +
     (google.fromEnv ? chip('Variables d’environnement', 'neutral') : button(google.configured ? 'Modifier le client' : 'Renseigner le client', 'google-client', 'key', google.configured ? 'secondary' : 'primary')) + '</div>' +
     '<p class="note">Local AI Team est auto-hébergé : il se connecte avec ton propre client Google. Les mails restent sur ta machine ou ton serveur.</p>' +
@@ -299,7 +307,7 @@ function accountsPage() {
     '<p class="note">' + esc([...(confidential.addresses || []), ...(confidential.domains || []).map(domain => '@' + domain)].join(', ') || 'Aucune règle pour l’instant.') + '</p>' +
     '<p class="note">Le contenu des mails lus par un agent part vers le moteur de cet agent (Claude, Codex, Copilot). Un agent Ollama garde tout sur ta machine.</p></section>';
   // Until the client is set, its setup comes first: nothing else on the page works without it.
-  return heading('Comptes', 'Connecte ta messagerie et ton agenda.') + (google.configured ? list + team + setup : setup + list) + privacy;
+  return heading('Comptes', 'Connecte ta messagerie et ton agenda.') + documents + (google.configured ? list + team + setup : setup + list) + privacy;
 }
 function mailsPage() {
   const { accounts = [], mails = [] } = view.project;
