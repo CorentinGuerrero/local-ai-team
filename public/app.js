@@ -3,7 +3,7 @@ import { firstVisit, otherPage, overview, sidebar, topbar } from './dashboard.js
 import { area, detail, discussionRepoField, discussionTeamFields, field, loadPullRequests, modelField, modelOptions, openForm, select, show, toggleManualPullNumber } from './forms.js';
 import { memoryPage } from './memory-view.js';
 import { detailRoute, discussionDrafts, discussionPage, objectivePage, taskDetail } from './missions.js';
-import { api, pageAliases, byId, dialog, esc, heading, icon, isPreview, items, jobAgent, pages, paint, pageGroups, workspaceRoute, workspaceById, hasDev, responseBody, roleScripts, route, testScripts, toast, view } from './ui.js';
+import { api, button, engines, pageAliases, byId, dialog, esc, heading, icon, isPreview, items, jobAgent, pages, paint, pageGroups, workspaceRoute, workspaceById, hasDev, responseBody, roleScripts, route, testScripts, toast, view } from './ui.js';
 
 const projectKey = 'local-ai-team-project';
 
@@ -115,11 +115,37 @@ document.addEventListener('submit', async event => {
     submit.disabled = false;
   }
 });
+async function welcome() {
+  localStorage.setItem('lat-welcome', 'seen');
+  show('Composer mon équipe', 'Recherche des moteurs disponibles…', button('Passer', 'close', '', 'secondary'));
+  const panel = dialog.firstElementChild;
+  const { available } = await api({ action:'detectEngines' }).catch(() => ({ available:[] }));
+  if (!dialog.open || dialog.firstElementChild !== panel) return;
+  const cli = available[0] || 'claude';
+  const profiles = [
+    ['dev','Développement · dépôts et missions',[['Camille','Développeur'],['Sam','Tech Lead']]],
+    ['assistant','Assistant · mails et agenda',[['Iris','Assistante personnelle']]],
+    ['communication','Communication · posts et campagnes',[['Léa','Rédactrice']]],
+  ];
+  show('Composer mon équipe', 'Crée un nouveau projet. Modifie les agents proposés ou décoche ceux dont tu n’as pas besoin.',
+    field('name', 'Nom du projet', 'Mon projet') +
+    profiles.map(([key,label,team]) => '<fieldset><legend><label class="check-field"><input type="checkbox" name="profiles" value="' + key + '"' +
+      (key === 'dev' ? ' checked' : '') + '> ' + label + '</label></legend><div data-team="' + key + '"' + (key === 'dev' ? '' : ' hidden') + '>' +
+      team.map(([name,role]) => '<div class="form-grid" data-member><label class="check-field"><input type="checkbox" checked> Inclure</label>' +
+        field('member','Nom',name,{required:false}) + field('role','Rôle',role,{required:false}) + '</div>').join('') + '</div></fieldset>').join('') +
+    select('cli','Moteur',Object.entries(engines).map(([key,label]) => [key,label + (available.includes(key) ? ' · détecté' : ' · à vérifier')]),cli) +
+    '<div id="team-model">' + modelField('model','Modèle facultatif','','cli',cli,false) + '</div>' +
+    '<p class="note">Un message de test vérifie la connexion au moteur avant la création.</p>', { action:'welcome', submit:'Tester et créer' });
+  dialog.querySelector('[data-action="close"].btn').textContent = 'Passer';
+  if (cli === 'ollama') await loadTeamModels();
+}
+
 document.addEventListener('click', async event => {
   const target = event.target.closest('[data-action]');
   if (!target) return;
   const { action, id } = target.dataset;
   try {
+    if (action === 'welcome') return await welcome();
     if (['draft-saved', 'draft-launch', 'draft-pending'].includes(action)) {
       const proposalId = target.closest('[data-proposal]').dataset.proposal;
       target.disabled = true;
@@ -379,7 +405,7 @@ async function loadTeamModels() {
   const submit = dialog.querySelector('button[type="submit"]');
   submit.disabled = true;
   try {
-    const { models } = await api({ project: view.project.id, action: 'ollamaModels' });
+    const { models } = await api({ project: view.project?.id, action: 'ollamaModels' });
     if (!models.length) throw new Error('Installe un modèle avec ollama pull puis recharge la liste.');
     if (!box.isConnected || dialog.querySelector('[name="cli"]').value !== 'ollama') return;
     box.innerHTML = select('model', 'Modèle installé', models.map(name => [name, name]), models[0]);
@@ -441,7 +467,7 @@ document.addEventListener('change', async event => {
     for (const control of document.querySelectorAll('[data-action="batch-decision"]')) control.disabled = !selected;
     return;
   }
-  if (['prepareTeam', 'prepareAssistant', 'setupProject'].includes(view.activeForm?.action) && event.target.name === 'cli') {
+  if (['prepareTeam', 'prepareAssistant', 'setupProject', 'welcome'].includes(view.activeForm?.action) && event.target.name === 'cli') {
     if (event.target.value === 'ollama') void loadTeamModels();
     else {
       byId('team-model').innerHTML = modelField('model', 'Modèle facultatif', '', 'cli', event.target.value, false);
@@ -449,6 +475,7 @@ document.addEventListener('change', async event => {
     }
     return;
   }
+  if (event.target.name === 'profiles') event.target.closest('fieldset').querySelector('[data-team]').hidden = !event.target.checked;
   if (event.target.name === 'module-communication') event.target.form.querySelector('[data-brand]').hidden = !event.target.checked;
   if (event.target.name === 'module-dev') {
     const form = event.target.form;
@@ -602,6 +629,11 @@ document.addEventListener('submit', async event => {
   if (errorBox) errorBox.hidden = true;
   try {
     const { pullRequest, ...values } = Object.fromEntries(new FormData(form));
+    if (config.action === 'welcome') {
+      values.modules = new FormData(form).getAll('profiles');
+      values.team = [...form.querySelectorAll('[data-team]:not([hidden]) [data-member]')].filter(row => row.querySelector('input').checked)
+        .map(row => ({ profile:row.closest('[data-team]').dataset.team, name:row.querySelector('[name="member"]').value, role:row.querySelector('[name="role"]').value }));
+    }
     if (config.action === 'agent' && view.project.catalog) values.capabilities = new FormData(form).getAll('capabilities');
     if (config.action === 'campaign') values.formats = new FormData(form).getAll('formats');
     if (config.kind === 'pull' && pullRequest && pullRequest !== 'manual') values.number = pullRequest;
@@ -621,7 +653,7 @@ document.addEventListener('submit', async event => {
       if (!values.modules.includes('dev')) values.source = 'none';
     }
     const result = await api({ ...values, ...config, project: config.targetProject || view.project?.id });
-    if (config.action === 'project') {
+    if (['project','welcome'].includes(config.action)) {
       localStorage.setItem(projectKey, result.id);
       if (!config.id) {
         history.replaceState(null, '', '#overview');
@@ -631,6 +663,18 @@ document.addEventListener('submit', async event => {
     if (form.id === 'discussion-form' && discussionDrafts.get(config.id) === values.message) discussionDrafts.delete(config.id);
     if (dialog.open) dialog.close();
     await refresh();
+    if (config.action === 'welcome') {
+      openForm('discussion-new', result.agent);
+      const profile = values.team[0].profile;
+      const module = dialog.querySelector('[name="module"]');
+      if (module) module.value = profile;
+      dialog.querySelector('[name="message"]').value = {
+        dev:'Quelles questions devons-nous clarifier avant de développer ce projet ?',
+        assistant:'Comment organiser ma journée et mes prochaines relances ?',
+        communication:'Quels angles proposerais-tu pour présenter notre projet ?'
+      }[profile];
+      return;
+    }
     if (config.action === 'objective' || config.action === 'discussionDeliver') location.hash = detailRoute('objectif', result.id);
     else if (config.action === 'discussionSend') {
       location.hash = detailRoute('discussion', result.id);
@@ -691,7 +735,11 @@ function navigate() {
 window.addEventListener('hashchange', navigate);
 navigate();
 // The event stream opens only once the state could be read, hence with a valid session.
-refresh().then(() => { openLinkedProposal(); follow(); }).catch(error => { if (!locked) byId('app').innerHTML = '<p class="loading">' + esc(error.message) + '</p>'; });
+refresh().then(() => {
+  openLinkedProposal();
+  follow();
+  if (!isPreview && !view.project && !view.state.projects.length && !localStorage.getItem('lat-welcome')) void welcome();
+}).catch(error => { if (!locked) byId('app').innerHTML = '<p class="loading">' + esc(error.message) + '</p>'; });
 // The service announces each state change on /api/events. A change that arrives while a dialog
 // is open or the tab is hidden is applied as soon as the view can be redrawn.
 let stale = false;

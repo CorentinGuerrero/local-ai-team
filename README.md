@@ -10,15 +10,22 @@ Local AI Team est un service Node.js qui tourne sur ta machine. Son interface we
 
 ### Modules de projet et assistant personnel
 
-Chaque projet peut activer **Dev**, **Communication**, ou les deux dans ses réglages. Au premier démarrage après la mise à jour, les projets existants reçoivent le module Dev avec leurs dépôts, agents et missions. La désactivation de Dev suspend les missions de code en attente et permet de les reprendre en réactivant le module.
+Chaque projet peut combiner **Dev**, **Communication** et **Assistant** dans ses réglages. Le démarrage guidé crée un projet et des agents modifiables. Tu peux le relancer depuis Agents. Au premier démarrage après la mise à jour, les projets existants reçoivent le module Dev avec leurs dépôts, agents et missions. La désactivation de Dev suspend les missions de code en attente et permet de les reprendre en réactivant le module.
 
 | Contexte | Usage |
 | --- | --- |
 | Dev | Dépôts, missions de code, objectifs, workflow GitHub, et discussions avec le contexte d’un dépôt |
 | Communication | Brouillons de posts LinkedIn, notes de version et billets, à partir des livraisons du projet et de tes idées, dans ta voix. |
+| Assistant | Mails et agenda du projet. Chaque projet a ses propres comptes et règles de confidentialité. |
 | Mon assistant | Espace personnel unique, accessible au-dessus des projets : tri des mails, brouillons de réponse, résumé du jour et relances, à partir de ton compte Google. |
 
-Les discussions avec un agent sont disponibles partout. Hors Dev, elles s’appuient sur la mémoire, lisent les mails et l’agenda avec le code mode (voir plus bas), et ne proposent pas de PR. **Supprimer la discussion**, en bas d’une discussion, efface tous ses messages une fois que l’agent a répondu ; un objectif préparé depuis la discussion est conservé avec sa copie de l’échange. Dev et Communication partagent les agents et la mémoire du projet. Les projets et l’assistant utilisent les mêmes mécanismes de planification, de quotas, de notification et de validation. La boîte de réception peut afficher le contexte actif, les propositions Dev, Communication ou Assistant, ou l’ensemble.
+Les discussions avec un agent sont disponibles partout. Les accès sont réglables dans Agents. Les mails et l’agenda nécessitent le profil Assistant, un compte connecté et le code mode. **Supprimer la discussion**, en bas d’une discussion, efface tous ses messages une fois que l’agent a répondu ; un objectif préparé depuis la discussion est conservé avec sa copie de l’échange. Dev et Communication partagent les agents et la mémoire du projet. Les projets et l’assistant utilisent les mêmes mécanismes de planification, de quotas, de notification et de validation. La boîte de réception peut afficher le contexte actif, les propositions Dev, Communication ou Assistant, ou l’ensemble.
+
+### Publications et documents
+
+Dans Communication, règle la charte depuis les réglages du projet. Crée une campagne à partir d’une idée ou d’un brouillon. Dans **À décider**, vérifie les pièces, écarte celles à retirer et retiens le reste. Les visuels locaux sont des extraits de texte, limités à une image PNG ou huit pages PDF. Les points de suspension signalent une coupe.
+
+Pour exporter vers Google, active les API Docs et Slides, configure le client OAuth dans Comptes puis connecte Docs et Slides. Cette connexion distincte demande uniquement `drive.file`. Coche Google Docs et Slides dans les accès de l’agent. Ouvre un élément retenu dans **À décider**, propose un Doc ou des Slides et valide la nouvelle demande. Ouvre ensuite la demande traitée pour retrouver le lien. Les Slides reprennent le texte, sans la mise en page du PDF. Aucun fichier existant du Drive n’est parcouru. Retirer l’accès local efface le jeton enregistré. Tu peux également révoquer l’autorisation dans ton compte Google.
 
 ### API de capacités
 

@@ -2,6 +2,7 @@ import { createCapabilities } from './capabilities/index.mjs';
 import { createAssistant } from './assistant.mjs';
 import { createReviewQueue } from './review-queue.mjs';
 import { skillCatalog } from './skills.mjs';
+import { welcomeActions } from './routes/welcome.mjs';
 import { documentActions } from './routes/documents.mjs';
 import { assistantActions } from './routes/assistant.mjs';
 import { createCommunication } from './communication.mjs';
@@ -416,6 +417,7 @@ const devActions = {
   ...automationActions({ commit, belongs, getState, automationPolls, configureAutomation, pollAutomation, automationAllowed, taskUpdate }),
 };
 const actions = {
+  ...welcomeActions({ commit, required, modelName, agentModels }),
   ...projects, ...agents, ...memoryRoutes, retryAnalysis, ...documentActions({ assistantFor, getState, commit, now, belongs, decision }), discussionSend, discussionRemove,
   ...Object.fromEntries(Object.keys(assistantActions({ assistant, commit, getState, now, tick })).map(name =>
     [name, ctx => assistantActions({ assistant: assistantFor(ctx.projectId), commit, getState, now, tick })[name](ctx)])),
@@ -583,7 +585,7 @@ const server = createServer(async (req, res) => {
     const id = clean(input.id) || randomUUID();
     const devAction = Object.hasOwn(devActions, input.action);
     if (!devAction && !Object.hasOwn(actions, input.action)) throw new Error('Action inconnue.');
-    if (!project && !['project', 'chooseFolder'].includes(input.action)) throw new Error('Projet introuvable.');
+    if (!project && !['project', 'chooseFolder', 'welcome', 'detectEngines', 'ollamaModels'].includes(input.action)) throw new Error('Projet introuvable.');
     const projectId = project?.id;
     const agent = project && belongs(state.agents, input.agent, projectId);
     if (devAction && !hasDev(project)) throw new Error('Cette action requiert le module Dev.');
