@@ -9,6 +9,7 @@
     "test": "node --test",
     "preview": "node scripts/build-preview.mjs",
     "doctor": "node scripts/doctor.mjs",
+    "video:setup": "node scripts/setup-video.mjs",
     "check": "node scripts/check.mjs",
     "exercise": "node scripts/exercise.mjs",
     "typecheck": "tsc -p tsconfig.json",

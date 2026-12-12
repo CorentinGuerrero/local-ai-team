@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createVideos, storyboard } from '../communication/video.mjs';
+import { planVideo, localScenes } from '../communication/video/plan.mjs';
+
+const project = { id: 'p', modules: ['communication'], name: 'Équipe', brand: { mode: 'manual' } };
+const text = 'Page blanche ?\nJe teste une voix.\nNous avons 6 voix.\nOn essaie ?';
+const agent = { id: 'a', project: 'p', capabilities: ['posts'], model: 'initial' };
+const state = { projects: [project], agents: [agent], posts: [] };
+
+test('video without a writer works offline and uses only the latest carousel of this project', async () => {
+  const post = { project: 'p', id: 'b', status: 'review', text: 'Ancien', final: text, deckText: text,
+    deck: { slides: [{ title: 'Une sélection', value: '6', text: 'Voix à écouter.' }] } };
+  const args = { input: { id: 'b' }, project, state: { ...state, posts: [post] }, prompt: assert.fail };
+  assert.deepEqual(await planVideo(args), { mode: 'local', scenes: [{ title: 'Une sélection', text: '6. Voix à écouter.' }] });
+  post.deckText = 'Ancien';
+  const { scenes } = await planVideo(args);
+  assert.deepEqual(scenes, localScenes(text));
+  assert.deepEqual(storyboard(scenes).map(s => s.kind), ['page', 'voice', 'number', 'chat']);
+  assert.equal(storyboard([{ ...scenes[0], style: 'robot' }])[0].kind, 'robot');
+  post.project = 'other';
+  await assert.rejects(planVideo(args), /introuvable/);
+  const rows = localScenes(Array.from({ length: 19 }, (_, i) => 'Idée ' + i).join('\n'));
+  assert.equal(rows.length, 8);
+  assert.equal(rows.at(-1).text, 'Idée 18');
+  assert.throws(() => storyboard([]), /scènes/);
+  assert.throws(() => storyboard([{ title: 'Test', text: 'a'.repeat(181) }]), /Scène/);
+  assert.throws(() => storyboard([{ ...scenes[0], style: '../file' }]), /Animation/);
+});
+
+test('each engine gets a short structured request and an optional one-off model', async () => {
+  for (const cli of ['claude', 'codex', 'copilot', 'ollama']) {
+    const writer = { ...agent, cli };
+    let called = 0;
+    const plan = await planVideo({ input: { text, agent: 'a', model: 'petit' }, project, state: { ...state, agents: [writer] },
+      prompt: async (chosen, prompt, { schema }) => {
+        called++;
+        assert.equal(chosen.cli, cli);
+        assert.equal(chosen.model, 'petit');
+        assert.ok(prompt.length < 2000);
+        assert.deepEqual(schema.properties.scenes.items.required, ['title', 'text']);
+        return 'Voici le plan ' + JSON.stringify({ scenes: localScenes(text) });
+      } });
+    assert.equal(plan.mode, 'agent');
+    assert.equal(called, 1);
+    assert.equal(writer.model, 'initial');
+  }
+});
+
+test('partial scripts are repaired and invalid numbers, links and repeated lines excluded', async () => {
+  const args = { input: { text, agent: 'a' }, project, state };
+  const plan = await planVideo({ ...args, prompt: async () => JSON.stringify({ scenes: [
+    { text: 'Que choisir ?' }, { text: 'Que choisir ?' }, { title: '6 %', text: 'En croissance.' },
+    { text: 'Voir https://example.net' }, { text: 'Il y a 9 voix.' },
+  ] }) });
+  assert.equal(plan.mode, 'completed');
+  assert.deepEqual(plan.scenes[0], { title: 'Que choisir ?', text: 'Que choisir ?' });
+  assert.deepEqual(plan.scenes.slice(1), localScenes(text));
+  for (const prompt of [async () => 'mal formé', async () => { throw Error('offline'); }]) {
+    assert.deepEqual(await planVideo({ ...args, prompt }), { mode: 'fallback', scenes: localScenes(text) });
+  }
+  await assert.rejects(planVideo({ ...args, state: { agents: [{ ...agent, capabilities: [] }] }, prompt: assert.fail }), /indisponible/);
+});
+
+test('video jobs are serialized, cancellable, and serve only finished exports from their owner', async t => {
+  const data = await mkdtemp(join(tmpdir(), 'lat-video-'));
+  const previous = process.env.LOCAL_AI_TEAM_VIDEO_ENGINE;
+  const engine = process.env.LOCAL_AI_TEAM_VIDEO_ENGINE = join(data, 'engine');
+  t.after(async () => {
+    if (previous === undefined) delete process.env.LOCAL_AI_TEAM_VIDEO_ENGINE;
+    else process.env.LOCAL_AI_TEAM_VIDEO_ENGINE = previous;
+    await rm(data, { force: true, recursive: true });
+  });
+  const owner = { ...project }, other = { ...project, id: 'o' };
+  const current = { projects: [owner, other] };
+  const api = createVideos({ data, getState: () => current, commit: f => f(current), announceChange() {},
+    render: async ({ cwd, payload, signal, onProgress }) => {
+      onProgress(50);
+      if (payload.voice === 'none') return once(signal, 'abort');
+      await writeFile(join(cwd, 'movie.mp4'), 'movie');
+      await writeFile(join(cwd, 'captions.srt'), 'captions');
+    } });
+  const start = (voice, project = owner) => api.actions.videoRender({ project, input: { voice, scenes: localScenes(text) }, reply: (_, v) => v.id });
+  assert.throws(() => start('paul'), /video:setup/);
+  await mkdir(join(engine, 'venv/bin'), { recursive: true });
+  await writeFile(join(engine, 'venv/bin/python'), '');
+  await writeFile(join(engine, 'ready'), '');
+  assert.throws(() => start('paul', { modules: [] }), /Communication/);
+  assert.throws(() => start(['paul']), /Voix/);
+  assert.throws(() => start('../file'), /Voix/);
+  const wait = async fn => {
+    for (let i = 0; i < 100 && !fn(); i++) await delay(10);
+    assert.ok(fn());
+  };
+  const first = start('none');
+  assert.throws(() => start('estelle'), /en cours/);
+  await wait(() => api.summary().progress[first] === 50);
+  assert.throws(() => api.actions.videoCancel({ project: other, input: { id: first } }), /introuvable/);
+  api.actions.videoCancel({ project: owner, input: { id: first } });
+  await wait(() => owner.videos[0].status === 'failed');
+  assert.match(owner.videos[0].error, /annulé/);
+  const id = start('paul');
+  await wait(() => owner.videos[0].status === 'ready');
+  async function get(project, format, range = undefined) {
+    const res = new PassThrough();
+    let status, body = '';
+    res.setHeader = () => {};
+    res.writeHead = code => { status = code; };
+    res.on('data', chunk => { body += chunk; });
+    const end = once(res, 'end');
+    await api.serve({ url: '/api/video?' + new URLSearchParams({ project, format, id }), headers: { range } }, res,
+      code => { status = code; res.end(); });
+    await end;
+    return { status, body };
+  }
+  assert.deepEqual(await get('p', 'mp4', 'bytes=1-3'), { status: 206, body: 'ovi' });
+  assert.equal((await get('p', 'mp4', 'bytes=99-')).status, 416);
+  assert.equal((await get('p', 'srt')).body, 'captions');
+  assert.equal((await get('o', 'mp4')).status, 404);
+  assert.equal((await get('p', '../ready')).status, 404);
+  api.actions.videoRemove({ project: owner, input: { id } });
+  assert.equal((await get('p', 'mp4')).status, 404);
+});
+
+test('the same script changes with the project and never adds mascots outside the agents theme', async () => {
+  const { chooseVideoTheme, videoThemes } = await import('../communication/video/style.mjs');
+  const scenes = localScenes('Tout commence ici.\nUn pas de plus.\nEt maintenant ?');
+  const examples = [
+    [{ name: 'com', brand: { site: 'https://someone.github.io/local-ai-team/' } }, 'agents', 'robot'],
+    [{ name: 'Entity Flow' }, 'trace', 'flow'],
+    [{ description: 'Un club de tennis' }, 'sport', 'timer'],
+    [{ context: { about: 'Plateforme de données' } }, 'data', 'network'],
+    [{ brand: { siteTopic: 'nature' } }, 'nature', 'sprout'],
+    [{ name: 'Sans contexte' }, 'abstract', 'orbit'],
+  ];
+  for (const [source, theme, kind] of examples) {
+    assert.equal(chooseVideoTheme(source), theme);
+    assert.equal(storyboard(scenes, theme)[0].kind, kind);
+  }
+  for (const key of Object.keys(videoThemes).filter(k => !['auto', 'agents'].includes(k))) {
+    const auto = storyboard(localScenes('Nos agents travaillent en équipe.\nLa suite ?\nLa page blanche.\nUne nouvelle idée.'), key);
+    assert.ok(auto.every(s => !['team', 'robot'].includes(s.kind)));
+  }
+  assert.equal(chooseVideoTheme({ name: 'Local AI Team' }, 'Nos pull requests sur GitHub.'), 'agents');
+  assert.equal(chooseVideoTheme({ name: 'Local AI Team' }, '', 'Sans les petits robots'), 'abstract');
+  assert.equal(chooseVideoTheme({ name: 'Local AI Team' }, '', 'Suis le trajet du colis, sans robots'), 'trace');
+  assert.equal(chooseVideoTheme({ name: 'Projet' }, 'Les agents de notre équipe'), 'abstract');
+  assert.equal(chooseVideoTheme({}, 'Un marathon'), 'sport');
+  assert.equal(chooseVideoTheme({}, '', 'Avec des robots'), 'agents');
+  assert.equal(chooseVideoTheme({}, '', '', 'auto', 'agents'), 'abstract');
+  assert.equal(chooseVideoTheme({}, '', '', 'auto', 'nature'), 'nature');
+  assert.equal(chooseVideoTheme({ brand: { videoTheme: 'data' } }, 'Un marathon'), 'data');
+  assert.equal(chooseVideoTheme({ brand: { videoTheme: 'data' } }, '', 'Tennis', 'shop'), 'shop');
+  assert.throws(() => chooseVideoTheme({}, '', '', 'toString'), /inconnu/);
+  assert.equal(storyboard([{ title: 'Une offre', text: 'Nouvelle offre', style: 'bag' }], 'sport')[0].kind, 'bag');
+});
+
+test('website branding retains only a known visual topic and projects can pin or reset their preference', async () => {
+  const { importBrand } = await import('../communication/sources.mjs');
+  const { brandFrom } = await import('../communication/brand.mjs');
+  const clean = value => String(value || '').trim();
+  const site = 'https://example.org/';
+  const detected = await importBrand(site, async () => ({ url: new URL(site),
+    body: '<style>body{background:#ffbbcc}</style><script>colis</script><h1>Notre tournoi de padel</h1>' }));
+  assert.equal(detected.siteTopic, 'sport');
+  assert.ok(!JSON.stringify(detected).includes('tournoi'));
+  const saved = brandFrom({ mode: 'auto', site, siteTopic: detected.siteTopic, videoTheme: 'trace' }, {}, clean);
+  assert.equal(saved.videoTheme, 'trace');
+  assert.equal(saved.siteTopic, 'sport');
+  const reset = brandFrom({ mode: 'auto', site: 'https://example.net/', videoTheme: 'auto' }, saved, clean);
+  assert.equal(reset.videoTheme, undefined);
+  assert.equal(reset.siteTopic, undefined);
+  assert.throws(() => brandFrom({ mode: 'auto', videoTheme: '../x' }, {}, clean), /inconnu/);
+});

@@ -1,0 +1,184 @@
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { createReadStream, existsSync, readFileSync } from 'node:fs';
+import { mkdir, rm, stat } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { keepAwake } from '../core/process.mjs';
+import { withUsage } from '../core/usage.mjs';
+import { moduleEnabled } from '../core/project-modules.mjs';
+import { chooseVideoTheme, videoSceneChoice, videoThemes, videoAnimations } from './video/style.mjs';
+import { surfaces } from '../public/deck.js';
+import { planVideo, validateScenes } from './video/plan.mjs';
+
+const worker = fileURLToPath(new URL('./video/render.py', import.meta.url));
+const voices = JSON.parse(readFileSync(new URL('./video/voices.json', import.meta.url), 'utf8'));
+const idPattern = /^[a-f0-9-]{36}$/;
+const formats = { mp4: ['movie.mp4', 'video/mp4'], srt: ['captions.srt', 'application/x-subrip'] };
+
+export function storyboard(scenes, theme = 'abstract') {
+  let previous;
+  return validateScenes(scenes).map(({ title, text }, index) => {
+    const animation = videoSceneChoice(theme, { title, text, style: scenes[index].style }, index, previous);
+    previous = animation.kind;
+    return { title, text, ...animation };
+  });
+}
+
+function execute({ python, assets, cwd, payload, onProgress, signal }) {
+  return new Promise((done, reject) => {
+    const child = spawn(python, ['-IB', worker, assets], {
+      cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'],
+      env: { PATH: process.env.PATH, HOME: cwd, HF_HUB_OFFLINE: '1', TOKENIZERS_PARALLELISM: 'false' },
+    });
+    let failure, error = '', buffer = '';
+    function stop() {
+      if (!child.pid) return;
+      try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
+    }
+    const timer = setTimeout(() => { failure = 'Rendu trop long. Raccourcis le scénario.'; stop(); }, 900_000);
+    signal.addEventListener('abort', stop, { once: true });
+    child.stderr.on('data', chunk => { error = (error + chunk).slice(-2000); });
+    child.stdout.on('data', chunk => {
+      const lines = (buffer + chunk).split('\n');
+      buffer = lines.pop();
+      for (const line of lines) if (/^\d{1,2}$/.test(line)) onProgress(Number(line));
+    });
+    child.on('error', () => { failure = 'Moteur indisponible. Relance npm run video:setup.'; });
+    child.on('close', code => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', stop);
+      if (code === 0 && !signal.aborted) return done(undefined);
+      reject(new Error(failure || (error.includes('Duration limit') ? 'Vidéo trop longue. Raccourcis les scènes.'
+        : 'Échec du rendu. Vérifie FFmpeg et relance npm run video:setup.')));
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(JSON.stringify(payload));
+  });
+}
+
+export function createVideos({ data, getState, commit, announceChange, modelName, now, render = execute }) {
+  const engine = resolve(process.env.LOCAL_AI_TEAM_VIDEO_ENGINE || join(data, 'video-engine'));
+  const assets = join(engine, 'assets'), python = join(engine, 'venv/bin/python');
+  const folder = id => join(data, 'videos', id);
+  const ready = () => existsSync(join(engine, 'ready')) && existsSync(python);
+  const jobs = new Map();
+  const only = project => {
+    if (!moduleEnabled(project, 'communication')) throw new Error('Active le module Communication.');
+    if (!ready()) throw new Error('Lance npm run video:setup sur la machine du service.');
+  };
+  function update(project, id, fields) {
+    commit(next => {
+      const video = next.projects.find(p => p.id === project)?.videos?.find(v => v.id === id);
+      if (video) Object.assign(video, fields);
+    });
+  }
+  async function run(project, video, controller) {
+    const { id } = video;
+    const cwd = folder(id);
+    try {
+      await mkdir(cwd, { mode: 0o700, recursive: true });
+      const { background, accent, logo } = project.brand || {};
+      const payload = { project: project.name, theme: video.theme, scenes: video.scenes, voice: video.voice, music: video.music,
+        palette: surfaces({ background, accent }), logo: logo?.split(',')[1] };
+      if (!controller.signal.aborted) await render({ python, assets, cwd, payload, signal: controller.signal,
+        onProgress: progress => {
+          if (!controller.signal.aborted) { jobs.get(id).progress = progress; announceChange(); }
+        } });
+      if (controller.signal.aborted) throw new Error('Rendu annulé.');
+      for (const [file] of Object.values(formats)) {
+        if (!(await stat(join(cwd, file))).size) throw new Error('Export vide.');
+      }
+      update(project.id, id, { status: 'ready' });
+    } catch (error) {
+      await rm(cwd, { recursive: true, force: true }).catch(() => {});
+      update(project.id, id, { status: 'failed', error: controller.signal.aborted ? 'Rendu annulé.' : error.message });
+    } finally { jobs.delete(id); announceChange(); }
+  }
+
+  const actions = {
+    async videoPlan({ input, project, reply }) {
+      only(project);
+      const model = input.agent ? modelName(input.model) : '';
+      const plan = await withUsage({ getState, commit, project: project.id, id: randomUUID(), now },
+        () => planVideo({ input: { ...input, model }, project, state: getState(), commit }));
+      const current = getState().projects.find(p => p.id === project.id) || project;
+      const post = input.id && getState().posts.find(p => p.project === project.id && p.id === input.id);
+      const source = [post?.idea, post?.title, post ? '' : input.text, ...plan.scenes.map(s => s.title + ' ' + s.text)].join(' ');
+      const theme = chooseVideoTheme(current, source, input.instruction, 'auto', plan.suggestion);
+      return reply(200, { ...plan, theme });
+    },
+    videoRender({ input, project, reply }) {
+      only(project);
+      if (jobs.size) throw new Error('Un rendu est déjà en cours. Attends sa fin avant de relancer.');
+      if (typeof input.voice !== 'string' || (input.voice !== 'none' && !Object.hasOwn(voices, input.voice))) throw new Error('Voix inconnue.');
+      const source = validateScenes(input.scenes).map(s => s.title + ' ' + s.text).join(' ');
+      const theme = chooseVideoTheme(project, source, input.instruction, input.theme);
+      const scenes = storyboard(input.scenes, theme);
+      const video = { id: randomUUID(), title: scenes[0].title, voice: input.voice, music: input.music === true,
+        scenes, theme, date: new Date().toISOString(), status: 'running' };
+      const controller = new AbortController();
+      commit(next => {
+        const owner = next.projects.find(p => p.id === project.id);
+        owner.videos ??= [];
+        owner.videos.unshift(video);
+      });
+      jobs.set(video.id, { controller, progress: 0 });
+      void keepAwake(() => run(project, video, controller)).catch(() => {});
+      return reply(202, { id: video.id });
+    },
+    videoCancel({ project, input }) {
+      const job = jobs.get(input.id);
+      if (!job || !project.videos?.some(v => v.id === input.id)) throw new Error('Rendu introuvable.');
+      job.controller.abort();
+    },
+    videoRemove({ project, input }) {
+      if (!project.videos?.some(v => v.id === input.id) || jobs.has(input.id)) throw new Error('Vidéo indisponible.');
+      commit(next => { next.projects.find(p => p.id === project.id).videos = project.videos.filter(v => v.id !== input.id); });
+    },
+  };
+  function discard(id) {
+    if (!idPattern.test(id)) return;
+    if (jobs.has(id)) jobs.get(id).controller.abort();
+    else void rm(folder(id), { recursive: true, force: true }).catch(() => {});
+  }
+
+  // Called after authentication. User input never becomes a path component without validation.
+  async function serve(req, res, reply) {
+    const params = new URL(req.url, 'http://localhost').searchParams;
+    const project = getState().projects.find(p => p.id === params.get('project'));
+    const missing = () => reply(404, { error: 'Export introuvable.' });
+    if (!project || !moduleEnabled(project, 'communication')) return missing();
+    const voice = params.get('voice'), id = params.get('id'), format = params.get('format');
+    let path, type;
+    if (voice && Object.hasOwn(voices, voice)) {
+      path = join(assets, voice + '.wav');
+      type = 'audio/wav';
+    } else {
+      if (!idPattern.test(id) || !Object.hasOwn(formats, format) ||
+        !project.videos?.some(v => v.id === id && v.status === 'ready')) return missing();
+      path = join(folder(id), formats[format][0]);
+      type = formats[format][1];
+      if (params.has('download')) res.setHeader('Content-Disposition', 'attachment; filename="video-' + id + '.' + format + '"');
+    }
+    const file = await stat(path).catch(() => null);
+    if (!file) return missing();
+    const range = req.headers.range;
+    const match = /^bytes=(\d+)-(\d*)$/.exec(range);
+    const start = match ? Number(match[1]) : 0;
+    const end = match?.[2] ? Math.min(file.size-1, Number(match[2])) : file.size-1;
+    if (range && (!match || start > end)) {
+      res.setHeader('Content-Range', 'bytes */' + file.size);
+      return reply(416, { error: 'Plage invalide.' });
+    }
+    if (match) res.setHeader('Content-Range', 'bytes ' + start + '-' + end + '/' + file.size);
+    res.writeHead(match ? 206 : 200, { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, no-store', 'Accept-Ranges': 'bytes', 'Content-Length': end-start+1 });
+    const stream = createReadStream(path, { start, end });
+    res.on('close', () => stream.destroy());
+    stream.on('error', () => res.destroy());
+    stream.pipe(res);
+  }
+  return { actions, serve, discard, summary: () => ({ ready: ready(), voices, themes: videoThemes, animations: videoAnimations,
+    progress: Object.fromEntries([...jobs].map(([id, job]) => [id, job.progress])) }) };
+}

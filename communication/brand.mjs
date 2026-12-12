@@ -1,6 +1,7 @@
 // Visual identity of a project. The person sets it, or leaves it automatic: it then comes from the website of the
 // project, and failing that from a palette chosen once by the agent, so that every visual looks the same.
 import { runPrompt } from '../agents/runner.mjs';
+import { videoThemes } from './video/style.mjs';
 import { contrast, fontNames } from '../public/deck.js';
 import { importBrand, publicPage } from './sources.mjs';
 
@@ -18,7 +19,14 @@ export function brandReady(brand) {
 /** Validates the form of the brand settings. An automatic brand forgets its colors, to be deduced again. */
 export function brandFrom(input, current = {}, clean) {
   const shared = { tone: clean(input.tone, 500), avoid: clean(input.avoid, 500) };
+  const videoTheme = input.videoTheme ?? current.videoTheme ?? 'auto';
+  if (typeof videoTheme !== 'string' || !Object.hasOwn(videoThemes, videoTheme)) throw new Error('Univers vidéo inconnu.');
+  if (videoTheme !== 'auto') shared.videoTheme = videoTheme;
   const site = clean(input.site, 500) ? publicPage(clean(input.site, 500)) : '';
+  const siteTopic = input.siteTopic ?? (site === current.site ? current.siteTopic : '');
+  if (site && typeof siteTopic === 'string' && Object.hasOwn(videoThemes, siteTopic) && !['auto','agents'].includes(siteTopic)) {
+    shared.siteTopic = siteTopic;
+  }
   if (input.mode === 'auto') return { mode: 'auto', site, ...shared };
   if (input.mode !== 'manual' || ![input.background, input.accent].every(hex) || !fontNames.includes(input.font)) throw new Error('Charte invalide.');
   /** @type {any} */
