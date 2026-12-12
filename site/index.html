@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local AI Team — Tes agents IA en local</title>
+<meta name="description" content="Coordonne tes agents IA sur ta machine pour coder, préparer tes publications et gérer tes mails. Projet open source sous licence MIT.">
+<link rel="icon" href="bot.svg">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+<header><a class="brand" href="./"><img src="bot.svg" width="36" alt="">Local AI Team</a>
+<nav><a href="#modules">Modules</a><a href="#mission">Exemple</a><a href="#install">Installation</a><a href="https://github.com/CorentinGuerrero/local-ai-team#readme">Documentation ↗</a></nav>
+<a class="github" href="https://github.com/CorentinGuerrero/local-ai-team"><svg width="20" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.39v-1.49c-2.23.49-2.7-.94-2.7-.94-.36-.93-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.81.06 1.24.83 1.24.83.71 1.23 1.87.88 2.33.67.07-.52.28-.88.51-1.08-1.78-.2-3.65-.89-3.65-3.96 0-.88.31-1.59.83-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.22 2.2.82a7.7 7.7 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.52.56.83 1.27.83 2.15 0 3.08-1.88 3.75-3.66 3.95.29.25.54.74.54 1.5v2.18c0 .22.15.47.55.39A8 8 0 0 0 8 0"/></svg>GitHub ↗</a></header>
+<main>
+<section class="hero">
+<div class="intro"><small><i></i> OPEN SOURCE &nbsp; / &nbsp; LICENCE MIT</small>
+<h1>Local AI<br>Team<span>.</span></h1>
+<p>Ton équipe d’agents IA tourne sur ta machine. Elle code, prépare tes publications et trie tes mails. Tu gardes la main.</p>
+<div class="actions"><a class="cta" href="#install">Installer en local <b>↓</b></a><a href="#modules">Découvrir l’équipe <b>↘</b></a></div></div>
+<div class="stage">
+<svg class="orbit" viewBox="0 0 600 600" aria-hidden="true"><ellipse cx="300" cy="300" rx="298" ry="155" transform="rotate(-32 300 300)"/><ellipse cx="300" cy="300" rx="246" ry="245"/><path d="M80 160h24m-12-12v24M506 420h24m-12-12v24M390 48h16m-8-8v16"/></svg>
+<div class="bots" aria-hidden="true"><div><em></em></div><div><em></em></div><div><em></em></div></div>
+<a href="#dev" class="tag dev">Dev</a><a href="#comm" class="tag comm">Communication</a><a href="#assistant" class="tag assistant">Assistant</a>
+<button id="pause" aria-label="Suspendre les animations">Ⅱ</button>
+</div></section>
+<div class="engines"><small>MOTEURS COMPATIBLES</small><strong>✳ Claude Code</strong><strong>⌘ Codex</strong><strong>GitHub Copilot</strong><strong>Ollama</strong></div>
+<section id="modules"><small>01 / MODULES</small><h2>À chacun sa mission<span>.</span></h2>
+<p class="context">Pour chaque projet, choisis les modules utiles, les dépôts accessibles et le modèle de chaque agent. Tu peux aussi discuter avec un agent avant de lui confier une mission.</p>
+<div class="cards">
+<article id="dev"><code>&lt;/&gt;</code><h3>Dev</h3><p>Confie une issue au développeur. Il travaille dans une copie Git isolée, lance les tests et passe le relais au tech lead pour la revue.</p></article>
+<article id="comm"><code>✳</code><h3>Communication</h3><p>Marque une PR fusionnée « à annoncer ». Ton agent prépare une note de version et un post LinkedIn dans ton style, prêts à relire.</p></article>
+<article id="assistant"><code>@</code><h3>Assistant</h3><p>Retrouve les mails importants, les rendez-vous et les relances du jour. Tes réponses t’attendent dans les brouillons Gmail.</p></article>
+</div></section>
+<section id="mission" class="split">
+  <div>
+    <small>02 / EXEMPLE DE MISSION</small>
+    <h2>De l’idée à la<br>pull request<span>.</span></h2>
+    <blockquote>« Ajoute un bouton pour exporter les commandes en CSV. Je veux garder les filtres à l’écran. »</blockquote>
+    <p>Tu donnes cet objectif à ton équipe et tu autorises l’ouverture d’une pull request sur GitHub en mode brouillon.</p>
+  </div>
+  <ol>
+    <li><h3>Le PM prépare le plan</h3><p>Il propose les colonnes à exporter et précise le comportement attendu quand aucune commande ne correspond aux filtres. Tu valides le périmètre.</p></li>
+    <li><h3>Le développeur code et teste</h3><p>Dans une copie isolée du dépôt, il ajoute le bouton et vérifie que les commandes masquées restent hors du fichier.</p></li>
+    <li><h3>Le tech lead relit le code</h3><p>Il compare les modifications au plan. Que se passe-t-il si le nom d’un client contient une virgule ? Il peut demander un test supplémentaire.</p></li>
+    <li><h3>Tu décides de la suite</h3><p>Tu consultes les changements et les résultats des tests dans la PR. Une fois la PR fusionnée, tu peux confier l’annonce au module Communication.</p></li>
+  </ol>
+</section>
+<section id="questions" class="split">
+  <div><small>03 / QUESTIONS FRÉQUENTES</small><h2>Et en pratique<span> ?</span></h2></div>
+  <div>
+    <details open><summary>Qu’est-ce qui tourne en local ?</summary><p>L’interface, la coordination des agents et la mémoire du projet tournent sur ta machine. Avec Ollama, tu peux aussi exécuter le modèle en local. Avec un moteur distant, les requêtes partent chez son fournisseur.</p></details>
+    <details><summary>Est-ce que GitHub est obligatoire ?</summary><p>Tu peux partir d’un dossier Git sur ton ordinateur. Après la revue, tu valides l’intégration du commit directement dans ton dépôt. Connecte GitHub si tu veux travailler avec des issues et des pull requests.</p></details>
+    <details><summary>Mon assistant peut-il envoyer un mail ?</summary><p>Non. Si tu connectes Gmail, l’assistant peut trier tes messages et préparer des réponses. Tu les retrouves dans tes brouillons et tu choisis quoi envoyer.</p></details>
+  </div>
+</section>
+<section id="install"><div><small>04 / INSTALLATION</small><h2>À toi de jouer<span>.</span></h2><p>Avec Git et Node.js 22.13 ou supérieur, lance ces commandes puis ouvre <a href="http://127.0.0.1:4317">127.0.0.1:4317</a> pour créer ton projet.</p><p>Pour ta première mission, choisis un moteur IA et ouvre un dépôt. Commence par une petite modification dont tu pourras vérifier le résultat.</p></div>
+<div class="terminal"><div>● ● ● &nbsp; Terminal <button id="copy" aria-live="polite">Copier</button></div><pre>git clone https://github.com/CorentinGuerrero/local-ai-team.git
+cd local-ai-team
+npm ci
+npm run doctor
+npm start</pre></div></section></main>
+<footer>Local AI Team · MIT<a href="https://github.com/CorentinGuerrero/local-ai-team/blob/main/CONTRIBUTING.md">Contribuer sur GitHub ↗</a></footer>
+<script defer src="app.js"></script>
+</html>
