@@ -148,3 +148,20 @@ printf '%s' '{"html_url":"https://github.com/acme/example/releases/tag/v1.0.0"}'
   await act({ action: 'project', id: 'site', name: 'Local AI Team', modules: ['dev'] });
   await act({ action: 'postIdea', format: 'post', idea: 'refusée' }, 400);
 });
+
+test('campaign groups pieces and keeps only those still selected', async () => {
+  const { createCommunication } = await import('../communication.mjs');
+  const project = { id:'p', modules:['communication'] };
+  const state = { projects:[project], agents:[{project:'p',id:'a'}], posts:[], inbox:[] };
+  const service = createCommunication({ getState:()=>state, commit:fn=>fn(state), now:()=>'', notify(){}, addJournal(){},
+    prompt:async()=>JSON.stringify({title:'Titre',text:'Texte',hooks:['A','B','C']}),
+    capabilitiesFor:()=>({memory:{read:()=>({notes:''})},journal:{list:()=>[]}}) });
+  const id = service.campaign(project,{formats:['post','release','long'],idea:'hello',visual:'image'});
+  await delay(0);
+  assert.deepEqual(state.inbox.map(i=>i.id),[id]);
+  service.removeVisual('p',state.posts[0].id);
+  service.dismiss('p',state.posts[1].id);
+  service.decide(state,state.inbox[0],'accepted');
+  assert.deepEqual(state.posts.map(p=>p.status),['kept','dismissed','kept']);
+  assert.equal(state.posts[0].visual,null);
+});

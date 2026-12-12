@@ -241,6 +241,7 @@ function postCard(post) {
     (post.url ? '<p><a class="text-link" href="' + esc(post.url) + '" target="_blank" rel="noreferrer">Voir la publication' + icon('arrow') + '</a></p>' : '') +
     '<div class="form-actions wrap">' + button('Copier', 'post-copy', '', 'secondary', post.id) +
     (post.format !== 'release' && post.status !== 'published' ? '<a class="btn secondary" href="https://www.linkedin.com/feed/?shareActive=true" target="_blank" rel="noreferrer">Ouvrir LinkedIn</a>' : '') +
+    (!isPreview && !post.campaign ? button('Créer une campagne', 'campaign', '', 'secondary', post.id) : '') +
     (review || kept ? button('Modifier', 'post-edit', 'edit', 'secondary', post.id) : '') +
     (review ? button('Écarter', 'post-dismiss', '', 'secondary', post.id) + button('Garder', 'post-keep', 'check', 'primary', post.id) : '') +
     (kept && post.format === 'release' ? button('Publier la release GitHub', 'post-release', 'branch', 'primary', post.id) : '') +
@@ -251,7 +252,7 @@ function communicationPage() {
   const by = (...statuses) => posts.filter(post => statuses.includes(post.status));
   const writing = by('drafting', 'failed');
   const group = (title, list) => list.length ? '<h2 class="section-title">' + esc(title) + ' · ' + list.length + '</h2>' + list.map(postCard).join('') : '';
-  return heading('Communication', communicationIntro, isPreview ? '' : button('Noter une idée', 'post-idea', 'plus', 'primary')) +
+  return heading('Communication', communicationIntro, isPreview ? '' : button('Noter une idée', 'post-idea', 'plus', 'primary') + button('Campagne', 'campaign', 'plus', 'secondary')) +
     (writing.length ? '<section class="panel standalone"><div class="rows">' + writing.map(post => '<div class="data-row"><span class="tile lilac">' + icon('chat') +
       '</span><span class="row-text"><strong>' + esc(post.idea || post.source?.title || postFormats[post.format]) + '</strong><small>' + esc(postFormats[post.format]) +
       (post.error ? ' · ' + esc(post.error) : ' · rédaction en cours') + '</small></span>' +
