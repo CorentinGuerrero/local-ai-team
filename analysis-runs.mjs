@@ -1,4 +1,4 @@
-import { isMerged } from './delivery.mjs';
+import { isMerged } from './dev/delivery.mjs';
 import { pendingItem } from './capabilities/inbox.mjs';
 import { allowed, isAssistant, workContext } from './project-modules.mjs';
 import { runSpaceAnalysis } from './space-analysis.mjs';
@@ -7,9 +7,9 @@ import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { discussionEvidence, draftIssues } from './development.mjs';
-import { checkoutBranch } from './git.mjs';
-import { openBacklogs, remoteGithub, scheduledGithubContext } from './github.mjs';
+import { discussionEvidence, draftIssues } from './dev/development.mjs';
+import { checkoutBranch } from './dev/git.mjs';
+import { openBacklogs, remoteGithub, scheduledGithubContext } from './dev/github.mjs';
 import { analysisLessons, analysisProposals, discussionIssues, limitAnalysisProposals, runAnalysis, runDiscussion, scheduledSnapshot } from './runner.mjs';
 
 export function createAnalysisRuns(/** @type {import('./types.mjs').ServiceContext} */ { notify, getState, commit, belongs, now, memory, missionDir, intakeDir, scopedRepos, drainQueue, nextQueueOrder, memoryContext, addJournal, addLessons, capabilitiesFor, dispatchObjective }) {

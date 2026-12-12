@@ -1,5 +1,5 @@
-import { hasClosedPull, isMerged } from '../delivery.mjs';
-import { openPullRequests, remoteGithub, readIssue } from '../github.mjs';
+import { hasClosedPull, isMerged } from '../dev/delivery.mjs';
+import { openPullRequests, remoteGithub, readIssue } from '../dev/github.mjs';
 
 export function missionsActions({ addressReview, requestReview, clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, releaseRevisions, now, automationPolls, activeTask, scopedRepos, launch, discussionTurns, discussionBusy, discussionMessages, dispatchObjective, addJournal, criterionChecks, checkObjective, recordObjectiveResult, refreshOutcomes, startTask, compareTask, taskFromIssue, sendTask }) {
   return {

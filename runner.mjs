@@ -1,8 +1,8 @@
 import { quotaFailure, startUsage } from './usage.mjs';
 import { awakeTimeout } from './process.mjs';
-import { analysisFiles, boundedPaths, listingBudget, safeAnalysisPath, selectionSchema } from './evidence.mjs';
-import { freshRepoGuidance, isFreshRepo } from './local-repo.mjs';
-import { toolchainNote } from './test-detection.mjs';
+import { analysisFiles, boundedPaths, listingBudget, safeAnalysisPath, selectionSchema } from './dev/evidence.mjs';
+import { freshRepoGuidance, isFreshRepo } from './dev/local-repo.mjs';
+import { toolchainNote } from './dev/test-detection.mjs';
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';

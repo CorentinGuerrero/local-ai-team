@@ -70,7 +70,7 @@ test('a mission with an open PR resumes after a restart and keeps its review act
 test('sending the last review back to the developer works after it was cleared from the mission', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-address-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const { createMissions } = await import('../missions.mjs');
+  const { createMissions } = await import('../dev/missions.mjs');
   let state = { projects: [{ id: 'p' }], repos: [{ id: 'r', project: 'p', name: 'acme/web', path: dir }],
     agents: [{ id: 'dev', project: 'p', cli: 'codex' }, { id: 'lead', project: 'p', cli: 'claude' }], tasks: [], runs: [], inbox: [] };
   const missions = createMissions({ getState: () => state, commit(update) { const next = structuredClone(state); update(next); state = next; },

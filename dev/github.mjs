@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { command } from './process.mjs';
+import { command } from '../process.mjs';
 import { githubOrigin, localGit, maxDiffBytes, namePattern, repoBase, revisionPattern } from './git.mjs';
 
 function gh(args, options = {}) {

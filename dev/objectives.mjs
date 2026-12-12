@@ -1,10 +1,10 @@
-import { hasDev } from './project-modules.mjs';
+import { hasDev } from '../project-modules.mjs';
 import { verifyMergedCriterion } from './containers.mjs';
 import { deliveryBlocked, isMerged } from './delivery.mjs';
 import { ensureLabel, labelIssue, proposalLabel, publishIssue, pullOutcome, readIssue, remoteGithub } from './github.mjs';
-import { command } from './process.mjs';
+import { command } from '../process.mjs';
 
-export function createObjectives(/** @type {import('./types.mjs').ServiceContext} */ { getState, startTask, commit, belongs, now, required, scopedRepos, activeTask, drainQueue, nextQueueOrder, addJournal, journalEntry, testDir }) {
+export function createObjectives(/** @type {import('../types.mjs').ServiceContext} */ { getState, startTask, commit, belongs, now, required, scopedRepos, activeTask, drainQueue, nextQueueOrder, addJournal, journalEntry, testDir }) {
   function dispatchObjective(project, run, editedPlan, answer, remember, manual = false, details = {}) {
     const goal = run.objective;
     if (goal.canceledAt) throw new Error('Cet objectif est annulé.');
@@ -150,7 +150,7 @@ export function createObjectives(/** @type {import('./types.mjs').ServiceContext
       const repo = belongs(getState().repos, patch.id, run.project);
       const config = repo?.test;
       const sha = task.outcomes[patch.id].sha;
-      /** @type {import('./types.mjs').TestResult} */
+      /** @type {import('../types.mjs').TestResult} */
       const check = config?.mode ? await verifyMergedCriterion(patch.origin, sha, { ...config, command: run.objective.criterionCommand }, testDir)
         .catch(error => ({ state: 'failed', note: error.message })) :
         { state: 'skipped', note: 'Configure le mode de test du dépôt pour exécuter la commande du critère.' };

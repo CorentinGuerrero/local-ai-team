@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, rename, rm, stat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
-import { command } from './process.mjs';
+import { command } from '../process.mjs';
 import { localGit, namePattern, revisionPattern } from './git.mjs';
 import { detectInstall, officialImages, toolCache } from './test-detection.mjs';
 
@@ -108,11 +108,11 @@ export async function containerEngine() {
 }
 
 /**
- * @param {Pick<import('./types.mjs').Patch, 'path' | 'sha'>} patch
- * @param {import('./types.mjs').TestConfig | undefined} config
+ * @param {Pick<import('../types.mjs').Patch, 'path' | 'sha'>} patch
+ * @param {import('../types.mjs').TestConfig | undefined} config
  * @param {string} directory
  * @param {{ containerOnly?: boolean }} [options]
- * @returns {Promise<import('./types.mjs').TestResult>}
+ * @returns {Promise<import('../types.mjs').TestResult>}
  */
 export async function verifyPatch(patch, config, directory, { containerOnly = false } = {}) {
   const mode = config?.mode || 'container';
@@ -192,7 +192,7 @@ export async function verifyPatch(patch, config, directory, { containerOnly = fa
   }
 }
 
-/** @returns {Promise<import('./types.mjs').TestResult>} */
+/** @returns {Promise<import('../types.mjs').TestResult>} */
 export async function verifyMergedCriterion(origin, sha, config, directory) {
   if (!namePattern.test(origin) || !revisionPattern.test(sha)) throw new Error('Le commit fusionné est indisponible.');
   await mkdir(directory, { recursive: true, mode: 0o700 });

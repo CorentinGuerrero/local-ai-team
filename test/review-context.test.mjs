@@ -4,11 +4,11 @@ import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
-import { develop, review } from '../development.mjs';
+import { develop, review } from '../dev/development.mjs';
 import { awakeTimeout, keepAwake } from '../process.mjs';
 import { withUsage } from '../usage.mjs';
-import { prepareRevision, repoBase } from '../git.mjs';
-import { checkoutPull } from '../review-context.mjs';
+import { prepareRevision, repoBase } from '../dev/git.mjs';
+import { checkoutPull } from '../dev/review-context.mjs';
 
 async function fixture(t) {
   const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-review-'));

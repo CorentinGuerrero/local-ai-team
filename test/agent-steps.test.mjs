@@ -4,7 +4,7 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
-import { develop } from '../development.mjs';
+import { develop } from '../dev/development.mjs';
 
 test('the step limit keeps the edits and a retry continues with fresh steps instead of starting over', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-steps-'));

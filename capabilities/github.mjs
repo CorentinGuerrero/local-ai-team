@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readIssue, remoteGithub } from '../github.mjs';
+import { readIssue, remoteGithub } from '../dev/github.mjs';
 
 /** @returns {import('./capabilities.js').GitHubCapability} */
 export function githubCapability({ repoFor, enqueue, now }) {

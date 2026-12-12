@@ -4,9 +4,9 @@ import { rm, mkdir, rmdir } from 'node:fs/promises';
 import { basename, isAbsolute, join } from 'node:path';
 import { diagnostics } from '../scripts/doctor.mjs';
 import { gitRoot } from '../runner.mjs';
-import { githubOrigin } from '../git.mjs';
+import { githubOrigin } from '../dev/git.mjs';
 import { command } from '../process.mjs';
-import { createRepository, linkGithub, projectsDir, repoSlug } from '../local-repo.mjs';
+import { createRepository, linkGithub, projectsDir, repoSlug } from '../dev/local-repo.mjs';
 
 // A repository created by Local AI Team, as recorded on the project: local until it has a GitHub origin.
 async function newRepository(parent, name, description, input) {

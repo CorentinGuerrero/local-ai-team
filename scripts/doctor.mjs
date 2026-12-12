@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { containerEngine } from '../containers.mjs';
+import { containerEngine } from '../dev/containers.mjs';
 import { command } from '../process.mjs';
 
 /** @type {[title: string, file: string, args: string[], next: string][]} */

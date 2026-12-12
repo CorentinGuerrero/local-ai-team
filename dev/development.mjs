@@ -4,15 +4,15 @@ import { promisify } from 'node:util';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { claudeConversation, cliEnvelope, runPrompt } from './runner.mjs';
-import { quotaFailure, startUsage } from './usage.mjs';
-import { command } from './process.mjs';
+import { claudeConversation, cliEnvelope, runPrompt } from '../runner.mjs';
+import { quotaFailure, startUsage } from '../usage.mjs';
+import { command } from '../process.mjs';
 import { localGit, maxFileBytes, maxFiles, prepareRevision, repoBase, validPath } from './git.mjs';
 import { verifyPatch } from './containers.mjs';
 
 const execFileAsync = promisify(execFile);
 import { reviewContext } from './review-context.mjs';
-import { skillPrompt } from './skills.mjs';
+import { skillPrompt } from '../skills.mjs';
 import { freshRepoGuidance, isFreshRepo } from './local-repo.mjs';
 
 // A repository with only its first commit: the developer builds the base of the project.

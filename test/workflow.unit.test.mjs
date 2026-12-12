@@ -4,10 +4,10 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
-import { containerEngine, verifyPatch } from '../containers.mjs';
-import { develop, modelJson } from '../development.mjs';
-import { checkoutBranch, githubOrigin, prepareRevision, pruneRevisions, validPath } from '../git.mjs';
-import { correctionFeedback } from '../github.mjs';
+import { containerEngine, verifyPatch } from '../dev/containers.mjs';
+import { develop, modelJson } from '../dev/development.mjs';
+import { checkoutBranch, githubOrigin, prepareRevision, pruneRevisions, validPath } from '../dev/git.mjs';
+import { correctionFeedback } from '../dev/github.mjs';
 import { createMemory } from '../memory.mjs';
 import { createProjectMemory } from '../project-memory.mjs';
 import { agentsActions } from '../routes/agents.mjs';
@@ -319,7 +319,7 @@ fi
 });
 
 test('lessons are bounded, deduplicated and read from an analysis section', async () => {
-  const { cleanLessons } = await import('../development.mjs');
+  const { cleanLessons } = await import('../dev/development.mjs');
   const { analysisLessons } = await import('../runner.mjs');
   assert.deepEqual(cleanLessons(['  Un  ', 'Un', 42, '', 'Deux', 'Trois', 'Quatre']), ['Un', 'Deux', 'Trois']);
   assert.deepEqual(cleanLessons('pas une liste'), []);
@@ -484,8 +484,8 @@ exec '${realGit}' "$@"
 });
 
 test('review comments can target added and context lines of the new version only', async () => {
-  const { commentableLines } = await import('../github.mjs');
-  const { cleanReviewComments } = await import('../development.mjs');
+  const { commentableLines } = await import('../dev/github.mjs');
+  const { cleanReviewComments } = await import('../dev/development.mjs');
   const diff = ['diff --git a/src/a.js b/src/a.js', '--- a/src/a.js', '+++ b/src/a.js', '@@ -10,3 +10,4 @@ function a() {',
     ' const x = 1;', '-const y = 2;', '+const y = 3;', '+const z = 4;', ' return x;', 'diff --git a/old.js b/old.js', '--- a/old.js', '+++ /dev/null',
     '@@ -1 +0,0 @@', '-gone', 'diff --git a/new.md b/new.md', '--- /dev/null', '+++ b/new.md', '@@ -0,0 +1,2 @@', '+# Titre', '+Texte', '\\ No newline at end of file'].join('\n');
@@ -495,7 +495,7 @@ test('review comments can target added and context lines of the new version only
 });
 
 test('without a label, only issues opened by people with rights on the repository can start the agents', async () => {
-  const { matchesWorkflowIssue } = await import('../github.mjs');
+  const { matchesWorkflowIssue } = await import('../dev/github.mjs');
   const issue = { state: 'open', locked: false, labels: [], assigned: false };
   for (const association of ['OWNER', 'MEMBER', 'COLLABORATOR']) assert.equal(matchesWorkflowIssue({ ...issue, association }, undefined), true, association);
   for (const association of ['CONTRIBUTOR', 'FIRST_TIME_CONTRIBUTOR', 'FIRST_TIMER', 'NONE', undefined]) {
