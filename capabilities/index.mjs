@@ -1,4 +1,4 @@
-import { workContext } from '../project-modules.mjs';
+import { allowed, workContext } from '../project-modules.mjs';
 import { githubCapability } from './github.mjs';
 import { inboxCapability, inboxKinds, pendingItem } from './inbox.mjs';
 import { journalCapability } from './journal.mjs';
@@ -8,8 +8,7 @@ import { postsCapability } from './posts.mjs';
 /** @param {import('../types.mjs').ServiceContext} services */
 export function createCapabilities({ getState, commit, now, required, scopedRepos, projectNotes, notify, assistant = undefined, communication = undefined }) {
   /** @returns {import('./capabilities.js').Capabilities} */
-  // direct: the call answers the person live in a discussion, so an event they ask for is created without the inbox.
-  return function capabilitiesFor(projectId, agentId, requestedModule = undefined, { direct = false } = {}) {
+  return function capabilitiesFor(projectId, agentId, requestedModule = undefined) {
     const scope = () => {
       const state = getState();
       const project = state.projects.find(item => item.id === projectId);
@@ -24,7 +23,8 @@ export function createCapabilities({ getState, commit, now, required, scopedRepo
         (item.repoIds ? item.repoIds.every(id => repos.has(id)) : !(agent.repoIds && item.run));
     };
     function enqueue(kind, { title, text }, decorate = null) {
-      const { project } = scope();
+      const { project, agent } = scope();
+      if (!allowed(agent, 'inbox')) throw new Error('Cet agent ne peut pas déposer de proposition.');
       const module = workContext(project, requestedModule);
       if (!inboxKinds[module].includes(kind)) throw new Error('Type de proposition indisponible dans cet espace.');
       const item = pendingItem(projectId, agentId, now(), module, kind,
@@ -35,6 +35,18 @@ export function createCapabilities({ getState, commit, now, required, scopedRepo
       return { id: item.id };
     }
     const { project } = scope();
+    function restrict(api) {
+      const permitted = key => {
+        const { project, agent } = scope();
+        workContext(project, requestedModule);
+        return allowed(agent, key) && (key !== 'graph' || (allowed(agent, 'mail') && allowed(agent, 'calendar')));
+      };
+      return /** @type {any} */ (Object.fromEntries(Object.entries(api).filter(([key]) => permitted(key)).map(([key, methods]) =>
+        [key, Object.fromEntries(Object.entries(methods).map(([name, fn]) => [name, typeof fn !== 'function' ? fn : (...args) => {
+          if (!permitted(key)) throw new Error('Accès retiré à cet agent.');
+          return fn.apply(methods, args);
+        }]))])));
+    }
     const shared = {
       memory: memoryCapability(getState, projectNotes, projectId, readable),
       inbox: inboxCapability(getState, readable, enqueue),
@@ -42,15 +54,15 @@ export function createCapabilities({ getState, commit, now, required, scopedRepo
     };
     const context = workContext(project, requestedModule);
     // Mail, calendar and graph exist only in the assistant, once an account is connected.
-    if (context === 'assistant') return { ...shared, ...(assistant?.forProject?.(projectId) ?? assistant)?.capabilities(enqueue, { direct }) };
-    if (context === 'communication') return communication ? { ...shared, posts: postsCapability({ getState, projectId, ...communication() }) } : shared;
-    if (context !== 'dev') return shared;
-    return { ...shared, github: githubCapability({ enqueue, now, repoFor(id) {
+    if (context === 'assistant') return restrict({ ...shared, ...(assistant?.forProject?.(projectId) ?? assistant)?.capabilities(enqueue) });
+    if (context === 'communication') return restrict(communication ? { ...shared, posts: postsCapability({ getState, projectId, ...communication(), agent: agentId }) } : shared);
+    if (context !== 'dev') return restrict(shared);
+    return restrict({ ...shared, github: githubCapability({ enqueue, now, repoFor(id) {
       const { project, agent } = scope();
       workContext(project, 'dev');
       const repo = scopedRepos(project, agent).find(repo => repo.id === id && repo.path);
       if (!repo) throw new Error('Dépôt inaccessible à cet agent.');
       return repo;
-    } }) };
+    } }) });
   };
 }

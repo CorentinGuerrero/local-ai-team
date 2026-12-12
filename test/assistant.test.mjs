@@ -89,7 +89,7 @@ for (const write of [() => api.mail.label(found[0].id, 'à lire'), () => api.mai
 }
 return { subjects: found.map(mail => mail.subject), refused };`,
     // An event the person asks for explicitly in a discussion is created at once, without the inbox.
-    'Discussion agenda': `return await api.calendar.createEvent({ title: 'Prévoyance santé', start: '2026-12-11T11:00:00+01:00', end: '2026-12-11T12:00:00+01:00' });`,
+    'Discussion agenda': `return await api.calendar.proposeEvent({ title: 'Prévoyance santé', start: '2026-12-11T11:00:00+01:00', end: '2026-12-11T12:00:00+01:00' });`,
     'Tri des mails': `const mails = await api.mail.search({ query: 'in:inbox newer_than:1h' });
 const handled = [];
 for (const mail of mails) {
@@ -332,18 +332,14 @@ return due.map(item => item.subject);`,
   assert.equal(next.discussion.id, turn.discussion.id);
   assert.match(scriptTasks.at(-1).brief, /dernier message de la personne : Et le chantier précédent \?[\s\S]*Personne : Où en est le devis avec Ana \?/);
 
-  // Asked explicitly, the event is written to Google Calendar at once, with no inbox item; missions never get this function.
+  // Discussions also require validation before writing to Calendar.
   const inboxBefore = (await state()).inbox.length;
   google.refuseEvents = false;
   const createdBefore = google.created.length;
   await discuss(iris.id, 'Ajoute la réunion prévoyance santé à l’agenda demain à 11h.');
-  assert.equal(google.created.length, createdBefore + 1);
-  assert.deepEqual(google.created.at(-1).body, { summary: 'Prévoyance santé', description: '', start: { dateTime: '2026-12-11T10:00:00.000Z' },
-    end: { dateTime: '2026-12-11T11:00:00.000Z' }, attendees: [] });
-  assert.equal(JSON.parse(contexts.at(-1).scriptResult).link, 'https://calendar.google.com/event?eid=new');
-  assert.equal((await state()).inbox.length, inboxBefore);
-  assert.ok((await state()).journal.some(entry => entry.title === 'Événement créé dans Google Agenda' && /Prévoyance santé/.test(entry.detail)));
-  assert.match(prompts.at(-1), /créer directement un événement dans Google Agenda/);
+  assert.equal(google.created.length, createdBefore);
+  assert.equal((await state()).inbox.length, inboxBefore + 1);
+  assert.equal((await state()).inbox[0].kind, 'calendar.event');
   assert.equal(capabilitiesFor(project, iris.id).calendar.createEvent, undefined);
 
   // Disconnecting revokes the token and removes the account.

@@ -1,3 +1,4 @@
+import { allowed } from './project-modules.mjs';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { localGit, validPath } from './git.mjs';
@@ -162,15 +163,16 @@ export function createProjectMemory(/** @type {import('./types.mjs').ServiceCont
     }
     return [...byPath].map(([path, texts]) => JSON.stringify({ path, leçons: texts }) + '\n').join('');
   }
-  async function memoryContext(project, brief, repos, files = [], indexByPath = false) {
+  async function memoryContext(project, brief, repos, files = [], indexByPath = false, readers = []) {
+    const can = key => readers.every(agent => !agent || allowed(agent, key));
     // Agents see which lessons predate many changes to their files, so they weigh them accordingly.
-    const lessons = getState().lessons.filter(item => item.project === project && activeLesson(item))
+    const lessons = !can('memory') ? [] : getState().lessons.filter(item => item.project === project && activeLesson(item))
       .map(item => ({ ...item, text: (item.review?.stale ? '[À revalider : fichiers modifiés depuis] ' : '') + lessonContent(item) }));
     // Archived entries join the candidates when they match the brief.
-    const entries = [...getState().journal.filter(item => item.project === project && item.kind !== 'lesson'),
+    const entries = !can('journal') ? [] : [...getState().journal.filter(item => item.project === project && item.kind !== 'lesson'),
       ...searchArchive(project, searchQuery(brief, repos, files).query)];
     const context = await memory.context(project, {
-      notes: projectNotes(project), brief, repos, files, lessons,
+      notes: can('memory') ? projectNotes(project) : '', brief, repos, files, lessons,
       journal: entries.map(item => ({
         repo: item.repo, text: localStamp(item.date).replace('T', ' ') + ' · ' + item.title +
           (item.detail ? ' — ' + item.detail.slice(0, 300) : ''),

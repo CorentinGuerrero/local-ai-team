@@ -16,6 +16,13 @@ const newRepoFields = () => '<label class="check-field"><input type="checkbox" n
   '<p class="note">Le dépôt part d’un README tiré de la description : décris ce que tu veux construire dans un premier objectif, l’équipe choisit le langage et crée la structure. Sans GitHub, le dépôt reste sur ta machine : tu valides chaque mission, et elle est intégrée directement dans sa branche main. Tu pourras le relier à GitHub plus tard.</p>';
 
 // New agents start with the skills that fit their role; an existing agent keeps its choice.
+function permissionFields(data) {
+  if (!view.project.catalog) return '';
+  return '<fieldset class="task-repos"><legend>Accès de cet agent</legend>' + view.project.catalog.map(({ key, label }) =>
+    '<label class="check-field"><input type="checkbox" name="capabilities" value="' + esc(key) + '"' +
+    ((data.capabilities?.includes(key) ?? true) ? ' checked' : '') + '> ' + esc(label) + '</label>').join('') + '</fieldset>';
+}
+
 function skillFields(data) {
   const catalog = view.state.skills || [];
   if (!catalog.length) return '';
@@ -281,11 +288,11 @@ function openForm(action, id) {
           modelField('model', 'Modèle', data.model, 'cli', data.cli || 'claude', false) +
           '<p class="note">Avec Ollama, le contenu de tes mails reste sur ta machine. Claude, Codex et Copilot l’envoient à leur fournisseur.</p>' +
           area('instructions', 'Consignes', data.instructions, 'Ton, signature, règles de tri. Ex. Tutoie mes proches, vouvoie les clients. Signe « Corentin ». Les factures vont dans « à lire ».') +
-          advancedTimeout(data) + removeButton('Supprimer l’assistante', 'agent-remove', data.id), { action, id: data.id });
+          permissionFields(data) + advancedTimeout(data) + removeButton('Supprimer l’assistante', 'agent-remove', data.id), { action, id: data.id });
         break;
       }
       if (!hasDev()) {
-        show(data.id ? 'Configurer ' + data.name : 'Ajouter un rédacteur', 'Il prépare des brouillons dans ta voix. Tu relis et tu publies toi-même.',
+        show(data.id ? 'Configurer ' + data.name : 'Ajouter un agent', 'Choisis son rôle et ses accès.',
           '<div class="form-grid">' + field('name', 'Nom', data.name ?? 'Léa', { placeholder: 'Ex. Léa' }) +
           field('role', 'Rôle', data.role ?? 'Rédacteur', { placeholder: 'Ex. Rédacteur' }) + '</div>' +
           select('cli', 'Moteur d’exécution', Object.entries(engines), data.cli) +
@@ -293,7 +300,7 @@ function openForm(action, id) {
           '<label class="check-field"><input name="codeMode" type="checkbox"' + (data.codeMode ? ' checked' : '') +
           '> Code mode · rassemble l’activité utile par un script avant d’écrire, pour moins de tokens</label>' +
           area('instructions', 'Consignes', data.instructions, 'Voix et sujets à éviter. Ex. Phrases courtes, à la première personne. Pas de jargon. Ne parle jamais des clients par leur nom.') +
-          advancedTimeout(data) + removeButton('Supprimer l’agent', 'agent-remove', data.id), { action, id: data.id });
+          permissionFields(data) + advancedTimeout(data) + removeButton('Supprimer l’agent', 'agent-remove', data.id), { action, id: data.id });
         break;
       }
       show(data.id ? 'Configurer ' + data.name : 'Ajouter un agent', 'Définis son rôle, le CLI et les consignes à suivre.',
@@ -305,9 +312,10 @@ function openForm(action, id) {
         '<button class="btn secondary" type="button" data-action="apply-agent-template">Utiliser ce script</button></div>' : '') +
         area('instructions', 'Instructions', data.instructions, 'Explique à l’agent ce qu’il doit rechercher et restituer.') +
         '<details class="advanced"><summary>Options avancées</summary>' +
+        permissionFields(data) +
         (hasDev() ? select('developmentMode', 'Façon de développer', developmentModeOptions, developmentModeOf(data)) +
           '<p class="note">Automatique : Codex travaille dans une copie Git sur une mission à un dépôt, les autres moteurs avancent outil par outil et lancent les tests en conteneur quand le dépôt en a un.</p>' : '') +
-        (modulesOf(view.project).includes('communication') ? '<label class="check-field"><input name="codeMode" type="checkbox"' + (data.codeMode ? ' checked' : '') +
+        (modulesOf(view.project).some(m => m !== 'dev') ? '<label class="check-field"><input name="codeMode" type="checkbox"' + (data.codeMode ? ' checked' : '') +
         '> Code mode · l’agent lit les données par un script en bac à sable et ne reçoit que le résultat utile (communication)</label>' : '') +
         (hasDev() ? skillFields(data) : '') +
         field('timeoutMinutes', 'Délai maximal par appel au CLI · minutes', data.timeoutMinutes || '', { required: false, type: 'number', placeholder: '5' }) +

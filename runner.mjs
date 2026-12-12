@@ -167,7 +167,7 @@ export async function runAnalysis({ agent, project, repos, memory, prior, title,
 // What the agent of a discussion is told about the mail, so it never claims a tool it lacks, nor denies one it has.
 const mailAccess = {
   read: 'Pour ce message, ton script a lu les mails, l’agenda et la mémoire : son résultat est dans scriptResult. ' +
-    'Sur demande explicite, il a pu créer directement un événement dans Google Agenda (calendar.createEvent) : si scriptResult le contient, confirme-le avec sa date, son heure et son lien. ' +
+    'Une proposition d’événement doit être validée dans la boîte de réception avant sa création. ' +
     'S’il a seulement déposé une proposition d’événement (calendar.proposeEvent), annonce-la et renvoie vers la boîte de réception, où la personne la valide. ' +
     'Il ne peut rien envoyer ni modifier d’autre. Appuie-toi sur scriptResult et cite les mails utilisés ' +
     '(expéditeur, date, objet). S’il ne contient pas ce que la personne cherche, dis-le et propose une recherche plus précise (expéditeur, période, mots du sujet). ' +

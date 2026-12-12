@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { gatherWithScript } from './code-mode.mjs';
 import { isMerged } from './delivery.mjs';
 import { createRelease, remoteGithub } from './github.mjs';
-import { moduleEnabled } from './project-modules.mjs';
+import { allowed, moduleEnabled } from './project-modules.mjs';
 import { runPrompt } from './runner.mjs';
 
 export const postFormats = Object.freeze({ post: 'Post LinkedIn', release: 'Note de version', long: 'Newsletter ou billet' });
@@ -60,8 +60,8 @@ export function createCommunication({ getState, commit, now, notify, addJournal,
       .slice(0, 4).map(post => ({ format: post.format, text: finalText(post).slice(0, 3000), corrected: Boolean(post.edited) }));
   }
   function writer(project, requested) {
-    const agents = getState().agents.filter(agent => agent.project === project.id);
-    return agents.find(agent => agent.id === requested) || agents.find(agent => /communic|rédact|redact|content|marketing/i.test(agent.role || '')) || agents[0];
+    const agents = getState().agents.filter(agent => agent.project === project.id && allowed(agent, 'posts'));
+    return requested ? agents.find(agent => agent.id === requested) : agents.find(agent => /communic|rédact|redact|content|marketing/i.test(agent.role || '')) || agents[0];
   }
 
   function syncCampaign(next, post) {
@@ -110,8 +110,8 @@ export function createCommunication({ getState, commit, now, notify, addJournal,
         material = 'text' in gathered ? gathered.text : undefined;
       } else {
         const capabilities = capabilitiesFor(projectId, agent.id, 'communication');
-        material = JSON.stringify({ notes: capabilities.memory.read().notes.slice(0, 4000),
-          journal: capabilities.journal.list().slice(0, 12).map(({ date, title, detail }) => ({ date, title, detail })) });
+        material = JSON.stringify({ notes: capabilities.memory?.read().notes.slice(0, 4000),
+          journal: capabilities.journal?.list().slice(0, 12).map(({ date, title, detail }) => ({ date, title, detail })) });
       }
       const answer = await prompt(agent, [
         'Tu rédiges pour ' + project.name + (project.description ? ' (' + project.description + ')' : '') + ' un brouillon que la personne relira, corrigera et publiera elle-même.',
