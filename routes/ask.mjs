@@ -1,4 +1,4 @@
-import { hasDev } from '../project-modules.mjs';
+import { hasDev } from '../core/project-modules.mjs';
 
 // One entry point for "do this": the service picks the path a person would otherwise choose
 // among Discussions, Objectives and code missions.

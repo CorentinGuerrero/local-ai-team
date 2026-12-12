@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
-import { formatSharedMemory, parseSharedMemory } from '../project-memory.mjs';
+import { formatSharedMemory, parseSharedMemory } from '../core/project-memory.mjs';
 
 test('the shared memory format keeps notes with headings and lessons with their repository', () => {
   const text = formatSharedMemory({ project: 'Planning', date: '2026-11-28', notes: '# Architecture\n\n## Leçons\nUn titre piège.',

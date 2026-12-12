@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
-import { openStateStore } from '../storage.mjs';
+import { openStateStore } from '../core/storage.mjs';
 
 const root = new URL('..', import.meta.url);
 

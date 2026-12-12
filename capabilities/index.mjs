@@ -1,11 +1,11 @@
-import { allowed, workContext } from '../project-modules.mjs';
+import { allowed, workContext } from '../core/project-modules.mjs';
 import { githubCapability } from './github.mjs';
 import { inboxCapability, inboxKinds, pendingItem } from './inbox.mjs';
 import { journalCapability } from './journal.mjs';
 import { memoryCapability } from './memory.mjs';
 import { postsCapability } from './posts.mjs';
 
-/** @param {import('../types.mjs').ServiceContext} services */
+/** @param {import('../core/types.mjs').ServiceContext} services */
 export function createCapabilities({ getState, commit, now, required, scopedRepos, projectNotes, notify, assistant = undefined, communication = undefined }) {
   /** @returns {import('./capabilities.js').Capabilities} */
   return function capabilitiesFor(projectId, agentId, requestedModule = undefined) {

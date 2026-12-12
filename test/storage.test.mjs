@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { openStateStore } from '../storage.mjs';
+import { openStateStore } from '../core/storage.mjs';
 
 test('a fresh SQLite store starts empty and survives reopening', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-sqlite-'));

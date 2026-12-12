@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createAuth } from '../auth.mjs';
+import { createAuth } from '../core/auth.mjs';
 
 const password = 'mot-de-passe-de-test';
 const token = 'jeton-de-test-0123456789-0123456789';

@@ -1,4 +1,4 @@
-import { activeLesson } from '../lesson-analysis.mjs';
+import { activeLesson } from '../core/lesson-analysis.mjs';
 
 export function memoryCapability(getState, projectNotes, projectId, readable) {
   return {

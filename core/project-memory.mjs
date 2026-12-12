@@ -1,7 +1,7 @@
 import { allowed } from './project-modules.mjs';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
-import { localGit, validPath } from './dev/git.mjs';
+import { localGit, validPath } from '../dev/git.mjs';
 import { activeLesson, remarkTerms, requestedCorrections, sameRemark, words } from './lesson-analysis.mjs';
 import { searchQuery } from './memory.mjs';
 export { activeLesson, lessonDuplicates, lessonOutcomes } from './lesson-analysis.mjs';

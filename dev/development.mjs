@@ -5,8 +5,8 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { claudeConversation, cliEnvelope, runPrompt } from '../runner.mjs';
-import { quotaFailure, startUsage } from '../usage.mjs';
-import { command } from '../process.mjs';
+import { quotaFailure, startUsage } from '../core/usage.mjs';
+import { command } from '../core/process.mjs';
 import { localGit, maxFileBytes, maxFiles, prepareRevision, repoBase, validPath } from './git.mjs';
 import { verifyPatch } from './containers.mjs';
 

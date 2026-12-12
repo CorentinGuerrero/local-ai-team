@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { gatherWithScript } from '../code-mode.mjs';
 import { isMerged } from '../dev/delivery.mjs';
 import { createRelease, remoteGithub } from '../dev/github.mjs';
-import { allowed, moduleEnabled } from '../project-modules.mjs';
+import { allowed, moduleEnabled } from '../core/project-modules.mjs';
 import { runPrompt } from '../runner.mjs';
 
 export const postFormats = Object.freeze({ post: 'Post LinkedIn', release: 'Note de version', long: 'Newsletter ou billet' });

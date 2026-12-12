@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { renameSync, writeFileSync } from 'node:fs';
-import { lessonPaths, parseSharedMemory, sharedMemoryPath } from '../project-memory.mjs';
-import { relateLessons, restoreLesson } from '../lesson-analysis.mjs';
+import { lessonPaths, parseSharedMemory, sharedMemoryPath } from '../core/project-memory.mjs';
+import { relateLessons, restoreLesson } from '../core/lesson-analysis.mjs';
 import { localGit, validPath } from '../dev/git.mjs';
 
 export function memoryActions({ clean, required, commit, belongs, getState, now, memoryPath, projectNotes, addJournal, reviewLessons }) {

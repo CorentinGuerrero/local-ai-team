@@ -96,7 +96,7 @@ Le script ne parle qu’à l’API, par des messages JSON, et ne reçoit aucun s
 flowchart LR
   U["Toi · navigateur"] -->|"HTTP 127.0.0.1:4317"| UI["Interface · public/"]
   UI -->|"API et /api/events"| S["server.mjs"]
-  S --> ST["storage.mjs"]
+  S --> ST["core/storage.mjs"]
   ST --> DB[(".data/local-ai-team.sqlite")]
   S -->|"développement et revue"| D["dev/development.mjs"]
   S -->|"analyses"| R["runner.mjs"]
@@ -117,7 +117,7 @@ flowchart LR
 | --- | --- |
 | `server.mjs` et `routes/` | Serveur local et actions de l’API, regroupées par domaine. |
 | `dev/automation.mjs` et `dev/delivery.mjs` | Suivi des étapes, contrôles de publication et métriques de livraison. |
-| `memory.mjs` | Sélection du contexte de mission à partir de la mémoire du projet. |
+| `core/memory.mjs` | Sélection du contexte de mission à partir de la mémoire du projet. |
 | `dev/missions.mjs` | Exécution des missions, de la préparation à la publication. |
 | `dev/development.mjs` | Développement (sélection de fichiers, boucle agentique, mode Codex), revue et discussions. |
 | `dev/evidence.mjs` | Sélection et lecture bornée des fichiers pour les analyses et les discussions. |
@@ -125,16 +125,16 @@ flowchart LR
 | `dev/git.mjs` | Révisions de départ, copies Git isolées, chemins autorisés et révisions proposées. |
 | `dev/containers.mjs` | Choix de Docker ou Podman et exécution des tests, en conteneur ou sur la machine. |
 | `dev/github.mjs` | Appels à GitHub CLI : issues, PR, checks, merge et retours de correction. |
-| `process.mjs` | Lancement des commandes externes avec délai et taille de sortie bornés. |
-| `project-memory.mjs` | Notes, journal et leçons du projet, et contexte de mémoire envoyé aux agents. |
+| `core/process.mjs` | Lancement des commandes externes avec délai et taille de sortie bornés. |
+| `core/project-memory.mjs` | Notes, journal et leçons du projet, et contexte de mémoire envoyé aux agents. |
 | `analysis-runs.mjs` | Exécution des analyses, planifications et discussions, et brouillons d’issues. |
 | `dev/objectives.mjs` | Objectifs, envoi des issues, suivi des PR fusionnées et commandes de vérification. |
-| `types.d.mts` | Types de l’état partagés par les modules via JSDoc. |
-| `notify.mjs` | Notifications macOS et webhook quand une décision attend la personne. |
-| `auth.mjs` | Mode serveur : configuration, mot de passe, sessions et limite de tentatives. |
+| `core/types.d.mts` | Types de l’état partagés par les modules via JSDoc. |
+| `core/notify.mjs` | Notifications macOS et webhook quand une décision attend la personne. |
+| `core/auth.mjs` | Mode serveur : configuration, mot de passe, sessions et limite de tentatives. |
 | `mcp-server.mjs` | Serveur MCP (stdio) qui expose la mémoire du projet aux sessions Claude Code ou Codex. |
 | `runner.mjs` | Appels aux CLI d’agents et à Ollama, prompts d’analyse, extraction des propositions et des leçons. |
-| `storage.mjs` | Persistance SQLite dans `.data/local-ai-team.sqlite` et migration depuis l’ancien `atelier.json`. |
+| `core/storage.mjs` | Persistance SQLite dans `.data/local-ai-team.sqlite` et migration depuis l’ancien `atelier.json`. |
 | `public/` | Interface et modules pour les vues, les missions et les formulaires. `public/vendor/idiomorph.js` (0BSD, copié sans modification) met à jour la page sans perdre les sections ouvertes, le focus ni la saisie. |
 | `scripts/` | `doctor.mjs` (diagnostic), `exercise.mjs` (dépôt d’exercice), `build-preview.mjs` (aperçu hors ligne), `preview-seed.mjs` (données de l’aperçu) et `preview-adapter.js` (adaptateur de l’aperçu). |
 | `Local-AI-Team-apercu.html` | Aperçu hors ligne généré par `npm run preview`, non versionné. La CI le publie en artefact. |
@@ -498,12 +498,12 @@ Une correction repart de la dernière proposition et soumet le diff cumulé aux 
 
 ## Contribuer
 
-Le service Node.js (`server.mjs`) sert l’interface et orchestre les missions. L’interface est dans `public/`, la préparation et l’exécution des appels aux modèles dans `runner.mjs`, le développement et la revue dans `dev/development.mjs`, les opérations Git dans `dev/git.mjs`, GitHub dans `dev/github.mjs`, les tests dans `dev/containers.mjs`, et la persistance SQLite dans `storage.mjs`.
+Le service Node.js (`server.mjs`) sert l’interface et orchestre les missions. L’interface est dans `public/`, la préparation et l’exécution des appels aux modèles dans `runner.mjs`, le développement et la revue dans `dev/development.mjs`, les opérations Git dans `dev/git.mjs`, GitHub dans `dev/github.mjs`, les tests dans `dev/containers.mjs`, et la persistance SQLite dans `core/storage.mjs`.
 
 | Commande | Résultat |
 | --- | --- |
 | `npm run check` | Vérifie la syntaxe des fichiers JavaScript. |
-| `npm run typecheck` | Vérifie les types JSDoc avec TypeScript, installé par `npm ci` comme dépendance de développement. Les types partagés de l’état sont dans `types.d.mts`. |
+| `npm run typecheck` | Vérifie les types JSDoc avec TypeScript, installé par `npm ci` comme dépendance de développement. Les types partagés de l’état sont dans `core/types.d.mts`. |
 | `npm test` | Exécute les tests avec de vrais dépôts Git temporaires et des doublures pour GitHub, les moteurs de conteneurs et les CLI. |
 | `npm run preview` | Génère `Local-AI-Team-apercu.html`, ignoré par Git. |
 

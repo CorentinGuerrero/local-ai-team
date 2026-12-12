@@ -3,9 +3,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createMemory } from '../memory.mjs';
-import { createProjectMemory } from '../project-memory.mjs';
-import { openStateStore } from '../storage.mjs';
+import { createMemory } from '../core/memory.mjs';
+import { createProjectMemory } from '../core/project-memory.mjs';
+import { openStateStore } from '../core/storage.mjs';
 
 test('memory retrieves older relevant entries, limits context and scopes results to repositories', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-memory-'));

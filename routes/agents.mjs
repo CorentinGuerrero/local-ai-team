@@ -1,5 +1,5 @@
 import { chosenSkills } from '../skills.mjs';
-import { catalog, hasDev, workContext, isAssistant } from '../project-modules.mjs';
+import { catalog, hasDev, workContext, isAssistant } from '../core/project-modules.mjs';
 import { randomUUID } from 'node:crypto';
 import { runPrompt } from '../runner.mjs';
 import { developmentModes } from '../dev/development.mjs';

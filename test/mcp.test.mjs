@@ -9,7 +9,7 @@ import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { handle } from '../mcp-server.mjs';
-import { openStateStore } from '../storage.mjs';
+import { openStateStore } from '../core/storage.mjs';
 
 test('the MCP server finds the project from the working directory, serves its memory and proposes lessons for validation', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-mcp-'));

@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
-import { produce } from '../draft.mjs';
-import { keptJournalEntries, splitHistory } from '../history.mjs';
-import { openStateStore } from '../storage.mjs';
-import { dailyBlock, startUsage, usageSummary, withUsage } from '../usage.mjs';
+import { produce } from '../core/draft.mjs';
+import { keptJournalEntries, splitHistory } from '../core/history.mjs';
+import { openStateStore } from '../core/storage.mjs';
+import { dailyBlock, startUsage, usageSummary, withUsage } from '../core/usage.mjs';
 
 test('an update copies only what it changes and leaves the previous state intact', () => {
   const base = { tasks: [{ id: 'a', events: [] }, { id: 'b', events: [] }], runs: [{ id: 'r' }] };

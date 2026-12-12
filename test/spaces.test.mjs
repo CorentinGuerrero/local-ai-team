@@ -6,7 +6,7 @@ import { delimiter, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
-import { openStateStore } from '../storage.mjs';
+import { openStateStore } from '../core/storage.mjs';
 
 test('projects use shared services in all three spaces and Dev retains GitHub proposals', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-spaces-'));

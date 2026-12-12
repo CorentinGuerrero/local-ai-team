@@ -1,4 +1,4 @@
-import { moduleEnabled } from '../project-modules.mjs';
+import { moduleEnabled } from '../core/project-modules.mjs';
 
 export function communicationActions({ communication, commit, belongs, getState, clean, required }) {
   const only = project => {

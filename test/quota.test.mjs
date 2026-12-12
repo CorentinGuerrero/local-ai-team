@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { runPrompt } from '../runner.mjs';
-import { QuotaError, quotaBlock, quotaFailure, quotaResume, startUsage, withUsage } from '../usage.mjs';
+import { QuotaError, quotaBlock, quotaFailure, quotaResume, startUsage, withUsage } from '../core/usage.mjs';
 
 test('quota messages give a resume time with a margin, and other failures are left alone', () => {
   const clock = new Date(2026, 10, 28, 10, 0);
