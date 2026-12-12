@@ -223,6 +223,15 @@ else console.log('{}');
     assert.ok(existsSync(join(repo.path, 'test', 'carnet.test.mjs')));
     assert.ok(done.journal.some(entry => entry.title === 'Intégrée en local : « Présenter le carnet »'));
 
+    // An existing folder is local only while it has no remote.
+    for (const [folder, remote] of [['sans-remote', ''], ['avec-remote', 'https://gitlab.example/acme/app.git']]) {
+      const path = join(tmp, folder);
+      execFileSync('git', ['init', '-q', path]);
+      if (remote) git(path, 'remote', 'add', 'origin', remote);
+      await act({ action: 'repo', project, name: folder, path });
+      assert.equal((await state()).repos.find(item => item.name === folder).local, remote ? undefined : true);
+    }
+
     // A second repository created from « Ajouter un dépôt », then linked to GitHub afterwards.
     await act({ action: 'repo', project, source: 'new', name: 'site' });
     const site = (await state()).repos.find(item => item.project === project && item.path === join(tmp, 'projets', 'site'));

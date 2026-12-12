@@ -1,4 +1,4 @@
-import { deckPanel, visualTools } from './ui.js';
+import { deckPanel, deliversLocally, visualTools } from './ui.js';
 import { brandReady } from './ui.js';
 import { detailRoute, discussionTurns } from './missions.js';
 import { api, button, byId, chip, dateLabel, filesPanel, scriptPanel, memoryPanel, prose, quotaNote, days, dialog, engines, esc, icon, isPreview, items, jobAgent, modelSuggestions, modes, removeButton, roleScripts, route, hasDev, moduleLabels, modulesOf, view } from './ui.js';
@@ -222,8 +222,8 @@ function openForm(action, id) {
     }
     case 'goal-approve': {
       const goal = items('runs').find(item => item.id === id).objective;
-      show('Examiner le plan', 'Ajuste le travail avant de le transmettre au développeur.',
-        area('plan', 'Plan et critères', goal.plan) + (goal.question ? area('answer', esc(goal.question), '', '', 1200) +
+      show(goal.question ? 'Répondre et valider le plan' : 'Ajuster le plan', 'Le développeur reçoit le plan tel que tu le laisses ici.',
+        area('plan', 'Plan et critères', goal.plan).replace('rows="4"', 'rows="14"') + (goal.question ? area('answer', esc(goal.question), '', '', 1200) +
           '<label class="check-field"><input type="checkbox" name="remember"> Valider et conserver cette décision dans la mémoire du projet</label>' +
           '<details><summary>Fiche de décision</summary>' + field('decisionAuthor', 'Auteur', '', { placeholder: 'Utilisateur local', required: false }) +
           area('decisionReason', 'Raison de la décision', '', '', 1200) + area('decisionAlternatives', 'Alternatives écartées', '', '', 1200) + '</details>' : ''),
@@ -488,8 +488,8 @@ function openForm(action, id) {
       const task = items('tasks').find(item => item.id === id);
       if (!task) return;
       const remote = task.kind === 'pull' ? task.pull?.origin : task.patches?.map(patch => patch.origin).filter(Boolean).join(', ');
-      // Repositories created without GitHub receive the reviewed commit directly on their branch.
-      const local = task.kind === 'code' && task.patches?.every(patch => !patch.origin && items('repos').find(repo => repo.id === patch.id)?.local);
+      // Repositories without GitHub receive the reviewed commit directly on their branch.
+      const local = deliversLocally(task);
       if (local) {
         show('Intégrer dans le dépôt', task.patches.map(patch => patch.name + ' · branche ' + patch.branch).join(', '),
           '<input type="hidden" name="text" value="' + esc(task.summary || task.title) + '">' +

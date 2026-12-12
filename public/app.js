@@ -209,6 +209,17 @@ document.addEventListener('click', async event => {
       const post = items('posts').find(item => item.id === id);
       await showVisual(target, view.project, action === 'post-image' ? coverOf(post) : post.deck, { single: action === 'post-image' });
     }
+    else if (action === 'goal-launch') {
+      target.disabled = true;
+      const goal = items('runs').find(item => item.id === id).objective;
+      try {
+        const result = await api({ action: 'objectiveApprove', project: view.project.id, id, plan: goal.plan });
+        await refresh();
+        location.hash = detailRoute('mission', result.id);
+      } finally {
+        target.disabled = false;
+      }
+    }
     else if (action === 'deck-view') await showDeck(target, id);
     else if (action === 'discussion-slides') {
       target.disabled = true;

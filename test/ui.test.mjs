@@ -7,6 +7,7 @@ globalThis.document = { getElementById: id => id === 'dialog' ? dialogNode : { c
 const { view } = await import('../public/ui.js');
 const { otherPage, overview, accountsPage } = await import('../public/dashboard.js');
 const { openForm } = await import('../public/forms.js');
+const { objectivePage, taskDetail } = await import('../public/missions.js');
 
 const project = { id: 'p', name: 'Planning', modules: ['dev'], objectiveMode: 'draft' };
 const other = { id: 'o', name: 'Site', modules: ['dev'] };
@@ -109,4 +110,26 @@ test('draft cards render the text and both local visual formats', () => {
   assert.match(otherPage(),/Corps du brouillon[\s\S]*post-image[\s\S]*post-slides/);
   Object.assign(view.state.posts[0], { deck: { slides: [] }, deckText: 'Ancien texte' });
   assert.match(otherPage(), /post-carousel[\s\S]*Le texte a changé[\s\S]*Refaire les slides/);
+});
+
+test('an objective and a mission put the decision first and say who is working', () => {
+  reset();
+  const goal = { id: 'goal', project: 'p', agent: agents[0].id, title: 'Objectif', instructions: 'Brief', status: 'done', objective: { plan: 'Le plan', developer: agents[0].id, reviewer: agents[1].id } };
+  view.state.runs = [goal];
+  assert.match(objectivePage(goal), /goal-launch[\s\S]*Le plan[\s\S]*Demande/);
+  // A question needs an answer: the plan cannot be launched as it is.
+  goal.objective.question = 'Laquelle ?';
+  assert.doesNotMatch(objectivePage(goal), /goal-launch/);
+  assert.match(objectivePage(goal), /Répondre et lancer/);
+  goal.status = 'running';
+  delete goal.objective.plan;
+  assert.match(objectivePage(goal), /lit le dépôt et prépare le plan/);
+  const mission = { id: 'm', project: 'p', kind: 'code', title: 'Mission', status: 'ready', unverified: true, attempt: 1, candidate: 'c', repos: ['r'], developer: agents[0].id, reviewer: agents[1].id,
+    events: [{ date: '2026-12-01T10:00:00Z', label: 'Mise en file' }, { date: '2026-12-01T10:01:00Z', label: 'Prêt à valider' }],
+    patches: [{ id: 'r', name: 'app', sha: 'a'.repeat(40), branch: 'main', diff: '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-<b>\n+ok' }] };
+  const page = taskDetail(mission);
+  assert.match(page, /Intégrer dans le dépôt[\s\S]*Configurer les tests[\s\S]*Modifications · app · \+1 −1/);
+  assert.match(page, /<span class="removed">-&lt;b&gt;<\/span>/);
+  mission.patches[0].origin = 'acme/app';
+  assert.match(taskDetail(mission), /Préparer la publication/);
 });
