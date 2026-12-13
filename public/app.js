@@ -582,12 +582,16 @@ async function saveIssueDecision(control) {
   }
 }
 document.addEventListener('change', async event => {
-  if (view.activeForm?.action === 'videoPlan' && event.target.name === 'sourceMode') {
+  if (view.activeForm?.action === 'videoPlan' && ['sourceMode', 'motionMode'].includes(event.target.name)) {
     const form = event.target.form;
-    const creative = event.target.value === 'creative';
-    form.querySelector('[data-video-text]').hidden = creative;
-    form.querySelector('[data-video-creative]').hidden = !creative;
-    form.elements.agent.options[0].textContent = creative ? 'Choisi automatiquement' : 'Découper mon texte · sans modèle';
+    const creative = form.elements.sourceMode?.value === 'creative';
+    const directed = form.elements.motionMode.value !== 'auto';
+    if (form.elements.sourceMode) {
+      form.querySelector('[data-video-text]').hidden = creative;
+      form.querySelector('[data-video-creative]').hidden = !creative;
+    }
+    form.elements.agent.options[0].textContent = creative ? 'Choisi automatiquement' :
+      directed ? 'Conserver le texte · agent pour les animations' : 'Découper mon texte · sans modèle';
     form.querySelector('button[type="submit"]').textContent = creative ? 'Proposer une vidéo' : 'Préparer le scénario';
     view.activeForm.submit = form.querySelector('button[type="submit"]').textContent;
   }
@@ -839,9 +843,13 @@ document.addEventListener('submit', async event => {
     const { pullRequest, ...values } = Object.fromEntries(new FormData(form));
     if (config.action === 'videoPlan') submit.textContent = 'Préparation en cours…';
     if (config.action === 'videoRender') {
-      values.scenes = [...form.querySelectorAll('.video-scene')].map(row => ({
-        title: row.querySelector('input').value, text: row.querySelector('textarea').value, style: row.querySelector('select').value,
-      }));
+      values.scenes = [...form.querySelectorAll('.video-scene')].map(row => {
+        const style = row.querySelector('[name="sceneStyle"]').value;
+        const title = row.querySelector('[name="sceneTitle"]').value;
+        const text = row.querySelector('[name="sceneText"]').value;
+        return style === 'motion' ? { title, text, style: row.dataset.style, motion: JSON.parse(row.dataset.motion) }
+          : { title, text, style };
+      });
       delete values.sceneTitle;
       delete values.sceneText;
       delete values.sceneStyle;

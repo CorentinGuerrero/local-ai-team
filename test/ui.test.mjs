@@ -130,7 +130,15 @@ test('Communication offers video without a model, filters writers and lets a use
   assert.match(dialogNode.innerHTML, /sans modèle/);
   assert.match(dialogNode.innerHTML, /Sam · Claude Code/);
   assert.doesNotMatch(dialogNode.innerHTML, /Camille|Texte de départ/);
+  assert.match(dialogNode.innerHTML, /name="motionMode"/);
+  assert.match(dialogNode.innerHTML, /value="advanced"/);
+  video.motionMode = 'advanced';
+  video.scenes.push({ title: 'Suite', text: 'Contenu', motion: { layers: [{ type: 'tag', label: '"><script>' }] } });
   openForm('video-edit', 'v');
+  assert.equal(view.activeForm.motionMode, 'advanced');
+  assert.match(dialogNode.innerHTML, /value="motion" selected/);
+  assert.match(dialogNode.innerHTML, /data-motion=/);
+  assert.doesNotMatch(dialogNode.innerHTML, /<script>/);
   assert.equal(view.activeForm.action, 'videoRender');
   assert.match(dialogNode.innerHTML, /value="trace" selected/);
   assert.match(dialogNode.innerHTML, /value="parcel"/);

@@ -207,3 +207,60 @@ test('creative mode accepts an idea or a blank prompt and chooses a permitted pr
   await assert.rejects(planVideo({ input: { sourceMode: 'creative' }, project: local, state: { ...context, agents: [] } }),
     /Ajoute un agent/);
 });
+
+test('advanced motion uses the selected writer, survives editing and falls back per scene', async () => {
+  const { directMotion, motionMode } = await import('../communication/video/motion.mjs');
+  const { videoWriter } = await import('../communication/video/plan.mjs');
+  const writer = videoWriter({ model: 'advanced-model' }, project, { agents: [
+    { ...agent, project: 'another' }, { ...agent, capabilities: [] }, agent,
+  ] });
+  assert.equal(writer.model, 'advanced-model');
+  assert.equal(agent.model, 'initial');
+  const scenes = localScenes(text);
+  const input = { agent: writer, project, scenes, theme: 'trace', mode: 'advanced', instruction: 'Suis le colis.' };
+  const directed = await directMotion({ ...input, prompt: async (chosen, message, {schema}) => {
+    assert.equal(chosen, writer);
+    assert.match(message, /Suis le colis/);
+    assert.equal(schema.properties.scenes.maxItems, scenes.length);
+    return JSON.stringify({ scenes: [
+      { layout: 'full', transition: 'slide', layers: [
+        { type: 'parcel', x: 20, toX: 80, start: 5, end: 23, rotation: 900, script: 'ignored' },
+        { type: 'bubble', label: 'Livré', start: 60, end: 80 },
+        { type: 'robot' }, { type: 'text', label: '987 colis' },
+      ] },
+      { layers: [{ type: 'script' }] },
+    ] });
+  } });
+  const result = storyboard(directed, 'trace', 'advanced');
+  const { layers, transition, layout } = result[0].motion;
+  assert.equal(transition, 'slide');
+  assert.equal(layout, 'full');
+  assert.equal(layers.length, 2);
+  assert.equal(layers[0].rotation, 360);
+  assert.equal(layers[0].toX, 80);
+  assert.equal(layers[0].script, undefined);
+  assert.equal(layers[0].start, 0);
+  assert.ok(layers[0].end >= layers[1].start);
+  assert.equal(layers[1].end, 100);
+  assert.deepEqual(result.slice(1), storyboard(scenes, 'trace').slice(1));
+  assert.deepEqual(storyboard(directed, 'trace'), storyboard(scenes, 'trace'));
+  assert.deepEqual(await directMotion({ ...input, prompt: async () => 'oops' }), scenes);
+  assert.deepEqual(await directMotion({ ...input, agent: undefined }), scenes);
+  assert.throws(() => motionMode('unsafe'), /inconnu/);
+});
+
+test('creative motion delegates layout and timing, malformed positions are repaired', async () => {
+  const { validateMotion } = await import('../communication/video/motion.mjs');
+  const scene = localScenes(text)[0];
+  const layers = Array(14).fill({ type: 'page', x: 1080, y: 600, rotation: -42 });
+  const creative = validateMotion({ layers, layout: 'full' }, scene, 'editorial', 'creative');
+  assert.equal(creative.layers.length, 4);
+  assert.equal(creative.layout, 'title');
+  assert.equal(creative.layers[0].x, undefined);
+  const advanced = validateMotion({ layers }, scene, 'editorial', 'advanced');
+  assert.equal(advanced.layers.length, 4);
+  assert.equal(validateMotion({ layers: Array(12).fill({ type: 'ring', x: 45, y: 50 }) }, scene, 'editorial', 'advanced').layers.length, 10);
+  assert.equal(advanced.layers[0].x, 25);
+  assert.equal(advanced.layers[1].x, 75);
+  assert.equal(advanced.layers[0].end, 100);
+});

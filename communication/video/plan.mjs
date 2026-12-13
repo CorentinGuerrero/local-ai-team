@@ -69,6 +69,13 @@ export function localScenes(source, deck = undefined) {
   return sample(rows, 8).map(s => ({ title: short(s.title, 58), text: short(s.text, 180) }));
 }
 
+export function videoWriter(input, project, state) {
+  const writers = state.agents.filter(a => a.project === project.id && allowed(a, 'posts'));
+  const writer = input.agent ? writers.find(a => a.id === input.agent)
+    : writers.find(a => /communic|rédact|redact|content|marketing/i.test(a.role || '')) || writers[0];
+  return writer && input.model ? { ...writer, model: input.model } : writer;
+}
+
 export async function planVideo({ input, project, state, commit, prompt = runPrompt }) {
   const post = input.id && state.posts.find(p => p.id === input.id && p.project === project.id && ['review','kept','published'].includes(p.status));
   if (input.id && !post) throw new Error('Brouillon introuvable.');
@@ -77,11 +84,9 @@ export async function planVideo({ input, project, state, commit, prompt = runPro
   const fallback = localScenes(source, post?.deckText === source ? post.deck : undefined);
   if (!creative && !fallback.length) throw new Error('Indique un texte à transformer en vidéo.');
   if (!creative && !input.agent) return { scenes: fallback, mode: 'local' };
-  const writers = state.agents.filter(a => a.project === project.id && allowed(a, 'posts'));
-  const writer = input.agent ? writers.find(a => a.id === input.agent)
-    : writers.find(a => /communic|rédact|redact|content|marketing/i.test(a.role || '')) || writers[0];
+  const writer = videoWriter(input, project, state);
   if (!writer) throw new Error(creative && !input.agent ? 'Ajoute un agent autorisé à préparer les publications pour utiliser la carte blanche.' : 'Agent de communication indisponible.');
-  const agent = input.model ? { ...writer, model: input.model } : writer;
+  const agent = writer;
   const instruction = plain(input.instruction).slice(0, creative ? 2400 : 400);
   const references = creative ? {
     description: plain(project.description).slice(0, 600),

@@ -9,19 +9,21 @@ import { withUsage } from '../core/usage.mjs';
 import { moduleEnabled } from '../core/project-modules.mjs';
 import { chooseVideoTheme, videoSceneChoice, videoThemes, videoAnimations } from './video/style.mjs';
 import { surfaces } from '../public/deck.js';
-import { planVideo, validateScenes } from './video/plan.mjs';
+import { directMotion, motionMode, validateMotion } from './video/motion.mjs';
+import { planVideo, validateScenes, videoWriter } from './video/plan.mjs';
 
 const worker = fileURLToPath(new URL('./video/render.py', import.meta.url));
 const voices = JSON.parse(readFileSync(new URL('./video/voices.json', import.meta.url), 'utf8'));
 const idPattern = /^[a-f0-9-]{36}$/;
 const formats = { mp4: ['movie.mp4', 'video/mp4'], srt: ['captions.srt', 'application/x-subrip'] };
 
-export function storyboard(scenes, theme = 'abstract') {
+export function storyboard(scenes, theme = 'abstract', mode = 'auto') {
   let previous;
   return validateScenes(scenes).map(({ title, text }, index) => {
     const animation = videoSceneChoice(theme, { title, text, style: scenes[index].style }, index, previous);
     previous = animation.kind;
-    return { title, text, ...animation };
+    const motion = validateMotion(scenes[index].motion, { title, text }, theme, mode);
+    return { title, text, ...animation, ...(motion ? { motion } : {}) };
   });
 }
 
@@ -99,14 +101,21 @@ export function createVideos({ data, getState, commit, announceChange, modelName
   const actions = {
     async videoPlan({ input, project, reply }) {
       only(project);
-      const model = input.agent || input.sourceMode === 'creative' ? modelName(input.model) : '';
-      const plan = await withUsage({ getState, commit, project: project.id, id: randomUUID(), now },
-        () => planVideo({ input: { ...input, model }, project, state: getState(), commit }));
-      const current = getState().projects.find(p => p.id === project.id) || project;
-      const post = input.id && getState().posts.find(p => p.project === project.id && p.id === input.id);
-      const source = [post?.idea, post?.title, post || plan.mode === 'creative' ? '' : input.text, ...plan.scenes.map(s => s.title + ' ' + s.text)].join(' ');
-      const theme = chooseVideoTheme(current, source, input.instruction, 'auto', plan.suggestion);
-      return reply(200, { ...plan, theme });
+      const mode = motionMode(input.motionMode);
+      const model = input.agent || input.sourceMode === 'creative' || mode !== 'auto' ? modelName(input.model) : '';
+      const request = { ...input, model };
+      const result = await withUsage({ getState, commit, project: project.id, id: randomUUID(), now }, async () => {
+        const plan = await planVideo({ input: request, project, state: getState(), commit });
+        const current = getState().projects.find(p => p.id === project.id) || project;
+        const post = input.id && getState().posts.find(p => p.project === project.id && p.id === input.id);
+        const source = [post?.idea, post?.title, post || plan.mode === 'creative' ? '' : input.text, ...plan.scenes.map(s => s.title + ' ' + s.text)].join(' ');
+        const theme = chooseVideoTheme(current, source, input.instruction, 'auto', plan.suggestion);
+        if (mode === 'auto') return { ...plan, theme };
+        const agent = videoWriter(request, current, getState());
+        const scenes = await directMotion({ mode, scenes: plan.scenes, project: current, theme, agent, instruction: input.instruction });
+        return { ...plan, scenes, theme, motionMode: mode };
+      });
+      return reply(200, result);
     },
     videoRender({ input, project, reply }) {
       only(project);
@@ -114,9 +123,10 @@ export function createVideos({ data, getState, commit, announceChange, modelName
       if (typeof input.voice !== 'string' || (input.voice !== 'none' && !Object.hasOwn(voices, input.voice))) throw new Error('Voix inconnue.');
       const source = validateScenes(input.scenes).map(s => s.title + ' ' + s.text).join(' ');
       const theme = chooseVideoTheme(project, source, input.instruction, input.theme);
-      const scenes = storyboard(input.scenes, theme);
+      const mode = motionMode(input.motionMode);
+      const scenes = storyboard(input.scenes, theme, mode);
       const video = { id: randomUUID(), title: scenes[0].title, voice: input.voice, music: input.music === true,
-        scenes, theme, date: new Date().toISOString(), status: 'running' };
+        scenes, theme, motionMode: mode, date: new Date().toISOString(), status: 'running' };
       const controller = new AbortController();
       commit(next => {
         const owner = next.projects.find(p => p.id === project.id);
