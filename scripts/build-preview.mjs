@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { previewSeed } from './preview-seed.mjs';
 
-const modules = ['vendor/idiomorph', 'markdown', 'deck', 'pptx', 'visual', 'ui', 'memory-view', 'missions', 'dashboard', 'forms', 'app'];
+const modules = ['vendor/idiomorph', 'markdown', 'vector', 'deck', 'pptx', 'visual', 'ui', 'memory-view', 'missions', 'dashboard', 'forms', 'app'];
 const [html, css, favicon, adapter, delivery, lessonAnalysis, ask, ...sources] = await Promise.all([
   'public/index.html', 'public/style.css', 'public/favicon.svg', 'scripts/preview-adapter.js',
   'dev/delivery.mjs', 'core/lesson-analysis.mjs', 'routes/ask.mjs',

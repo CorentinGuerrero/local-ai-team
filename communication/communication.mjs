@@ -92,7 +92,8 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
       new Set(formats).size !== formats.length || formats.some(f => !Object.hasOwn(postFormats, f))) throw new Error('Choisis les formats de la campagne.');
     const id = randomUUID();
     const pieces = formats.map(format => ({ id: randomUUID(), campaign: id, inbox: id, project: project.id, agent, idea, format,
-      source, sources, visual: format === 'post' && ['image','carousel'].includes(visual) ? visual : null, status: 'drafting', date: now() }));
+      source, sources, visual: format === 'post' && ['image','carousel','illustrated'].includes(visual) ? (visual === 'illustrated' ? 'carousel' : visual) : null,
+      ...(visual === 'illustrated' && format === 'post' ? { illustrated: true } : {}), status: 'drafting', date: now() }));
     commit(next => next.posts.unshift(...pieces));
     const shared = {};
     for (const piece of pieces) void write(piece.id, project.id, shared);
@@ -135,7 +136,7 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
       const slides = {};
       if (post.visual === 'carousel') {
         try {
-          slides.deck = await designDeck({ agent, project: await ensureBrand({ project, agent, commit, urls: [post.sources?.pages, post.idea], prompt }), title: draft.title, text: finalText(draft), prompt });
+          slides.deck = await designDeck({ agent, project: await ensureBrand({ project, agent, commit, urls: [post.sources?.pages, post.idea], prompt }), title: draft.title, text: finalText(draft), illustrated: post.illustrated, instruction: post.illustrated ? post.idea : undefined, prompt });
           slides.deckText = finalText(draft);
         } catch (error) { slides.deckError = error.message.slice(0, 500); }
       }
@@ -194,7 +195,7 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
   return {
     create, campaign, announce, write, voiceExamples,
     /** Designs the slides of a draft from its current text, or corrects the existing ones with an instruction. */
-    async design(project, id, instruction = '') {
+    async design(project, id, instruction = '', illustrated = false) {
       if (designing.has(id)) throw new Error('Les slides sont déjà en cours de conception.');
       const post = getState().posts.find(item => item.id === id && item.project === project.id);
       if (!post || !['review', 'kept', 'published'].includes(post.status)) throw new Error('Brouillon introuvable.');
@@ -204,7 +205,7 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
       try {
         const content = finalText(post);
         const branded = await ensureBrand({ project, agent, commit, urls: [post.sources?.pages, post.idea], prompt });
-        const deck = await designDeck({ agent, project: branded, title: post.title, text: content, previous: instruction ? post.deck : undefined, instruction, prompt });
+        const deck = await designDeck({ agent, project: branded, title: post.title, text: content, previous: instruction ? post.deck : undefined, instruction, illustrated, prompt });
         commit(next => {
           const current = find(next, id, project.id);
           if (current) Object.assign(current, { deck, deckText: content, deckError: null });

@@ -59,8 +59,18 @@ function shapeXml(shape, id, font, logo) {
     return '<p:pic><p:nvPicPr><p:cNvPr id="' + id + '" name="Logo" descr="Logo"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>' +
       '<p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>' + box(x, y + (h - height) / 2, logo.width * ratio, height) + '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>';
   }
-  const name = { text: 'Texte', ellipse: 'Cercle', rect: 'Forme' }[shape.kind] + ' ' + id;
+  const name = { path: 'Illustration', text: 'Texte', ellipse: 'Cercle', rect: 'Forme' }[shape.kind] + ' ' + id;
   const open = '<p:sp><p:nvSpPr><p:cNvPr id="' + id + '" name="' + name + '"/><p:cNvSpPr' + (shape.kind === 'text' ? ' txBox="1"' : '') + '/><p:nvPr/></p:nvSpPr><p:spPr>';
+  if (shape.kind === 'path') {
+    const points = shape.points.map(([u,v],i) => {
+      const tag = i ? 'lnTo' : 'moveTo';
+      return '<a:' + tag + '><a:pt x="' + Math.round(1000*u) + '" y="' + Math.round(1000*v) + '"/></a:' + tag + '>';
+    }).join('');
+    const geometry = '<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/>' +
+      '<a:pathLst><a:path w="100000" h="100000">' + points + '</a:path></a:pathLst></a:custGeom>';
+    const outline = shape.outline ? '<a:ln w="' + emu(shape.thickness) + '">' + solid(shape.outline) + '<a:round/></a:ln>' : '<a:ln><a:noFill/></a:ln>';
+    return open + box(x,y,w,h) + geometry + (shape.fill ? solid(shape.fill) : '<a:noFill/>') + outline + '</p:spPr></p:sp>';
+  }
   if (shape.kind !== 'text') {
     const round = shape.kind === 'rect' && shape.radius;
     const geometry = shape.kind === 'ellipse' ? '<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>' : round

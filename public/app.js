@@ -288,7 +288,8 @@ document.addEventListener('click', async event => {
       target.disabled = true;
       target.textContent = 'Conception en cours…';
       try {
-        await api({ action: 'postSlides', project: view.project.id, id, instruction });
+        const illustrated = target.closest('.visual-tools').querySelector('[data-slides-art]')?.checked;
+        await api({ action: 'postSlides', project: view.project.id, id, instruction, illustrated });
       } finally {
         await refresh();
         target.disabled = false;

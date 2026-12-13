@@ -134,7 +134,9 @@ export const fileScope = 'https://www.googleapis.com/auth/drive.file';
 // Only POST to a new document and its own batchUpdate endpoint. No Drive listing or file lookup.
 /** Turns the laid out slides into native, editable elements. Slides are 720 points wide by default. */
 export function slideRequests(deck, { brand = {}, name = '' } = {}) {
-  const scenes = deckScenes(deck, { brand, name, format: 'landscape' });
+  // The native Slides endpoint has no arbitrary SVG path shape. Reserve no empty drawing column.
+  const native = { slides: deck.slides.map(({ svg, ...slide }) => slide) };
+  const scenes = deckScenes(native, { brand, name, format: 'landscape' });
   const { google: fontFamily } = deckFont(brand);
   const scale = 720 / scenes[0].width;
   const pt = value => ({ magnitude: Math.round(value * 100) / 100, unit: 'PT' });

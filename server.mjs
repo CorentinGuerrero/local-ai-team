@@ -350,7 +350,7 @@ const staticFiles = {
   '/': ['index.html', 'text/html'],
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
   '/style.css': ['style.css', 'text/css'],
-  ...Object.fromEntries(['deck', 'pptx', 'visual', 'app', 'ui', 'markdown', 'dashboard', 'missions', 'forms', 'memory-view'].map(name =>
+  ...Object.fromEntries(['vector', 'deck', 'pptx', 'visual', 'app', 'ui', 'markdown', 'dashboard', 'missions', 'forms', 'memory-view'].map(name =>
     ['/' + name + '.js', [name + '.js', 'text/javascript']])),
   '/vendor/manrope.woff2': ['vendor/manrope.woff2', 'font/woff2'],
   '/vendor/idiomorph.js': ['vendor/idiomorph.js', 'text/javascript'],

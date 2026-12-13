@@ -94,7 +94,7 @@ const advancedTimeout = data => '<details class="advanced"><summary>Options avan
   field('timeoutMinutes', 'Délai maximal par appel au moteur · minutes', data.timeoutMinutes || '', { required: false, type: 'number', placeholder: '5' }) + '</details>';
 function videoSceneFields(scene = {}) {
   const animations = Object.entries(view.state.videoEngine.animations);
-  if (scene.motion) animations.unshift(['motion', 'Composition de l’agent · ' + scene.motion.layers.length + ' élément(s)']);
+  if (scene.motion) animations.unshift(['motion', (scene.motion.layers.some(l => l.type === 'svg') ? 'Dessin personnalisé · ' : 'Composition de l’agent · ') + scene.motion.layers.length + ' élément(s)']);
   return '<fieldset class="video-scene"' + (scene.motion ? ' data-motion="' + esc(JSON.stringify(scene.motion)) +
     '" data-style="' + esc(scene.style || 'auto') + '"' : '') + '><legend>Scène</legend>' +
     '<label>Titre à l’écran<input name="sceneTitle" required maxlength="72" value="' + esc(scene.title) + '"></label>' +
@@ -187,7 +187,7 @@ function openForm(action, id) {
         area('idea', 'Message commun', original?.idea || original?.source?.title || original?.title, '', 4000) +
         [['post','Post LinkedIn'],['release','Note de version'],['long','Billet']].map(([key,label]) =>
           '<label class="check-field"><input type="checkbox" name="formats" value="' + key + '"' + (key === 'long' ? '' : ' checked') + '> ' + label + '</label>').join('') +
-        select('visual', 'Visuel du post', [['image','Image'],['carousel','Carrousel'],['none','Sans visuel']], 'image') +
+        select('visual', 'Visuel du post', [['image','Image'],['carousel','Carrousel'],['illustrated','Carrousel illustré par l’agent'],['none','Sans visuel']], 'image') +
         sourceFields(original?.sources) + agentSelect(original?.agent), { action: 'campaign', id, submit: 'Préparer la campagne' });
       break;
     }
@@ -229,9 +229,9 @@ function openForm(action, id) {
         (agents.length ? select('motionMode', 'Réalisation', [
           ['auto', 'Automatique · animations prédéfinies'],
           ['creative', 'Créatif · l’agent combine les éléments'],
-          ['advanced', 'Avancé · l’agent orchestre les mouvements et les transitions'],
+          ['advanced', 'Avancé · dessins libres et animations sur mesure'],
         ], 'auto') +
-          '<p class="note">Créatif et Avancé demandent une passe supplémentaire à l’agent. Pour Avancé, privilégie un modèle puissant.</p>' +
+          '<p class="note">Créatif et Avancé demandent une passe supplémentaire à l’agent. En mode avancé, un contrôle des aperçus peut déclencher une correction supplémentaire.</p>' +
           '<details><summary>Agent et modèle</summary>' +
           select('agent', 'Agent', [['', creative ? 'Choisi automatiquement' : 'Découper mon texte · sans modèle'], ...writers], '', false) +
           '<div data-video-direction hidden>' + modelField('model', 'Modèle pour cette vidéo (facultatif)', '', 'agent', '') + '</div></details>'

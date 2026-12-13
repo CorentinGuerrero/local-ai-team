@@ -42,7 +42,22 @@ function paintScene(ctx, scene, logo) {
   for (const shape of scene.shapes) {
     const { x, y, w, h } = shape;
     ctx.fillStyle = ctx.strokeStyle = shape.fill || shape.color || '#000000';
-    if (shape.kind === 'rect') {
+    if (shape.kind === 'path') {
+      ctx.beginPath();
+      shape.points.forEach(([a,b],i) => {
+        if (i) ctx.lineTo(x+a*w/100,y+b*h/100);
+        else ctx.moveTo(x+a*w/100,y+b*h/100);
+      });
+      if (shape.fill) ctx.fill();
+      if (shape.outline) {
+        ctx.save();
+        ctx.strokeStyle = shape.outline;
+        ctx.lineWidth = shape.thickness;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (shape.kind === 'rect') {
       ctx.beginPath();
       ctx.roundRect(x, y, w, h, Math.min(shape.radius, w / 2, h / 2));
       ctx.fill();

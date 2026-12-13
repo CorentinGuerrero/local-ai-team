@@ -1,3 +1,5 @@
+import { vectorShapes } from './vector.js';
+
 // Slides: a structured plan written by an agent, laid out here into simple shapes. The same shapes are painted
 // on a canvas by the interface and sent as native, editable elements to Google Slides by the service.
 const slideTypes = ['cover', 'idea', 'stat', 'steps', 'list', 'compare', 'quote', 'cta'];
@@ -111,6 +113,14 @@ function deckScenes(deck, { brand = {}, name = '', format = 'portrait', fontFami
     const tone = ['stat', 'cta'].includes(slide.type) ? tones.accent : ['cover', 'quote'].includes(slide.type) ? tones.deep
       : papers++ % 2 ? tones.deep : tones.paper;
     const shapes = [];
+    const art = vectorShapes(slide.svg);
+    const illustrated = art.length && ['idea','cover','cta','quote','stat'].includes(slide.type);
+    const drawArt = (x,y,size) => {
+      for (const { points, fill, stroke, width } of art) {
+        shapes.push({ kind: 'path', x, y, w: size, h: size, points,
+          fill: fill.startsWith('#') ? fill : tone[fill], outline: stroke.startsWith('#') ? stroke : tone[stroke], thickness: size*width/100 });
+      }
+    };
     const rect = (x, y, w, h, fill, radius = 0) => shapes.push({ kind: 'rect', x, y, w, h, fill, radius });
     const circle = (x, y, r, fill, stroke = 0) => shapes.push({ kind: 'ellipse', x: x - r, y: y - r, w: 2 * r, h: 2 * r, fill, stroke });
     /** Adds a text and returns the height it takes. `anchor: 'bottom'` grows it upward from y + h. */
@@ -131,7 +141,7 @@ function deckScenes(deck, { brand = {}, name = '', format = 'portrait', fontFami
     // A ring straddles every other page break: swiping the carousel completes it.
     const pair = Math.floor(index / 2);
     const left = index % 2 === 1;
-    if (left || index < count - 1) {
+    if (!art.length && (left || index < count - 1)) {
       const ringY = H * (pair % 2 ? 0.2 : 0.72);
       for (const r of [H * 0.3, H * 0.21, H * 0.12]) circle(left ? 0 : W, ringY, r, tone.decor, 3);
     }
@@ -140,7 +150,9 @@ function deckScenes(deck, { brand = {}, name = '', format = 'portrait', fontFami
     let x = M;
     if (brand.logo) { shapes.push({ kind: 'logo', x, y: top - 14, w: 170, h: 60 }); x += 190; }
     else { circle(x + 11, top + 18, 11, tone.accent); x += 38; }
-    write(name, x, top, W - x - M - 140, 40, { max: 27, weight: 700 });
+    const badge = art.length && !illustrated ? 100 : 0;
+    write(name, x, top, W - x - M - 140 - badge, 40, { max: 27, weight: 700 });
+    if (badge) drawArt(W-M-220, top-22, 86);
     if (count > 1) write((index + 1) + ' / ' + count, W - M - 140, top, 140, 40, { max: 27, weight: 600, color: tone.muted, align: 'right' });
     if (count > 1) {
       const gap = 10, width = (W - 2 * M - gap * (count - 1)) / count;
@@ -149,7 +161,29 @@ function deckScenes(deck, { brand = {}, name = '', format = 'portrait', fontFami
 
     const y0 = M + 84, y1 = H - M - 44, inner = W - 2 * M;
     const points = slide.points || [];
-    if (slide.type === 'cover') {
+    if (illustrated) {
+      // Keep artwork separate from text in both aspect ratios, including links and citations.
+      const size = landscape ? Math.min(inner*.41, y1-y0) : (y1-y0)*.41;
+      const column = landscape ? inner-size-64 : inner;
+      const start = landscape ? y0 : y0+size+26;
+      drawArt(landscape ? W-M-size : (W-size)/2, landscape ? (y0+y1-size)/2 : y0, size);
+      const quote = slide.type === 'quote', stat = slide.type === 'stat';
+      const heading = quote ? '« ' + slide.text + ' »' : slide.title;
+      const body = quote ? slide.title : slide.text;
+      const link = slide.type === 'cta' && slide.value;
+      const topSpace = slide.kicker ? 54 : 0;
+      const low = y1-(link ? 80 : 0);
+      const available = low-start-topSpace;
+      const numberH = stat ? available*.32 : 0;
+      const headingH = (available-numberH)*(body ? .54 : 1);
+      const headY = start+topSpace+numberH;
+      if (slide.kicker) write(slide.kicker,M,start,column,42,{max:28,weight:700,color:tone.accent});
+      if (stat) title(slide.value,M,start+topSpace,column,numberH,190,{whole:true,highlight:''});
+      title(heading,M,headY,column,headingH,landscape ? 108 : 88,
+        {anchor:body ? 'bottom' : 'middle',min:quote ? 25 : 36});
+      if (body) write(body,M,headY+headingH+20,column,low-headY-headingH-20,{max:42,color:tone.muted});
+      if (link) write(link,M,low+16,column,64,{max:36,weight:800,whole:true});
+    } else if (slide.type === 'cover') {
       const support = slide.text ? landscape ? 150 : 190 : 0;
       const width = landscape ? inner * 0.78 : inner;
       const space = y1 - y0 - support - (slide.kicker ? 100 : 0);
