@@ -32,7 +32,7 @@ export function communicationActions({ communication, commit, belongs, getState,
     },
     async postSlides({ input, project, reply }) {
       only(project);
-      await communication.design(project, clean(input.id), clean(input.instruction, 500));
+      await communication.design(project, clean(input.id), clean(input.instruction, 500), input.illustrated === true);
       return reply(200, { ok: true });
     },
     removeVisual({ input, project }) { only(project); communication.removeVisual(project.id, clean(input.id)); },

@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import { mkdir, rm, stat } from 'node:fs/promises';
@@ -8,6 +8,8 @@ import { keepAwake } from '../core/process.mjs';
 import { withUsage } from '../core/usage.mjs';
 import { moduleEnabled } from '../core/project-modules.mjs';
 import { chooseVideoTheme, videoSceneChoice, videoThemes, videoAnimations } from './video/style.mjs';
+import { ensureBrand } from './brand.mjs';
+import { vectorShapes } from '../public/vector.js';
 import { surfaces } from '../public/deck.js';
 import { directMotion, motionMode, validateMotion } from './video/motion.mjs';
 import { planVideo, validateScenes, videoWriter } from './video/plan.mjs';
@@ -24,6 +26,26 @@ export function storyboard(scenes, theme = 'abstract', mode = 'auto') {
     previous = animation.kind;
     const motion = validateMotion(scenes[index].motion, { title, text }, theme, mode);
     return { title, text, ...animation, ...(motion ? { motion } : {}) };
+  });
+}
+
+// Raw SVG never reaches a browser parser or the Python worker.
+export function drawingPayload(scenes) {
+  return scenes.map(scene => !scene.motion ? scene : { ...scene, motion: { ...scene.motion,
+    layers: scene.motion.layers.map(({ svg, ...layer }) => layer.type === 'svg'
+      ? { ...layer, geometry: vectorShapes(svg) } : layer) } });
+}
+
+function inspectFrames(python, assets, brand, scenes) {
+  return new Promise((resolve, reject) => {
+    const script = fileURLToPath(new URL('./video/review.py', import.meta.url));
+    const child = execFile(python, ['-IB', script, assets], { timeout: 20000, maxBuffer: 16384, env: { PATH: process.env.PATH } },
+      (error, output) => {
+        if (error) return reject(error);
+        try { resolve(JSON.parse(output)); } catch (e) { reject(e); }
+      });
+    child.stdin.on('error', reject);
+    child.stdin.end(JSON.stringify({ palette: surfaces(brand), scenes: drawingPayload(scenes) }));
   });
 }
 
@@ -81,7 +103,7 @@ export function createVideos({ data, getState, commit, announceChange, modelName
     try {
       await mkdir(cwd, { mode: 0o700, recursive: true });
       const { background, accent, logo } = project.brand || {};
-      const payload = { project: project.name, theme: video.theme, scenes: video.scenes, voice: video.voice, music: video.music,
+      const payload = { project: project.name, theme: video.theme, scenes: drawingPayload(video.scenes), voice: video.voice, music: video.music,
         palette: surfaces({ background, accent }), logo: logo?.split(',')[1] };
       if (!controller.signal.aborted) await render({ python, assets, cwd, payload, signal: controller.signal,
         onProgress: progress => {
@@ -106,13 +128,17 @@ export function createVideos({ data, getState, commit, announceChange, modelName
       const request = { ...input, model };
       const result = await withUsage({ getState, commit, project: project.id, id: randomUUID(), now }, async () => {
         const plan = await planVideo({ input: request, project, state: getState(), commit });
-        const current = getState().projects.find(p => p.id === project.id) || project;
+        let current = getState().projects.find(p => p.id === project.id) || project;
         const post = input.id && getState().posts.find(p => p.project === project.id && p.id === input.id);
         const source = [post?.idea, post?.title, post || plan.mode === 'creative' ? '' : input.text, ...plan.scenes.map(s => s.title + ' ' + s.text)].join(' ');
+        const agent = mode === 'auto' ? undefined : videoWriter(request, current, getState());
+        if (agent && mode === 'advanced' && plan.mode === 'local') {
+          current = await ensureBrand({ project: current, agent, commit, urls: [post?.sources?.pages, post?.idea] });
+        }
         const theme = chooseVideoTheme(current, source, input.instruction, 'auto', plan.suggestion);
         if (mode === 'auto') return { ...plan, theme };
-        const agent = videoWriter(request, current, getState());
-        const scenes = await directMotion({ mode, scenes: plan.scenes, project: current, theme, agent, instruction: input.instruction });
+        const scenes = await directMotion({ mode, scenes: plan.scenes, project: current, theme, agent, instruction: input.instruction,
+          inspect: plans => inspectFrames(python, assets, current.brand, plans) });
         return { ...plan, scenes, theme, motionMode: mode };
       });
       return reply(200, result);

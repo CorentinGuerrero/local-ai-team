@@ -216,10 +216,12 @@ function visualTools(post, kinds = ['image', 'carousel']) {
   const carousel = kinds.includes('carousel');
   return '<div class="visual-tools">' + (kinds.includes('image') ? button('Image', 'post-image', '', 'secondary', post.id) + ' ' : '') +
     (carousel && post.deck ? button('Voir les slides', 'post-carousel', '', 'secondary', post.id) : '') +
+    (carousel && post.deck?.illustrated ? '<p class="note">' + post.deck.slides.filter(s => s.svg).length + ' / ' + post.deck.slides.length + ' slides illustrées. Les autres gardent la mise en page classique.</p>' : '') +
     (carousel && post.deckError ? '<p class="form-error">' + esc(post.deckError) + '</p>' : '') +
     (carousel && post.deck && post.deckText !== text ? '<p class="note">Le texte a changé depuis la conception des slides.</p>' : '') +
     '<div class="visual-preview" aria-live="polite" data-visual="' + esc(post.id + stamp([post.deck, text, view.project?.brand])) + '"></div>' +
-    (carousel && !isPreview ? '<div class="slides-form">' + (post.deck ? '<input data-slides-instruction maxlength="500" aria-label="Consigne pour les slides" placeholder="Consigne facultative : raccourcis la slide 3…">' : '') +
+    (carousel && !isPreview ? '<div class="slides-form">' + '<input data-slides-instruction maxlength="500" aria-label="Consigne pour les slides" placeholder="Consigne facultative, par exemple une maison qui se construit…">' +
+      '<label class="check-field"><input type="checkbox" data-slides-art' + (post.deck?.illustrated || post.deck?.slides.some(s => s.svg) ? ' checked' : '') + '> Illustrations sur mesure</label>' +
       button(post.deck ? 'Refaire les slides' : 'Concevoir le carrousel', 'post-slides', '', 'secondary', post.id) + '</div>' : '') + '</div>';
 }
 function listMatcher(query) {

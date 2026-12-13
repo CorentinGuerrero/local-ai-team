@@ -107,6 +107,7 @@ test('draft cards render the text and both local visual formats', () => {
   view.project = { ...project, modules:['communication'] };
   view.page = 'communication';
   view.state.posts = [{ id:'post',project:'p',format:'post',title:'Un test',text:'Corps du brouillon',status:'review' }];
+  assert.match(otherPage(), /data-slides-art/);
   assert.match(otherPage(),/Corps du brouillon[\s\S]*post-image[\s\S]*post-slides/);
   Object.assign(view.state.posts[0], { deck: { slides: [] }, deckText: 'Ancien texte' });
   assert.match(otherPage(), /post-carousel[\s\S]*Le texte a changé[\s\S]*Refaire les slides/);

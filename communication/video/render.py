@@ -337,6 +337,8 @@ def render(options, assets, work):
                 done += 1
                 if done % FPS == 0:
                     progress(35 + round(done/total*63))
+            for layer in scene.get("motion", {}).get("layers", []):
+                layer.pop("_tile", None)
     if encoder.returncode:
         raise RuntimeError("Encoding failed")
     Path("audio.wav").unlink()

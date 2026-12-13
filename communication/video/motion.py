@@ -6,6 +6,18 @@ from motifs import clamp, draw_motif
 
 def tile(animator, layer, colors, elapsed, progress):
     kind, label = layer["type"], layer["label"]
+    if kind == "svg":
+        if "_tile" not in layer:
+            image = Image.new("RGBA", (1080, 1080))
+            draw = ImageDraw.Draw(image)
+            for shape in layer["geometry"]:
+                points = [(round(60+9.6*x), round(60+9.6*y)) for x,y in shape["points"]]
+                if shape["fill"] != "none":
+                    draw.polygon(points, colors.get(shape["fill"], shape["fill"]))
+                if shape["stroke"] != "none":
+                    draw.line(points, colors.get(shape["stroke"], shape["stroke"]), round(shape["width"]*9.6), joint="curve")
+            layer["_tile"] = image
+        return layer["_tile"]
     ink, bg = colors[layer["tone"]], colors["bg"]
     height = {"robot": 1080, "disc": 1080, "ring": 1080, "bar": 64,
               "tag": 240, "bubble": 340, "text": 370}.get(kind, 600)
