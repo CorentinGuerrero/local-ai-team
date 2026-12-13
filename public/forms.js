@@ -93,10 +93,13 @@ function moduleField(current) {
 const advancedTimeout = data => '<details class="advanced"><summary>Options avancées</summary>' +
   field('timeoutMinutes', 'Délai maximal par appel au moteur · minutes', data.timeoutMinutes || '', { required: false, type: 'number', placeholder: '5' }) + '</details>';
 function videoSceneFields(scene = {}) {
-  return '<fieldset class="video-scene"><legend>Scène</legend>' +
+  const animations = Object.entries(view.state.videoEngine.animations);
+  if (scene.motion) animations.unshift(['motion', 'Composition de l’agent · ' + scene.motion.layers.length + ' élément(s)']);
+  return '<fieldset class="video-scene"' + (scene.motion ? ' data-motion="' + esc(JSON.stringify(scene.motion)) +
+    '" data-style="' + esc(scene.style || 'auto') + '"' : '') + '><legend>Scène</legend>' +
     '<label>Titre à l’écran<input name="sceneTitle" required maxlength="72" value="' + esc(scene.title) + '"></label>' +
     '<label>Narration et sous-titres<textarea rows="2" name="sceneText" maxlength="180" required>' + esc(scene.text) + '</textarea></label>' +
-    select('sceneStyle', 'Animation', Object.entries(view.state.videoEngine.animations), scene.style || 'auto') +
+    select('sceneStyle', 'Animation', animations, scene.motion ? 'motion' : scene.style || 'auto') +
     '<div class="page-actions"><button type="button" class="btn secondary" data-action="scene-up">Monter</button>' +
     '<button type="button" class="btn secondary" data-action="scene-down">Descendre</button>' +
     '<button type="button" class="btn secondary" data-action="scene-remove">Retirer</button></div></fieldset>';
@@ -106,7 +109,7 @@ function voiceSample(voice) {
   return '/api/video?' + new URLSearchParams({ project: view.project.id, voice });
 }
 
-function showVideoEditor({ scenes, mode, theme = 'auto', voice = 'estelle', music = true }) {
+function showVideoEditor({ scenes, mode, motionMode = 'auto', theme = 'auto', voice = 'estelle', music = true }) {
   const hint = {
     creative: 'Concept proposé par l’agent. Ajuste le récit et les animations si tu le souhaites.',
     local: 'Découpage automatique du texte, sans agent.',
@@ -114,7 +117,13 @@ function showVideoEditor({ scenes, mode, theme = 'auto', voice = 'estelle', musi
     fallback: 'Aucun scénario exploitable reçu de l’agent. Voici un découpage du texte original.',
     agent: 'Scénario proposé par l’agent. Vérifie les faits avant de lancer le rendu.',
   }[mode] || 'Cette version sera enregistrée séparément.';
-  show('Monter la vidéo', hint,
+  const composed = scenes.filter(scene => scene.motion).length;
+  const direction = motionMode === 'auto' ? '' : '<p class="note">' +
+    (motionMode === 'advanced' ? 'Avancé' : 'Créatif') + ' · ' + composed + ' scène(s) composée(s) sur ' + scenes.length + '. ' +
+    (composed < scenes.length ? 'Les scènes sans composition exploitable utilisent une animation classique. ' : '') +
+    (composed ? 'Pour remplacer une composition, choisis une autre animation dans la scène.' : '') + '</p>';
+  show('Monter la vidéo', mode === 'local' && motionMode !== 'auto' ? 'Texte découpé automatiquement.' : hint,
+    direction +
     select('theme', 'Univers visuel de cette vidéo', Object.entries(view.state.videoEngine.themes), theme) +
       '<p class="note">Le choix s’applique aux scènes en mode automatique. Les animations choisies à la main sont conservées.</p>' +
     select('voice', 'Voix off', [...Object.entries(view.state.videoEngine.voices), ['none', 'Sans voix']], voice) +
@@ -123,7 +132,7 @@ function showVideoEditor({ scenes, mode, theme = 'auto', voice = 'estelle', musi
     '<p class="note">Portrait 4:5 · Sous-titres intégrés et fichier SRT · 9 scènes maximum</p>' +
     '<div class="video-scenes">' + scenes.map(videoSceneFields).join('') + '</div>' +
     '<button type="button" class="btn secondary" data-action="scene-add"' + (scenes.length >= 9 ? ' disabled' : '') + '>Ajouter une scène</button>',
-    { action: 'videoRender', submit: 'Générer le MP4' });
+    { action: 'videoRender', motionMode, submit: 'Générer le MP4' });
   dialog.scrollTop = 0;
 }
 
@@ -217,7 +226,13 @@ function openForm(action, id) {
         (creative ? '<p class="note" data-video-creative>Donne une idée ou laisse le champ vide. L’agent choisit l’angle, écrit les scènes et propose les animations.</p>' : '') +
         area('instruction', creative ? 'Ton idée ou ta consigne (facultatif)' : 'Consigne de mise en scène (facultatif)', '',
           'Ex. Raconte le trajet d’un colis comme une enquête.', creative ? 2400 : 400) +
-        (agents.length ? '<details><summary>Agent et modèle</summary>' +
+        (agents.length ? select('motionMode', 'Réalisation', [
+          ['auto', 'Automatique · animations prédéfinies'],
+          ['creative', 'Créatif · l’agent combine les éléments'],
+          ['advanced', 'Avancé · l’agent orchestre les mouvements et les transitions'],
+        ], 'auto') +
+          '<p class="note">Créatif et Avancé demandent une passe supplémentaire à l’agent. Pour Avancé, privilégie un modèle puissant.</p>' +
+          '<details><summary>Agent et modèle</summary>' +
           select('agent', 'Agent', [['', creative ? 'Choisi automatiquement' : 'Découper mon texte · sans modèle'], ...writers], '', false) +
           '<div data-video-direction hidden>' + modelField('model', 'Modèle pour cette vidéo (facultatif)', '', 'agent', '') + '</div></details>'
           : '<p class="note">Ajoute un agent de communication pour créer une vidéo à partir d’une idée.</p>'),

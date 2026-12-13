@@ -15,6 +15,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from motion import compose
 from speech import Speaker
 from motifs import draw_motif
 
@@ -73,6 +74,7 @@ def narration(options, assets, work):
         if start + frames > 150 * FPS:
             raise ValueError("Duration limit")
         samples.append(np.pad(speech, (3600, frames * STEP - len(speech) - 3600)))
+        scene["duration"] = duration
         scene["frames"] = frames
         parts = cues(text)
         total = sum(len(part) for part in parts)
@@ -161,7 +163,7 @@ class Animator:
                     if font.getlength(lines[-1] + char) > width:
                         lines.append("")
                     lines[-1] += char
-            if len(lines) <= max_lines:
+            if len(lines) <= max_lines and (px < 19 or len(lines) == 1 or lines[-1] not in ("?", "!", ":", "»")):
                 return lines, px
         raise ValueError("Text does not fit")
 
@@ -223,10 +225,21 @@ class Animator:
         self.label((527,82), name[:28].rstrip() + "…" if len(name) > 29 else name, fg, 41, 570)
         self.label((927,82), f"{i+1:02} / {len(scenes):02}", colors["muted"], 32, 170)
         drift = round(95*(1-ease(self.t/.52)))
-        self.label((540,322+drift), scene["title"], fg, 88, 940, 3)
+        stage = None
+        if scene.get("motion"):
+            try:
+                stage = compose(self, scene, colors)
+            except (KeyError, ValueError, TypeError, ArithmeticError, IndexError):
+                scene.pop("motion")
+            finally:
+                self.draw = d
+        if stage is None or scene["motion"]["layout"] == "title":
+            self.label((540,322+drift), scene["title"], fg, 88, 940, 3)
         center = 760 + round(200*(1-ease(self.t/.58)))
         accent = palette["deep"]["bright"]
-        if kind == "number":
+        if stage is not None:
+            im.paste(stage, (60, 1030-stage.height), stage)
+        elif kind == "number":
             size = max(20, round(246*ease(self.t/.68)))
             self.label((540,center), scene["value"], pop, size, 894)
         elif kind == "page":
@@ -283,13 +296,26 @@ class Animator:
             draw_motif(d, kind, colors, self.t, p, center)
         part = next((txt for start, txt in reversed(scene["cues"]) if self.t >= start), scene["cues"][0][1])
         # A short source line already appears in full in the headline.
-        if scene["title"] != scene["text"]:
+        if scene["title"] != scene["text"] or scene.get("motion", {}).get("layout") == "full":
             self.label((540,1132),part,fg,50,916,3)
         d.rounded_rectangle((78,1270,1002,1282),6,colors["line"])
         d.rounded_rectangle((78,1270,78+924*(i+p)/len(scenes),1282),6,pop)
-        if i and n < 8:
+        transition = scene.get("motion", {}).get("transition", "wipe")
+        if i and n < 8 and transition in ("fade", "slide"):
+            previous = getattr(self, "previous", Image.new("RGB", im.size, bg))
+            if transition == "fade":
+                im = Image.blend(previous, im, ease(n/8))
+            else:
+                x = round(WIDTH*ease(n/8))
+                frame = previous.copy()
+                frame.paste(previous, (-x, 0))
+                frame.paste(im, (WIDTH-x, 0))
+                im = frame
+        elif i and n < 8 and transition == "wipe":
             x = round(1350*ease(n/8))
             d.polygon([(x,0),(WIDTH,0),(WIDTH,HEIGHT),(x-270,HEIGHT)],palette["accent"]["bg"])
+        if n == scene["frames"]-1:
+            self.previous = im
         return im
 
 
