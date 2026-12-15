@@ -46,6 +46,37 @@ export function deliveryMetrics(tasks, currentTime = Date.now()) {
   return { total, median, averageInterventions, unchanged, ...counts };
 }
 
+const WEEK = 7 * 86_400_000;
+const lastMergeTime = task => Math.max(...Object.values(task.outcomes || {}).map(result => Date.parse(result.date)));
+const inWindow = (time, from, to) => Number.isFinite(time) && time >= from && time < to;
+
+// Weekly review of one project: the last 7 days against the 7 days before. Only counts and
+// links to the original item are returned (no output, plan or confidential title), and no
+// financial gain or time saved is ever estimated. `enough` is false when nothing happened.
+export function weeklyReview(tasks, runs, projectId, currentTime = Date.now()) {
+  // Confidential items are excluded before any count or link, so neither title nor id leaks.
+  const own = tasks.filter(task => task.project === projectId && task.kind === 'code' && !task.confidential);
+  const goals = runs.filter(run => run.project === projectId && run.objective && !run.confidential);
+  const title = item => item.title || item.id;
+  const week = (from, to) => {
+    const launched = own.filter(task => inWindow(Date.parse(task.requestedAt || task.date), from, to));
+    const merged = own.filter(task => isMerged(task) && inWindow(lastMergeTime(task), from, to));
+    const verified = goals.filter(run => run.objective.completedAt && run.objective.verification &&
+      inWindow(Date.parse(run.objective.completedAt), from, to));
+    const link = (type, item) => ({ type, id: item.id, title: title(item) });
+    return { launched: launched.length, merged: merged.length, verified: verified.length,
+      items: { launched: launched.map(task => link('mission', task)), merged: merged.map(task => link('mission', task)),
+        verified: verified.map(run => link('objective', run)) } };
+  };
+  const current = week(currentTime - WEEK, currentTime + 1);
+  const previous = week(currentTime - 2 * WEEK, currentTime - WEEK);
+  const needsAttention = own.filter(deliveryBlocked).map(task => ({ type: 'mission', id: task.id, title: title(task) }));
+  const enough = current.launched + current.merged + current.verified + previous.launched + previous.merged + previous.verified > 0;
+  const delta = key => current[key] - previous[key];
+  return { project: projectId, enough, current, previous,
+    change: { launched: delta('launched'), merged: delta('merged'), verified: delta('verified') }, needsAttention };
+}
+
 export function taskSummary(task) {
   const { patches, pull, tests, feedback, githubRepair, developmentProgress, memoryUsed, ...summary } = task;
   const { diffs, tests: previousTests, ...feedbackSummary } = feedback || {};

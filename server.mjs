@@ -36,7 +36,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStateStore } from './core/storage.mjs';
 import { createMemory } from './core/memory.mjs';
-import { deliveryBlocked, deliveryMetrics, isMerged, taskSummary } from './dev/delivery.mjs';
+import { deliveryBlocked, deliveryMetrics, isMerged, taskSummary, weeklyReview } from './dev/delivery.mjs';
 import { pruneRevisions } from './dev/git.mjs';
 import { createAuth } from './core/auth.mjs';
 
@@ -537,13 +537,14 @@ const server = createServer(async (req, res) => {
       const models = await codexModels();
       const inbox = state.inbox.map(item => ({ ...item, recoverableProposals: recoverableProposals(item).map(({ number, title }) => ({ number, title })) }));
       const metrics = Object.fromEntries(state.projects.map(({ id }) => [id, deliveryMetrics(state.tasks.filter(task => task.project === id))]));
+      const reviews = Object.fromEntries(state.projects.map(({ id }) => [id, weeklyReview(state.tasks, state.runs, id)]));
       const journal = state.projects.flatMap(({ id }) => state.journal.filter(entry => entry.project === id).slice(0, 60));
       const { usage = [], ...snapshot } = state;
       const calls = [...store.usageHistory(), ...usage];
       const workspaces = state.projects.map(project => ({ ...project, catalog: catalog(project), engineStatus: engineStatus({ ...state, usage: calls }, project.id), modelUsage: usageSummary(
         calls.filter(entry => entry.project === project.id), state.tasks.filter(task => task.project === project.id)) }));
       const personal = workspaces.find(isAssistant);
-      return reply(200, { ...snapshot, projects: workspaces.filter(project => !isAssistant(project)).map(p => moduleEnabled(p, 'assistant') ? { ...p, ...assistantFor(p.id).summary() } : { ...p, ...documentSettings(p.id) }), assistant: personal && { ...personal, ...assistant.summary() }, inbox, journal, tasks: state.tasks.map(taskSummary), metrics,
+      return reply(200, { ...snapshot, projects: workspaces.filter(project => !isAssistant(project)).map(p => moduleEnabled(p, 'assistant') ? { ...p, ...assistantFor(p.id).summary() } : { ...p, ...documentSettings(p.id) }), assistant: personal && { ...personal, ...assistant.summary() }, inbox, journal, tasks: state.tasks.map(taskSummary), metrics, reviews,
         lessonOutcomes: Object.fromEntries(lessonOutcomes(state.tasks)), lessonDuplicates: lessonDuplicates(state.lessons),
         videoEngine: videos.summary(), codexModels: models, skills: skillCatalog, onboardingVersion: 1, ...(auth.serverMode ? { serverMode: true } : {}) });
     }
