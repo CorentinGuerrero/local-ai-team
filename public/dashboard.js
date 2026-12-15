@@ -167,26 +167,66 @@ function overview() {
     board('delivered', 'Livré', 'Les missions publiées.', 'Les premières livraisons apparaîtront ici.') + '</div>' +
     (started ? deliveryMetrics() : '')) + teamDeck();
 }
-function decisionPortfolio() {
-  const decisions = [];
-  for (const other of view.state.projects.filter(item => item.id !== view.project.id && !item.sample && (item.modules ?? ['dev']).includes('dev'))) {
-    const goals = view.state.runs.filter(run => run.project === other.id && run.objective);
-    const tasks = view.state.tasks.filter(task => task.project === other.id && !task.objectiveId);
-    for (const [kind, entries] of [['objectif', goals], ['mission', tasks]]) {
-      for (const item of entries) {
-        const [lane, label] = kind === 'objectif' ? goalState(item) : taskState(item);
-        if (lane !== 'decision') continue;
-        const context = kind === 'objectif' ? item.objective.question : item.error || item.automatic?.detail || item.review?.comment;
-        decisions.push(cancellableRow('<a class="data-row interactive" href="#' + detailRoute(kind, item.id, other.id) + '">' +
-          '<span class="row-text"><strong>' + esc(item.title) + '</strong><small>' + esc(other.name + ' · ' + label) +
-          (context ? ' · ' + esc(context.slice(0, 140)) : '') + '</small></span>' + icon('chevron') + '</a>',
-          kind === 'objectif' ? 'goal-cancel' : 'task-cancel', item.id));
-      }
+// What a decision is, what waiting costs and what the person can choose.
+const decisionKinds = {
+  validation: ['Validation', 'Sans réponse, rien n’avance : le travail reste prêt mais non livré.', 'Valider, demander des corrections ou écarter.'],
+  arbitrage: ['Arbitrage', 'Sans réponse, l’agent ne peut pas poursuivre.', 'Répondre à la question ou annuler.'],
+  blocage: ['Blocage', 'Sans intervention, la livraison reste à l’arrêt.', 'Relancer, corriger ou annuler.'],
+};
+const blockedLabels = ['Workflow bloqué', 'Tests bloqués', 'PR fermée', 'Échec'];
+// Time spent waiting, in whole days or hours; empty when the date is missing or in the future.
+function waitingFor(date, now = Date.now()) {
+  const since = Date.parse(date);
+  if (!Number.isFinite(since) || since > now) return '';
+  const hours = Math.floor((now - since) / 3_600_000);
+  return hours < 1 ? 'depuis moins d’1 h' : hours < 48 ? 'depuis ' + hours + ' h' : 'depuis ' + Math.floor(hours / 24) + ' j';
+}
+// Pending decisions of the other projects, once each: private spaces and samples stay out.
+function decisionEntries(now = Date.now()) {
+  const seen = new Map();
+  const entries = [];
+  // A duplicate never loses information: the first valid date found is kept.
+  const add = entry => {
+    const key = entry.type + ':' + entry.id;
+    const known = seen.get(key);
+    if (!known) { seen.set(key, entry); entries.push(entry); }
+    else if (!Number.isFinite(Date.parse(known.date)) && Number.isFinite(Date.parse(entry.date))) known.date = entry.date;
+  };
+  const visible = view.state.projects.filter(item => item.id !== view.project.id && !item.sample && item.type !== 'assistant' && (item.modules ?? ['dev']).includes('dev'));
+  for (const other of visible) {
+    for (const run of view.state.runs.filter(run => run.project === other.id && run.objective && !run.confidential)) {
+      const [lane, label] = goalState(run);
+      if (lane !== 'decision') continue;
+      const kind = run.objective.question && run.status === 'done' && !view.state.tasks.some(task => task.id === run.objective.task) ? 'arbitrage'
+        : blockedLabels.includes(label) || run.status === 'failed' ? 'blocage' : 'validation';
+      add({ type: 'objectif', id: run.id, project: other, title: run.title, label, kind, context: run.objective.question, date: run.date });
     }
-    for (const item of view.state.inbox.filter(item => item.project === other.id && item.status === 'pending')) {
-      decisions.push(proposalDecisionRow(item, other));
+    for (const task of view.state.tasks.filter(task => task.project === other.id && !task.objectiveId && !task.confidential)) {
+      const [lane, label] = taskState(task);
+      if (lane !== 'decision') continue;
+      const kind = blockedLabels.includes(label) || task.status === 'failed' ? 'blocage' : 'validation';
+      add({ type: 'mission', id: task.id, project: other, title: task.title, label, kind,
+        context: task.error || task.automatic?.detail || task.review?.comment, date: kind === 'blocage' ? task.blockedSince || task.date : task.date });
+    }
+    for (const item of view.state.inbox.filter(item => item.project === other.id && item.status === 'pending' && !item.confidential && (item.module ?? 'dev') !== 'assistant')) {
+      add({ type: 'proposition', id: item.id, project: other, title: item.title, label: 'Proposition à examiner', kind: 'validation', date: item.date, proposal: item });
     }
   }
+  // Oldest requests first: they are the ones to unblock first.
+  return entries.map(entry => ({ ...entry, age: waitingFor(entry.date, now), since: Date.parse(entry.date) || Infinity }))
+    .sort((a, b) => a.since - b.since);
+}
+function decisionPortfolio() {
+  const decisions = decisionEntries().map(entry => {
+    const [kindLabel, consequence, choices] = decisionKinds[entry.kind];
+    const href = entry.type === 'proposition' ? '#inbox/' + encodeURIComponent(entry.project.id) + '/' + encodeURIComponent(entry.id)
+      : '#' + detailRoute(entry.type, entry.id, entry.project.id);
+    const row = '<a class="data-row interactive" href="' + href + '"><span class="row-text"><strong>' + esc(entry.title) + '</strong><small>' +
+      esc([kindLabel, entry.project.name, entry.label, entry.age, entry.context?.slice(0, 140)].filter(Boolean).join(' · ')) + '</small>' +
+      '<small>' + esc(consequence + ' ' + choices) + '</small></span>' + icon('chevron') + '</a>';
+    return entry.type === 'proposition' ? cancellableRow(row, 'dismiss', entry.id, 'Écarter')
+      : cancellableRow(row, entry.type === 'objectif' ? 'goal-cancel' : 'task-cancel', entry.id);
+  });
   return decisions.length ? section('À décider sur tes autres projets', '', '<div class="rows">' + decisions.join('') + '</div>') : '';
 }
 function proposalDecisionRow(item, other) {
@@ -500,4 +540,4 @@ function savedProposals(inbox) {
   return saved.length ? section('Gardées pour plus tard', '', '<div class="rows">' + saved.join('') + '</div>') : '';
 }
 
-export { accountsPage, communicationPage, firstVisit, mailsPage, otherPage, overview, sidebar, topbar };
+export { decisionEntries, waitingFor, accountsPage, communicationPage, firstVisit, mailsPage, otherPage, overview, sidebar, topbar };
