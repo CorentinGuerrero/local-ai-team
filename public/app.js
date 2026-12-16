@@ -1,7 +1,7 @@
 import { brandReady, listMatcher } from './ui.js';
 import { coverOf, showBrand, showVisual } from './visual.js';
 import { firstVisit, otherPage, overview, sidebar, topbar } from './dashboard.js';
-import { area, detail, discussionRepoField, discussionTeamFields, field, loadPullRequests, modelField, modelOptions, openForm, select, show, toggleManualPullNumber, videoSceneFields, voiceSample, showVideoEditor } from './forms.js';
+import { area, detail, discussionRepoField, discussionTeamFields, field, loadPullRequests, modelField, modelOptions, openForm, select, show, takeoverField, toggleManualPullNumber, videoSceneFields, voiceSample, showVideoEditor } from './forms.js';
 import { memoryPage } from './memory-view.js';
 import { detailRoute, discussionDrafts, discussionPage, objectivePage, taskDetail } from './missions.js';
 import { api, button, engines, pageAliases, byId, dialog, esc, heading, icon, isPreview, items, jobAgent, pages, paint, pageGroups, workspaceRoute, workspaceById, hasDev, responseBody, roleScripts, route, testScripts, toast, view } from './ui.js';
@@ -615,6 +615,9 @@ document.addEventListener('change', async event => {
   }
   if (view.activeForm?.action === 'discussionSend' && event.target.form?.id === 'action-form' && event.target.name === 'agent') {
     byId('discussion-context').innerHTML = discussionRepoField(jobAgent(event.target.value));
+  }
+  if (view.activeForm?.action === 'publishIssue' && event.target.form?.id === 'action-form' && event.target.name === 'repo') {
+    byId('takeover-field').innerHTML = takeoverField(view.project.autonomy, event.target.value);
   }
   if (view.activeForm?.action === 'discussionDeliver' && event.target.form?.id === 'action-form' && event.target.name === 'repo') {
     byId('discussion-team').innerHTML = discussionTeamFields(event.target.value);

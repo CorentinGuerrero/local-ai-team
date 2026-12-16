@@ -83,6 +83,13 @@ function show(title, subtitle, body, form = null) {
       '</button></div></form>' : '<div class="dialog-content">' + body + '</div>');
   if (!dialog.open) dialog.showModal();
 }
+/** Takeover checkbox for the chosen repo; same rule as `takeoverLabel` on the server. */
+function takeoverField(config, repoId) {
+  const label = typeof config?.label === 'string' ? config.label.trim() : '';
+  const eligible = ['draft', 'merge'].includes(config?.mode) && !config.paused && config.repos?.includes(repoId) && label && label.toLowerCase() !== 'atelier-proposal';
+  return eligible ? '<label class="check-field"><input name="takeover" type="checkbox" checked> Confier l’issue à l’équipe : le label « ' + esc(label) + ' » sera appliqué.</label>' :
+    '<p class="note">Prise en charge automatique indisponible : projet en mode manuel, en pause ou dépôt non couvert.</p>';
+}
 function moduleField(current) {
   const options = modulesOf(view.project);
   if (options.length === 1 && (!current || options.includes(current))) return '';
@@ -619,8 +626,10 @@ function openForm(action, id) {
         '<label>Titre<input name="title" value="' + esc(pending?.title || proposal.title) + '" required' + (pending ? ' readonly' : '') + '></label>' +
         '<label>Description<textarea name="text" rows="8" maxlength="16000" required' + (pending ? ' readonly' : '') + '>' +
         esc(pending?.text || proposal.text.slice(0, 16000)) + '</textarea></label>' +
-        '<label class="check-field"><input name="approved" type="checkbox" required> J’autorise la création de cette issue sur GitHub.</label>',
-        { action: 'publishIssue', id, ...(pending ? { repo: pending.repo } : {}), submit: 'Créer l’issue' });
+        '<label class="check-field"><input name="approved" type="checkbox" required> J’autorise la création de cette issue sur GitHub.</label>' +
+        (pending?.url ? '<p class="form-error">L’issue existe déjà sur GitHub : ' + (pending.label ? 'seule l’application du label « ' + esc(pending.label) + ' » sera relancée.' : 'seule la fin de la publication sera relancée.') + '</p>' :
+          '<div id="takeover-field">' + takeoverField(view.project.autonomy, pending?.repo || repos[0].id) + '</div>'),
+        { action: 'publishIssue', id, ...(pending ? { repo: pending.repo } : {}), submit: pending?.url ? (pending.label ? 'Appliquer le label' : 'Terminer') : 'Créer l’issue' });
       break;
     }
     case 'dismiss': {
@@ -857,4 +866,4 @@ function detail(action, id) {
     (hasDev() ? button(source.confidential ? 'Préparer une correction confidentielle' : 'Passer au développement', 'task-code', 'changes', 'primary', id) : '') + '</div>');
 }
 
-export { area, detail, discussionRepoField, discussionTeamFields, field, loadPullRequests, modelField, modelOptions, openForm, select, show, toggleManualPullNumber, videoSceneFields, voiceSample, showVideoEditor };
+export { area, detail, discussionRepoField, discussionTeamFields, field, loadPullRequests, modelField, modelOptions, openForm, select, show, takeoverField, toggleManualPullNumber, videoSceneFields, voiceSample, showVideoEditor };

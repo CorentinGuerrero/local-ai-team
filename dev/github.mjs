@@ -147,6 +147,21 @@ export async function ensureLabel(origin, name, description) {
   }
 }
 
+/** Label that hands an issue to the team once published, or null when the project is manual, paused or does not cover the repo. */
+export function takeoverLabel(project, repoId) {
+  const config = project?.autonomy;
+  if (!config || !['draft', 'merge'].includes(config.mode) || config.paused || !config.repos?.includes(repoId)) return null;
+  const label = typeof config.label === 'string' ? config.label.trim() : '';
+  return label && label.toLowerCase() !== proposalLabel ? label : null;
+}
+
+/** Issue number of a GitHub issue URL belonging to `origin`; throws otherwise. */
+export function issueNumber(url, origin) {
+  const parsed = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/([1-9]\d*)$/.exec(String(url));
+  if (!parsed || parsed[1].toLowerCase() !== String(origin).toLowerCase()) throw new Error('L’URL de l’issue ne correspond pas au dépôt.');
+  return Number(parsed[2]);
+}
+
 export async function publishIssue(proposal, pending, labels = []) {
   const { origin } = pending;
   const user = await githubJson('user');

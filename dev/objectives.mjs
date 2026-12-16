@@ -1,7 +1,7 @@
 import { hasDev } from '../core/project-modules.mjs';
 import { verifyMergedCriterion } from './containers.mjs';
 import { deliveryBlocked, isMerged } from './delivery.mjs';
-import { ensureLabel, labelIssue, proposalLabel, publishIssue, pullOutcome, readIssue, remoteGithub } from './github.mjs';
+import { ensureLabel, issueNumber, labelIssue, proposalLabel, publishIssue, pullOutcome, readIssue, remoteGithub, takeoverLabel } from './github.mjs';
 import { command } from '../core/process.mjs';
 
 export function createObjectives(/** @type {import('../core/types.mjs').ServiceContext} */ { getState, startTask, commit, belongs, now, required, scopedRepos, activeTask, drainQueue, nextQueueOrder, addJournal, journalEntry, testDir }) {
@@ -43,11 +43,28 @@ export function createObjectives(/** @type {import('../core/types.mjs').ServiceC
       if (pending.origin && pending.origin !== origin) throw new Error('Le remote GitHub du dépôt a changé depuis la première validation.');
       pending.origin = origin;
       update({ state: 'sending' });
-      const url = await publishIssue(proposal, pending);
-      update({ state: 'done', url });
-      journalEntry(project.id, { kind: 'issue', title: 'Issue créée depuis « ' + proposal.title + ' »', links: [url] });
+      // Resuming after a label failure only redoes the label: the issue already exists and its URL is kept.
+      if (!pending.url) {
+        pending.url = await publishIssue(proposal, pending);
+        pending.label = input.takeover === 'on' ? takeoverLabel(project, repo.id) : null;
+      }
+      // A resumed label is only applied if the current configuration still grants it.
+      if (pending.label && takeoverLabel(project, repo.id) !== pending.label) {
+        pending.skipped = 'Label « ' + pending.label + ' » non appliqué : la prise en charge automatique a changé depuis la publication.';
+        pending.label = null;
+      }
+      update({ state: 'sending', url: pending.url, label: pending.label, skipped: pending.skipped });
+      if (pending.label) {
+        try {
+          await labelIssue(origin, issueNumber(pending.url, origin), pending.label);
+        } catch (error) {
+          throw new Error('Issue créée (' + pending.url + ') mais le label « ' + pending.label + ' » n’a pas pu être appliqué : ' + error.message);
+        }
+      }
+      update({ state: 'done', url: pending.url });
+      journalEntry(project.id, { kind: 'issue', title: 'Issue créée depuis « ' + proposal.title + ' »' + (pending.skipped ? ' — ' + pending.skipped : ''), links: [pending.url] });
     } catch (error) {
-      update({ state: 'failed' });
+      update({ state: pending.url ? 'labelFailed' : 'failed' });
       throw error;
     }
   }

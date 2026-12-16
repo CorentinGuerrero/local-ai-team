@@ -201,7 +201,8 @@ function initialize() {
       }
     }
     for (const proposal of next.inbox) {
-      if (proposal.issue?.state === 'sending') proposal.issue.state = 'failed';
+      // An issue whose URL is saved already exists on GitHub: resuming only finishes the label step.
+      if (proposal.issue?.state === 'sending') proposal.issue.state = proposal.issue.url ? 'labelFailed' : 'failed';
       for (const draft of proposal.issueDrafts || []) if (draft.state === 'sending') draft.state = 'failed';
     }
     // No call survives a restart, so past ones can be aggregated.
