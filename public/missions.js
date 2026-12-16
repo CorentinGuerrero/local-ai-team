@@ -6,6 +6,7 @@ function taskRows(list, decisions = false) {
   return '<div class="rows">' + list.map(task => {
     const [label, color] = task.status === 'canceled' ? taskLabels.canceled : mergedTask(task) || task.automatic?.stage === 'merged' ? ['Fusionné', 'green'] :
       taskState(task)[1] === 'PR fermée' ? ['PR fermée', 'peach'] :
+      task.loop ? [taskState(task)[1], 'peach'] :
       ['blocked', 'error'].includes(task.automatic?.stage) ? ['À examiner', 'peach'] :
       task.automatic?.stage === 'waiting' ? ['CI et règles GitHub', 'lilac'] : task.publication?.state === 'done' ? ['Publié', 'green'] :
       task.publication?.state === 'sending' ? ['Publication', 'lilac'] :
@@ -26,6 +27,8 @@ function taskState(task) {
   if (task.status === 'canceled') return ['archived', 'Annulée'];
   if (mergedTask(task)) return ['delivered', 'Fusionné'];
   if (closedPull(task)) return task.replacedAt ? ['delivered', 'Livraison remplacée'] : ['decision', 'PR fermée'];
+  if (task.loop?.state === 'paused') return ['decision', 'En pause · décision attendue'];
+  if (task.loop?.state === 'stopped') return ['archived', 'Arrêtée · travail conservé'];
   if (['blocked','error'].includes(task.automatic?.stage)) return ['decision', 'Workflow bloqué'];
   if (task.automatic?.stage === 'waiting') return ['active', 'CI en cours'];
   if (task.publication?.state === 'done') return ['delivered', task.automatic?.stage === 'merged' ? 'Fusionné' : 'Publié'];
@@ -187,6 +190,21 @@ const diffLines = diff => (diff || '').split('\n').map(line => {
   const kind = /^(diff |index |\+\+\+|---)/.test(line) ? 'meta' : line.startsWith('@@') ? 'hunk' : line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : '';
   return kind ? '<span class="' + kind + '">' + esc(line) + '</span>' : esc(line);
 }).join('\n');
+/** How many times the work went back to the developer, and where each blocking point stands. */
+function roundTrips(task) {
+  if (task.kind !== 'code') return '';
+  const total = task.correctionRounds ?? task.fixRounds ?? 0;
+  const groups = [['resolved', 'Résolus'], ['persisting', 'Persistants'], ['new', 'Nouveaux']].map(([status, label]) => {
+    const points = (task.blockers || []).filter(point => point.status === status);
+    return points.length ? '<h4>' + label + ' (' + points.length + ')</h4><ul>' + points.map(point => '<li>' + esc(point.text) + '</li>').join('') + '</ul>' : '';
+  }).join('');
+  return '<div class="round-trips"><p><strong>Allers-retours : ' + total + '</strong>' +
+    (task.autoFix ? ' <span class="note">· ' + (task.fixRounds || 0) + ' sur ' + (view.project.maxCorrections ?? 3) + ' dans ce cycle</span>' : '') + '</p>' +
+    (task.loop ? '<p class="note question">' + (task.loop.state === 'paused'
+      ? 'La limite d’allers-retours est atteinte et le tech lead bloque encore. Autorise un nouveau cycle, avec ou sans consignes, ou arrête la mission.'
+      : 'Mission arrêtée : la proposition n’est pas validée, le travail réalisé est conservé.') + '</p>' : '') +
+    (groups ? '<details' + (task.loop ? ' open' : '') + '><summary>Points bloquants</summary>' + groups + '</details>' : '') + '</div>';
+}
 function taskDetail(task) {
   const { id } = task;
   const label = taskState(task)[1];
@@ -194,7 +212,7 @@ function taskDetail(task) {
   const links = Object.values(task.publication?.links || {}).filter(url => /^https:\/\/github\.com\//.test(url || ''));
   const peerPublication = task.comparisonResults?.find(variant => variant.id !== id)?.publication;
   const canPublish = task.status === 'ready' && !peerPublication && !view.project.sample && !['done', 'sending'].includes(task.publication?.state);
-  const retry = !task.publication && ['failed', 'ready', 'changes'].includes(task.status);
+  const retry = !task.publication && !task.loop && ['failed', 'ready', 'changes'].includes(task.status);
   const retryWorkflow = task.status !== 'canceled' && ['blocked', 'error'].includes(task.automatic?.stage) && view.project.autonomy?.id === task.automatic?.policy && !view.project.autonomy?.paused;
   const blocked = task.status === 'failed' || task.status === 'changes' || task.publication?.state === 'failed';
   // A PR the team opened first stays open to corrections and new reviews until it is merged.
@@ -217,7 +235,9 @@ function taskDetail(task) {
     (retry ? button(task.retryTests ? 'Relancer les tests' : task.status === 'changes' ? 'Renvoyer au développeur' : 'Relancer', 'task-retry', 'play', 'secondary', id) : '') +
     (!isPreview && task.canCompare ? button('Comparer avec une autre équipe', 'task-compare', 'users', 'secondary', id) : '') +
     (retryWorkflow ? button('Revérifier le workflow', 'workflow-retry', 'clock', 'secondary', id) : '') +
-    (openPull && (task.review || task.feedback?.verdict) ? button('Traiter les remarques du TL', 'task-address-review', 'edit', 'secondary', id) : '') +
+    (!isPreview && task.loop ? button('Autoriser un nouveau cycle', 'task-new-cycle', 'play', 'primary', id) : '') +
+    (!isPreview && task.loop?.state === 'paused' ? button('Arrêter et conserver le travail', 'task-stop', '', 'secondary', id) : '') +
+    (openPull && !task.loop && (task.review || task.feedback?.verdict) ? button('Traiter les remarques du TL', 'task-address-review', 'edit', 'secondary', id) : '') +
     (openPull && [...(task.tests || []), ...(task.feedback?.tests || [])].some(test => test.sha === task.publication?.sha) ? button('Redemander une revue', 'task-request-review', 'check', 'secondary', id) : '') +
     (canPublish ? button(task.publication ? 'Reprendre la publication' : deliversLocally(task) ? 'Intégrer dans le dépôt' : 'Préparer la publication', 'task-publish', 'check', 'primary', id) : '');
   const worker = { building: task.developer, testing: task.developer, reviewing: task.reviewer }[task.status];
@@ -234,6 +254,7 @@ function taskDetail(task) {
     (task.status === 'queued' ? '<p>' + esc(quotaNote(task) || 'La mission démarrera quand les agents affectés seront disponibles.') + '</p>' +
       (task.waiting && !task.waiting.daily && !isPreview ? button('Reprendre maintenant', 'resume-engine', 'play', 'secondary', task.waiting.engine) : '') : '') +
     (task.automatic?.detail ? '<p class="note">' + esc(task.automatic.detail) + '</p>' : '') +
+    roundTrips(task) +
     (task.summary ? prose(task.summary) : '') +
     (tests.length ? '<div><h3>' + (task.tests?.length ? 'Tests' : 'Tests du passage précédent') + '</h3>' + tests.map(test => '<details class="diff"><summary>' + esc(test.repo) + ' · ' +
       esc(test.infrastructure ? 'Bloqués' : { passed: 'Réussis', failed: 'Échec', skipped: 'À configurer' }[test.state]) +

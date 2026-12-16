@@ -360,7 +360,7 @@ Dans **Dépôts → Tests et CI**, configure le mode et la commande par dépôt.
 
 1. Dans **Travaux**, lance une mission multi-dépôts (**Mission sans plan**) ou indique le numéro d’une issue d’un dépôt associé. Une mission depuis une issue récupère la branche GitHub par défaut dans une copie dédiée.
 2. Avant le développement, Local AI Team vérifie la branche distante suivie, ou la branche du même nom sur `origin`. Si le clone est en retard, l’agent utilise le dernier commit distant dans une copie temporaire. Si des commits locaux restent à intégrer au distant, la mission attend une synchronisation. Les tests et la revue portent sur le commit proposé dans une copie isolée.
-3. Tu peux autoriser un aller-retour automatique pour corriger un échec de test ou répondre à une revue bloquante. Si le moteur de conteneurs est indisponible et que la revue est favorable, Local AI Team conserve le patch. **Relancer les tests** reprend alors la même révision.
+3. Tu peux autoriser des corrections automatiques après un échec de test ou une revue bloquante. Chaque mission affiche ses allers-retours et ses points bloquants (résolus, persistants, nouveaux). Après trois renvois (réglable de 0 à 10 par projet dans le workflow), la mission se met en pause : tu autorises un nouveau cycle, avec ou sans consignes, ou tu l’arrêtes en conservant le travail. Si le moteur de conteneurs est indisponible et que la revue est favorable, Local AI Team conserve le patch. **Relancer les tests** reprend alors la même révision.
 4. En mode manuel, tu relis la proposition et confirmes la création des PR en brouillon. Tu peux aussi télécharger les patchs depuis la mission.
 
 ```mermaid
