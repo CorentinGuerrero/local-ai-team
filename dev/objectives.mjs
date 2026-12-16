@@ -1,7 +1,7 @@
 import { hasDev } from '../core/project-modules.mjs';
 import { verifyMergedCriterion } from './containers.mjs';
 import { deliveryBlocked, isMerged } from './delivery.mjs';
-import { ensureLabel, labelIssue, proposalLabel, publishIssue, pullOutcome, readIssue, remoteGithub } from './github.mjs';
+import { ensureLabel, labelIssue, proposalLabel, publishIssue, publishWithIntake, pullOutcome, readIssue, remoteGithub } from './github.mjs';
 import { command } from '../core/process.mjs';
 
 export function createObjectives(/** @type {import('../core/types.mjs').ServiceContext} */ { getState, startTask, commit, belongs, now, required, scopedRepos, activeTask, drainQueue, nextQueueOrder, addJournal, journalEntry, testDir }) {
@@ -43,8 +43,8 @@ export function createObjectives(/** @type {import('../core/types.mjs').ServiceC
       if (pending.origin && pending.origin !== origin) throw new Error('Le remote GitHub du dépôt a changé depuis la première validation.');
       pending.origin = origin;
       update({ state: 'sending' });
-      const url = await publishIssue(proposal, pending);
-      update({ state: 'done', url });
+      const url = await publishWithIntake(project, repo.id, proposal, pending, input.intake);
+      update({ state: 'done', url, intake: input.intake === 'on' });
       journalEntry(project.id, { kind: 'issue', title: 'Issue créée depuis « ' + proposal.title + ' »', links: [url] });
     } catch (error) {
       update({ state: 'failed' });
