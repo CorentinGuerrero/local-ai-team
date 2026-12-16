@@ -45,4 +45,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30m \
 
 # Le moteur vidéo s'installe dans /data avant le service, puis est conservé. Un échec arrête le conteneur
 # (code non nul) : le déploiement n'est jamais déclaré sain sans moteur.
-CMD ["sh", "-c", "node scripts/setup-video.mjs --auto && exec node server.mjs"]
+CMD ["sh", "scripts/start.sh"]
