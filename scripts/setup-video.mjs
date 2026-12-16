@@ -14,11 +14,11 @@ const python = join(engine, 'venv', 'bin', 'python');
 // Délai maximal global (secondes) : au-delà, une commande est tuée et le script sort avec un code non nul.
 const limit = Number(process.env.LOCAL_AI_TEAM_VIDEO_SETUP_TIMEOUT) > 0 ? Number(process.env.LOCAL_AI_TEAM_VIDEO_SETUP_TIMEOUT) : 1500;
 const deadline = Date.now() + limit * 1000;
-const run = (file, args) => {
+const run = (file, args, options = { stdio: 'inherit' }) => {
   const left = deadline - Date.now();
   if (left <= 0) throw new Error('Installation vidéo : délai de ' + limit + ' s dépassé.');
   try {
-    return execFileSync(file, args, { stdio: 'inherit', timeout: left, killSignal: 'SIGKILL',
+    return execFileSync(file, args, { ...options, timeout: left, killSignal: 'SIGKILL',
       env: { ...process.env, UV_PYTHON_INSTALL_DIR: join(engine, 'python') } });
   } catch (error) {
     if (error.code === 'ETIMEDOUT') throw new Error('Installation vidéo : délai de ' + limit + ' s dépassé (' + file + ').');
@@ -41,7 +41,7 @@ const checksums = {
 // --auto : appelé au démarrage du service, ne fait rien si le moteur est déjà installé.
 if (process.argv.includes('--auto') && existsSync(join(engine, 'ready')) && existsSync(python)) process.exit(0);
 await mkdir(assets, { recursive: true, mode: 0o700 });
-const encoders = execFileSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' });
+const encoders = run('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' });
 if (!/\blibx264\b/.test(encoders)) throw new Error('Installe FFmpeg avec libx264.');
 run('uv', ['venv', '--allow-existing', '--python', '3.12', join(engine, 'venv')]);
 run('uv', ['pip', 'install', '--python', python, 'pocket-tts==4.0.1', 'pillow==12.2.0', 'numpy', 'scipy', 'pyyaml']);

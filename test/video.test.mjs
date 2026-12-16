@@ -31,6 +31,21 @@ test('video setup exits non-zero when an install step exceeds the timeout, and i
   assert.equal(spawnSync(process.execPath, [script, '--auto'], { env, encoding: 'utf8' }).status, 0);
 });
 
+test('video setup exits non-zero when ffmpeg itself hangs', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'setup-video-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const bin = join(dir, 'bin');
+  await mkdir(bin);
+  await writeFile(join(bin, 'ffmpeg'), '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 });
+  const script = fileURLToPath(new URL('../scripts/setup-video.mjs', import.meta.url));
+  const env = { ...process.env, PATH: bin + ':' + process.env.PATH, LOCAL_AI_TEAM_VIDEO_ENGINE: join(dir, 'engine'), LOCAL_AI_TEAM_VIDEO_SETUP_TIMEOUT: '1' };
+  const started = Date.now();
+  const hung = spawnSync(process.execPath, [script, '--auto'], { env, encoding: 'utf8' });
+  assert.notEqual(hung.status, 0);
+  assert.match(hung.stderr, /délai de 1 s dépassé/);
+  assert.ok(Date.now() - started < 20000);
+});
+
 const project = { id: 'p', modules: ['communication'], name: 'Équipe', brand: { mode: 'manual' } };
 const text = 'Page blanche ?\nJe teste une voix.\nNous avons 6 voix.\nOn essaie ?';
 const agent = { id: 'a', project: 'p', capabilities: ['posts'], model: 'initial' };
