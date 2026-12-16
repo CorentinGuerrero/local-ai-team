@@ -1,4 +1,4 @@
-import { remoteGithub, ensureLabel, proposalLabel, publishIssue } from '../dev/github.mjs';
+import { remoteGithub, ensureLabel, proposalLabel, publishIssue, publishWithIntake } from '../dev/github.mjs';
 import { command } from '../core/process.mjs';
 import { hasDev } from '../core/project-modules.mjs';
 
@@ -50,10 +50,9 @@ export function analysesActions({ clean, required, commit, belongs, getState, dr
       update({ status: 'sending', error: null });
       try {
         if (await remoteGithub(repo) !== issue.origin) throw new Error('Le remote GitHub du dépôt a changé.');
-        await ensureLabel(issue.origin, proposalLabel, 'Proposition retenue dans Local AI Team.');
-        const url = await publishIssue(issue, issue, [proposalLabel]);
+        const url = await publishWithIntake(project, repo.id, issue, issue, input.intake, [proposalLabel]);
         commit(next => {
-          Object.assign(belongs(next.runs, id, projectId).discussion.issues.find(item => item.id === issue.id), { status: 'done', url });
+          Object.assign(belongs(next.runs, id, projectId).discussion.issues.find(item => item.id === issue.id), { status: 'done', url, intake: input.intake === 'on' });
           addJournal(next, projectId, { kind: 'decision', title: 'Issue « ' + issue.title + ' » publiée depuis une discussion', detail: url });
         });
       } catch (error) {

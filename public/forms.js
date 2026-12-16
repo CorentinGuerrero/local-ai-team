@@ -1,6 +1,6 @@
 import { deckPanel, deliversLocally, visualTools } from './ui.js';
 import { brandReady } from './ui.js';
-import { detailRoute, discussionTurns } from './missions.js';
+import { detailRoute, discussionTurns, intakeField } from './missions.js';
 import { api, button, byId, chip, dateLabel, filesPanel, scriptPanel, memoryPanel, prose, quotaNote, days, dialog, engines, esc, icon, isPreview, items, jobAgent, modelSuggestions, modes, removeButton, roleScripts, route, hasDev, moduleLabels, modulesOf, view } from './ui.js';
 
 const field = (name, label, value = '', { placeholder = '', required = true, type = 'text' } = {}) =>
@@ -619,6 +619,7 @@ function openForm(action, id) {
         '<label>Titre<input name="title" value="' + esc(pending?.title || proposal.title) + '" required' + (pending ? ' readonly' : '') + '></label>' +
         '<label>Description<textarea name="text" rows="8" maxlength="16000" required' + (pending ? ' readonly' : '') + '>' +
         esc(pending?.text || proposal.text.slice(0, 16000)) + '</textarea></label>' +
+        '<div data-intake-field>' + intakeField(pending?.repo || repos[0].id, id) + '</div>' +
         '<label class="check-field"><input name="approved" type="checkbox" required> J’autorise la création de cette issue sur GitHub.</label>',
         { action: 'publishIssue', id, ...(pending ? { repo: pending.repo } : {}), submit: 'Créer l’issue' });
       break;
