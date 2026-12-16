@@ -26,6 +26,8 @@ export interface Project {
   sample?: boolean;
   /** Calls per local day this project may use, reserving the rest of the subscription quota. */
   budget?: { dailyCalls?: number };
+  /** Automatic returns to the developer before a mission pauses for a decision; 3 when unset. */
+  maxCorrections?: number;
   /** Objectives started from the request box: validate the plan first, or go straight to a draft PR. */
   objectiveMode?: 'manual' | 'draft';
   autonomy?: { id: string; mode: 'manual' | 'draft' | 'merge'; label: string; issueSource?: 'unassigned'; repos: string[]; developer: string;
@@ -120,6 +122,11 @@ export interface Task {
   tests?: (TestResult & { repo?: string; sha?: string })[];
   review?: { verdict: 'ready' | 'changes'; comment: string; comments?: { body: string }[]; suggestions?: string[] };
   correctionsRequested?: boolean;
+  /** Round trips since the current cycle began, and since the mission was created. */
+  fixRounds?: number;
+  correctionRounds?: number;
+  blockers?: { id: string; text: string; status: string }[];
+  loop?: { state: 'paused' | 'stopped'; date: string; rounds: number; limit: number } | null;
   reviewRemarks?: string[];
   /** Multiplies the developer's call timeout after a retry that follows a timeout. */
   timeoutBoost?: number;

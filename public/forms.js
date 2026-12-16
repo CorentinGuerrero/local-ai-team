@@ -1,6 +1,6 @@
 import { deckPanel, deliversLocally, visualTools } from './ui.js';
 import { brandReady } from './ui.js';
-import { detailRoute, discussionTurns } from './missions.js';
+import { detailRoute, discussionTurns, intakeField } from './missions.js';
 import { api, button, byId, chip, dateLabel, filesPanel, scriptPanel, memoryPanel, prose, quotaNote, days, dialog, engines, esc, icon, isPreview, items, jobAgent, modelSuggestions, modes, removeButton, roleScripts, route, hasDev, moduleLabels, modulesOf, view } from './ui.js';
 
 const field = (name, label, value = '', { placeholder = '', required = true, type = 'text' } = {}) =>
@@ -511,8 +511,11 @@ function openForm(action, id) {
         '<fieldset class="task-repos"><legend>Dépôts autorisés</legend>' + items('repos').map(repo =>
           '<label class="check-field"><input name="repo:' + esc(repo.id) + '" type="checkbox"' +
           (data.repos?.includes(repo.id) ? ' checked' : '') + '> ' + esc(repo.name) + '</label>').join('') + '</fieldset>' +
+        select('maxCorrections', 'Boucles avant intervention', [0, 1, 2, 3, 4, 5].map(n => [String(n), n ? String(n) : '0 (manuel)']), Math.min(5, view.project.maxCorrections ?? 5)) +
         field('dailyCalls', 'Réserver une part de ton quota · appels par jour au plus pour ce projet', view.project.budget?.dailyCalls ?? '', { type: 'number', required: false, placeholder: 'Sans limite' }) +
         '<p class="note">Utile si tu utilises aussi tes CLI à la main ou sur d’autres projets. Ollama en local n’est pas compté. Quand un CLI atteint la limite de ton abonnement, son moteur se met en pause jusqu’au reset et les missions reprennent ensuite.</p>' +
+        '<label class="check-field"><input name="polish" type="checkbox"' + (data.polish ? ' checked' : '') +
+        '> Faire traiter automatiquement les suggestions d’une PR validée (un développement et une revue de plus)</label>' +
         '<label class="check-field"><input name="repairGithub" type="checkbox"' + (data.repairGithub ? ' checked' : '') +
         '> Autoriser une correction sur la même PR après un échec CI ou une demande de corrections</label>' +
         '<label class="check-field"><input name="confirmMerge" type="checkbox"> J’autorise le merge autonome après la CI et les règles GitHub.</label>',
@@ -561,6 +564,11 @@ function openForm(action, id) {
     case 'task-pull':
     case 'task-issue':
       openTaskForm(action.slice(5), id);
+      break;
+    case 'task-new-cycle':
+      show('Autoriser un nouveau cycle', 'Le développeur reprend le travail conservé et la dernière revue, avec un nouveau budget d’allers-retours.',
+        area('instructions', 'Consignes complémentaires (facultatif)', '', 'Ce qu’il faut privilégier, abandonner ou préciser', 2000),
+        { action: 'taskNewCycle', id, submit: 'Lancer un nouveau cycle' });
       break;
     case 'task-compare': {
       const task = items('tasks').find(item => item.id === id);
@@ -617,6 +625,7 @@ function openForm(action, id) {
         '<label>Titre<input name="title" value="' + esc(pending?.title || proposal.title) + '" required' + (pending ? ' readonly' : '') + '></label>' +
         '<label>Description<textarea name="text" rows="8" maxlength="16000" required' + (pending ? ' readonly' : '') + '>' +
         esc(pending?.text || proposal.text.slice(0, 16000)) + '</textarea></label>' +
+        '<div data-intake-field>' + intakeField(pending?.repo || repos[0].id, id) + '</div>' +
         '<label class="check-field"><input name="approved" type="checkbox" required> J’autorise la création de cette issue sur GitHub.</label>',
         { action: 'publishIssue', id, ...(pending ? { repo: pending.repo } : {}), submit: 'Créer l’issue' });
       break;
@@ -746,7 +755,7 @@ function openTaskForm(kind, id) {
       '<div class="form-grid">' + select('developer', 'Développeur', allAgents, dev.id) + select('reviewer', 'Relecteur', allAgents, lead.id) + '</div>' +
       '<div class="form-grid">' + modelField('devModel', 'Modèle du développeur', '', 'developer', dev.id) +
       modelField('reviewModel', 'Modèle du relecteur', '', 'reviewer', lead.id) + '</div>' +
-      '<label class="check-field"><input type="hidden" name="autoFix" value="off"><input name="autoFix" type="checkbox" value="on" checked> Corrections automatiques (pause toutes les 5 boucles)</label>'
+      select('autoFix', 'Corrections demandées par le Tech Lead', [['on', 'Automatiques selon la limite du projet'], ['off', 'Attendre mon intervention']], 'on')
     : repository + '<div class="form-fields" data-pull-requests></div>' +
       select('reviewer', 'Relecteur', allAgents, lead.id) + modelField('reviewModel', 'Modèle du relecteur', '', 'reviewer', lead.id);
   show(kind === 'issue' ? 'Développer depuis une issue' : code ? 'Nouvelle mission de code' : 'Relire une PR GitHub',

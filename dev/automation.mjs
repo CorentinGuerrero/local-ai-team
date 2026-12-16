@@ -53,6 +53,11 @@ export function createAutomation(/** @type {import('../core/types.mjs').ServiceC
     }
     const previous = project.autonomy;
     const budget = { dailyCalls: dailyCallLimit(input.dailyCalls, project.budget?.dailyCalls) };
+    // Kept outside the policy: changing it must not invalidate work in progress.
+    const maxCorrections = input.maxCorrections === undefined || input.maxCorrections === '' ? project.maxCorrections : Number(input.maxCorrections);
+    if (maxCorrections !== undefined && (!Number.isInteger(maxCorrections) || maxCorrections < 0 || maxCorrections > 10)) {
+      throw new Error('Choisis entre 0 et 10 allers-retours avant de demander une décision.');
+    }
     const config = { mode, label, repos: configs, developer: developers[0]?.id, developers: developers.map(agent => agent.id), parallel: mode === 'manual' ? 1 : parallel, reviewer: reviewer?.id,
       issueSource: /** @type {'unassigned' | undefined} */ (input.issueSource === 'unassigned' ? 'unassigned' : undefined),
       ...(input.repairGithub === 'on' ? { repairGithub: true } : {}) };
@@ -63,7 +68,8 @@ export function createAutomation(/** @type {import('../core/types.mjs').ServiceC
     commit(next => {
       const current = next.projects.find(item => item.id === project.id);
       current.budget = budget;
-      current.autonomy = { ...config, paused: previous?.paused || false,
+      if (maxCorrections !== undefined) current.maxCorrections = maxCorrections;
+      current.autonomy = { ...config, paused: previous?.paused || false, ...(input.polish === 'on' ? { polish: true } : {}),
         id: unchanged && Boolean(previous.repairGithub) === Boolean(config.repairGithub) ? previous.id : randomUUID() };
     });
   }
