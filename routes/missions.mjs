@@ -1,7 +1,7 @@
 import { hasClosedPull, isMerged } from '../dev/delivery.mjs';
 import { openPullRequests, remoteGithub, readIssue } from '../dev/github.mjs';
 
-export function missionsActions({ addressReview, requestReview, clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, releaseRevisions, now, automationPolls, activeTask, scopedRepos, launch, discussionTurns, discussionBusy, discussionMessages, dispatchObjective, addJournal, criterionChecks, checkObjective, recordObjectiveResult, refreshOutcomes, startTask, compareTask, taskFromIssue, sendTask }) {
+export function missionsActions({ addressReview, requestReview, continueCorrections,clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, releaseRevisions, now, automationPolls, activeTask, scopedRepos, launch, discussionTurns, discussionBusy, discussionMessages, dispatchObjective, addJournal, criterionChecks, checkObjective, recordObjectiveResult, refreshOutcomes, startTask, compareTask, taskFromIssue, sendTask }) {
   return {
     objective({ input, reply, project, projectId, id, agent }) {
       const fromDiscussion = input.action === 'discussionDeliver';
@@ -41,7 +41,10 @@ export function missionsActions({ addressReview, requestReview, clean, required,
         task?.status === 'canceled' || (task && !run && (isMerged(task) || task.automatic?.stage === 'merged'))) {
         throw new Error('Cet élément ne peut plus être annulé.');
       }
-      if (run?.status === 'running' || (task && ((activeTask(task) && task.status !== 'queued') ||
+      // Automatic correction loops can be stopped at any time: the running step's result is discarded.
+      const running = Boolean(task && activeTask(task) && task.status !== 'queued');
+      const looping = running && task.autoFix && task.fixRounds > 0 && task.publication?.state !== 'sending';
+      if (run?.status === 'running' || (task && ((running && !looping) ||
         (task.automatic && automationPolls.has(projectId)))) || (run && criterionChecks.has(run.id))) {
         throw new Error('Une opération est en cours. Réessaie quand elle est terminée.');
       }
@@ -61,7 +64,8 @@ export function missionsActions({ addressReview, requestReview, clean, required,
         }
         addJournal(next, projectId, { kind: 'decision', title: 'Annulation · ' + (run?.title || task.title) });
       });
-      if (cancelTask) releaseRevisions([...(task.patches || []), task.comparison?.seed].filter(Boolean));
+      // A running mission releases its revisions itself once its current step ends.
+      if (cancelTask && !running) releaseRevisions([...(task.patches || []), task.comparison?.seed].filter(Boolean));
       drainQueue();
     },
     objectiveVerify({ input, projectId, id }) {
@@ -124,8 +128,12 @@ export function missionsActions({ addressReview, requestReview, clean, required,
     taskRetry({ input, reply, project, projectId, id }) {
       const task = belongs(getState().tasks, id, projectId);
       if (!task) throw new Error('Mission introuvable.');
-      return reply(200, { id: startTask(project, input, { ...task, manualRetries: (task.manualRetries || 0) + Number(!task.retryTests),
+      // A person stepping in opens a new series of correction loops.
+      return reply(200, { id: startTask(project, input, { ...task, fixRounds: 0, manualRetries: (task.manualRetries || 0) + Number(!task.retryTests),
         interventions: (task.interventions || 0) + 1 }) });
+    },
+    taskContinue({ reply, project, projectId, id }) {
+      return reply(200, { id: continueCorrections(project, belongs(getState().tasks, id, projectId)) });
     },
     taskAddressReview({ reply, project, projectId, id }) {
       return reply(200, { id: addressReview(project, belongs(getState().tasks, id, projectId)) });
