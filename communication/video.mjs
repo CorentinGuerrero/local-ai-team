@@ -68,13 +68,13 @@ function execute({ python, assets, cwd, payload, onProgress, signal }) {
       buffer = lines.pop();
       for (const line of lines) if (/^\d{1,2}$/.test(line)) onProgress(Number(line));
     });
-    child.on('error', () => { failure = 'Moteur indisponible. Relance npm run video:setup.'; });
+    child.on('error', () => { failure = 'Moteur indisponible. Redémarre le service pour relancer l’installation.'; });
     child.on('close', code => {
       clearTimeout(timer);
       signal.removeEventListener('abort', stop);
       if (code === 0 && !signal.aborted) return done(undefined);
       reject(new Error(failure || (error.includes('Duration limit') ? 'Vidéo trop longue. Raccourcis les scènes.'
-        : 'Échec du rendu. Vérifie FFmpeg et relance npm run video:setup.')));
+        : 'Échec du rendu. Vérifie FFmpeg et les journaux du service.')));
     });
     child.stdin.on('error', () => {});
     child.stdin.end(JSON.stringify(payload));
@@ -89,7 +89,7 @@ export function createVideos({ data, getState, commit, announceChange, modelName
   const jobs = new Map();
   const only = project => {
     if (!moduleEnabled(project, 'communication')) throw new Error('Active le module Communication.');
-    if (!ready()) throw new Error('Lance npm run video:setup sur la machine du service.');
+    if (!ready()) throw new Error('Le moteur vidéo finit de s’installer. Réessaie dans quelques minutes.');
   };
   function update(project, id, fields) {
     commit(next => {

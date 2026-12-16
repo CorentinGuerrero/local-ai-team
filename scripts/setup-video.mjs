@@ -1,5 +1,6 @@
 // Optional local worker. Only the installer contacts package and model registries.
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -25,6 +26,8 @@ const checksums = {
   'charles.safetensors': '956942f32745023f512ca99a45514648c8bbf4a4edc5bb5fdcb7c1a5dd5fbf97',
   'marius.safetensors': 'f2b741148f2bc01f617e0aedfc5767f477b150b36f98490fa49f8ed0a39556fd',
 };
+// --auto : appelé au démarrage du service, ne fait rien si le moteur est déjà installé.
+if (process.argv.includes('--auto') && existsSync(join(engine, 'ready')) && existsSync(python)) process.exit(0);
 await mkdir(assets, { recursive: true, mode: 0o700 });
 const encoders = execFileSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' });
 if (!/\blibx264\b/.test(encoders)) throw new Error('Installe FFmpeg avec libx264.');

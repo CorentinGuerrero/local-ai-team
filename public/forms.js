@@ -214,7 +214,7 @@ function openForm(action, id) {
       }
       if (!view.state.videoEngine?.ready) {
         show('Activer la vidéo', 'Sur la machine qui héberge Local AI Team', view.state.videoEngine
-          ? '<p>Installe uv, curl et FFmpeg avec libx264, puis lance <code>npm run video:setup</code> dans le projet. Recharge ensuite cette page.</p>'
+          ? '<p>Le moteur vidéo finit de s’installer. Recharge cette page dans quelques minutes.</p>'
           : '<p>Redémarre le service avec <code>npm start</code>, puis recharge cette page.</p>');
         break;
       }

@@ -87,7 +87,7 @@ test('video jobs are serialized, cancellable, and serve only finished exports fr
       await writeFile(join(cwd, 'captions.srt'), 'captions');
     } });
   const start = (voice, project = owner) => api.actions.videoRender({ project, input: { voice, scenes: localScenes(text) }, reply: (_, v) => v.id });
-  assert.throws(() => start('paul'), /video:setup/);
+  assert.throws(() => start('paul'), /finit de s’installer/);
   await mkdir(join(engine, 'venv/bin'), { recursive: true });
   await writeFile(join(engine, 'venv/bin/python'), '');
   await writeFile(join(engine, 'ready'), '');
