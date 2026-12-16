@@ -165,7 +165,7 @@ function overview() {
     (!ready && !started && !isPreview ? '' : board('decision', 'À décider', 'Les réponses et validations attendues.', 'Aucune décision en attente.') +
     '<div class="columns">' + board('active', 'En cours', 'Le travail pris en charge par les agents.', 'L’équipe est disponible.') +
     board('delivered', 'Livré', 'Les missions publiées.', 'Les premières livraisons apparaîtront ici.') + '</div>' +
-    (started ? deliveryMetrics() : '')) + teamDeck();
+    (started ? deliveryMetrics() + weeklyReviewSection() : '')) + teamDeck();
 }
 function decisionPortfolio() {
   const decisions = [];
@@ -196,6 +196,26 @@ function proposalDecisionRow(item, other) {
     esc(other ? other.name + ' · Proposition à examiner' : 'Proposition à examiner') + '</small></span>' +
     icon('chevron') + (other ? '</a>' : '</button>');
   return cancellableRow(row, 'dismiss', item.id, 'Écarter');
+}
+function weeklyReviewSection() {
+  const review = view.state.reviews?.[view.project.id];
+  if (isPreview || view.project.sample || !review) return '';
+  const needs = review.needsAttention || [];
+  const attention = needs.length ? '<div class="rows">' + needs.map(item =>
+    '<a class="data-row interactive" href="#' + detailRoute('mission', item.id, view.project.id) + '"><span class="row-text"><strong>' + esc(item.title) +
+    '</strong><small>Demande une intervention</small></span>' + icon('chevron') + '</a>').join('') + '</div>' : '';
+  const subtitle = 'Sept derniers jours comparés aux sept précédents';
+  if (!review.enough) return section('Bilan de la semaine', subtitle,
+    '<p class="muted">Données insuffisantes : aucune mission ni aucun objectif sur les deux dernières semaines.</p>' + attention);
+  const sign = value => value > 0 ? '+' + value : String(value);
+  const kinds = [['launched', 'Missions lancées', 'mission'], ['merged', 'Changements intégrés', 'mission'], ['verified', 'Objectifs vérifiés', 'objectif']];
+  const links = (items, kind, period) => (items || []).map(item => '<small>' + esc(period) + ' : <a href="#' +
+    detailRoute(kind, item.id, view.project.id) + '">' + esc(item.title) + '</a></small>').join('');
+  const rows = kinds.map(([key, label, kind]) => '<div class="data-row"><span class="row-text">' + esc(label) +
+    '<small>' + esc('Semaine précédente : ' + review.previous[key] + ' · ' + sign(review.change[key])) + '</small>' +
+    links(review.current.items?.[key], kind, 'Cette semaine') + links(review.previous.items?.[key], kind, 'Semaine précédente') +
+    '</span><strong>' + esc(review.current[key]) + '</strong></div>').join('');
+  return section('Bilan de la semaine', subtitle, '<div class="rows">' + rows + '</div>' + attention);
 }
 function deliveryMetrics() {
   if (isPreview || view.project.sample || !view.state.metrics) return '';
@@ -500,4 +520,4 @@ function savedProposals(inbox) {
   return saved.length ? section('Gardées pour plus tard', '', '<div class="rows">' + saved.join('') + '</div>') : '';
 }
 
-export { accountsPage, communicationPage, firstVisit, mailsPage, otherPage, overview, sidebar, topbar };
+export { accountsPage, communicationPage, firstVisit, mailsPage, otherPage, overview, sidebar, topbar, weeklyReviewSection };
