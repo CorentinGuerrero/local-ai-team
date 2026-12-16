@@ -9,6 +9,7 @@ import { isMerged, modifiesCI } from './delivery.mjs';
 import { verifyPatch } from './containers.mjs';
 import { develop, escalatedTimeout, nextTimeoutBoost, resolveDevelopment, review, usesNativeDevelopment } from './development.mjs';
 import { checkoutPull } from './review-context.mjs';
+import { autoFixEnabled, LOOPS_PER_SERIES, recordCorrection } from './correction-loops.mjs';
 import { correctionLimit, trackBlockers } from './review-loop.mjs';
 import { checkoutBranch, diffBytes, maxDiffBytes, prepareRevision, repoBase, revisionPattern } from './git.mjs';
 import { checkoutIssue, commentOnPull, commitChecks, fetchPullRequest, markPullReady, matchesWorkflowIssue, postPullReview, publishDraft, pullHeadAfter, publishReview, pullBranch, requirePrivateGithubRepo, readIssue, updatePullBranch } from './github.mjs';
@@ -68,9 +69,9 @@ export function createMissions(/** @type {import('../core/types.mjs').ServiceCon
       objectiveId: previous?.objectiveId || objective?.id,
       reviewer: reviewer.id, developer: developer?.id, repos: repos.map(repo => repo.id), number,
       reviewModel, devModel, reviewerModelUsed: lead.model, developerModelUsed: dev?.model,
-      autoFix: previous?.autoFix ?? original?.autoFix ?? input.autoFix !== 'off',
+      autoFix: previous?.autoFix ?? original?.autoFix ?? autoFixEnabled(input),
       blockers: previous?.blockers,
-      fixHistory: previous?.fixHistory,
+      fixHistory: previous?.fixRounds > 1 ? previous.fixHistory : undefined,
       correctionPause: null,
       autoFixUsed: previous?.autoFixUsed || false,
       memoryUsed: previous?.memoryUsed,
@@ -482,7 +483,7 @@ export function createMissions(/** @type {import('../core/types.mjs').ServiceCon
     const retryTests = result.verdict === 'ready' && failedTests.length > 0 && failedTests.every(test => test.infrastructure);
     const rounds = task.fixRounds || 0;
     const settings = getState().projects.find(item => item.id === project.id) ?? project;
-    const maxLoops = Math.min(5, correctionLimit({ maxCorrections: settings.maxCorrections ?? 5 }));
+    const maxLoops = Math.min(LOOPS_PER_SERIES, correctionLimit({ maxCorrections: settings.maxCorrections ?? LOOPS_PER_SERIES }));
     // On a PR opened first, an approval that still carries suggestions or line remarks gets one
     // suggestions pass before a person reviews it if the workflow asks for it, within the same budget of correction passes.
     const polishing = Boolean(settings.autonomy?.polish) && pullFirst && status === 'ready' && task.autoFix && !task.suggestionsRound && rounds < maxLoops &&
@@ -492,8 +493,13 @@ export function createMissions(/** @type {import('../core/types.mjs').ServiceCon
     const correcting = polishing || (needsCorrection && rounds < maxLoops);
     const paused = needsCorrection && rounds >= maxLoops;
     // What each loop of the current series corrected. A review asked again replaces its entry.
-    const fixHistory = rounds ? [...(rounds > 1 ? task.fixHistory || [] : []).filter(entry => entry.loop !== rounds),
-      { loop: rounds, summary: String(plan.summary || '').slice(0, 600) }] : [];
+    const previousCorrections = (task.fixHistory || []).filter(entry => entry.loop <= rounds);
+    const revision = patches.map(patch => patch.sha).join(',');
+    const sameCorrection = previousCorrections.find(entry => entry.loop === rounds && entry.revision === revision);
+    const { loopLog } = recordCorrection({ loops: rounds, loopLog: [], loopLogged: sameCorrection?.revision }, plan.summary, revision);
+    const fixHistory = rounds && !task.resumeReview && loopLog.length
+      ? [...previousCorrections.filter(entry => entry.loop !== rounds), { loop: rounds, summary: loopLog[0], revision }]
+      : previousCorrections;
     const correctionPause = paused ? { date: now(), loops: rounds, corrections: fixHistory,
       remaining: [...failedTests.map(test => 'Tests en échec : ' + test.repo),
         ...(result.comments || []).map(item => item.path + ':' + item.line + ' — ' + item.body),
