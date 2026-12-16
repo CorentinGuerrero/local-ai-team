@@ -9,11 +9,11 @@ function taskRows(list, decisions = false) {
       ['blocked', 'error'].includes(task.automatic?.stage) ? ['À examiner', 'peach'] :
       task.automatic?.stage === 'waiting' ? ['CI et règles GitHub', 'lilac'] : task.publication?.state === 'done' ? ['Publié', 'green'] :
       task.publication?.state === 'sending' ? ['Publication', 'lilac'] :
-      task.status === 'changes' && task.retryTests ? ['Tests bloqués', 'peach'] : task.status === 'ready' && task.unverified ? ['Validée sans test', 'peach'] : taskLabels[task.status];
+      task.status === 'changes' && task.retryTests ? ['Tests bloqués', 'peach'] : task.status === 'changes' && task.correctionPause ? ['En pause', 'peach'] : task.status === 'ready' && task.unverified ? ['Validée sans test', 'peach'] : taskLabels[task.status];
     const row = '<button class="data-row interactive" data-action="task-detail" data-id="' + esc(task.id) + '"><span class="tile lilac">' +
       icon(task.kind === 'pull' ? 'branch' : 'changes') + '</span><span class="row-text"><strong>' + esc(task.title) +
       '</strong><small>' + esc([task.automatic ? 'Autonome' : task.issue ? 'Issue GitHub' : task.kind === 'pull' ? 'Revue GitHub' : 'Développement',
-        jobAgent(task.developer)?.name, jobAgent(task.reviewer)?.name, dateLabel(task.date)].filter(Boolean).join(' · ')) +
+        jobAgent(task.developer)?.name, jobAgent(task.reviewer)?.name, loopLabel(task), dateLabel(task.date)].filter(Boolean).join(' · ')) +
       '</small></span>' + chip(label, color) + icon('chevron') + '</button>';
     return decisions ? cancellableRow(row, 'task-cancel', task.id) : row;
   }).join('') + '</div>';
@@ -22,6 +22,15 @@ function taskRows(list, decisions = false) {
 const mergedTask = task => task?.patches?.length && task.patches.every(patch => task.outcomes?.[patch.id]?.state === 'merged');
 const closedPull = task => Object.values(task?.outcomes || {}).some(outcome => outcome.state === 'closed');
 const activeStatus = task => ['building', 'testing', 'reviewing'].includes(task.status);
+// Same limit as the service (maxLoops in dev/missions.mjs).
+const loopLabel = task => task.autoFix && task.fixRounds ? 'Boucle ' + Math.min(task.fixRounds, 5) + '/5' : '';
+function pausePanel(task) {
+  const pause = task.status === 'changes' && task.correctionPause;
+  if (!pause) return '';
+  return '<div role="status"><h3>En pause après ' + esc(String(pause.loops)) + ' boucles : ton intervention est demandée</h3>' +
+    '<h4>Corrections réalisées</h4><ul>' + pause.corrections.map(entry => '<li>Boucle ' + esc(String(entry.loop)) + ' · ' + esc(entry.summary) + '</li>').join('') + '</ul>' +
+    '<h4>Problèmes restants</h4><ul>' + pause.remaining.map(text => '<li>' + esc(text) + '</li>').join('') + '</ul></div>';
+}
 function taskState(task) {
   if (task.status === 'canceled') return ['archived', 'Annulée'];
   if (mergedTask(task)) return ['delivered', 'Fusionné'];
@@ -31,6 +40,7 @@ function taskState(task) {
   if (task.publication?.state === 'done') return ['delivered', task.automatic?.stage === 'merged' ? 'Fusionné' : 'Publié'];
   if (task.publication?.state === 'sending') return ['active', 'Publication'];
   if (task.status === 'changes' && task.retryTests) return ['decision', 'Tests bloqués'];
+  if (task.status === 'changes' && task.correctionPause) return ['decision', 'En pause'];
   if (task.awaitingReview && activeStatus(task)) return ['active', 'En attente de revue'];
   if (task.status === 'ready' && task.unverified) return ['decision', 'Validée sans test'];
   return [['ready','failed','changes'].includes(task.status) ? 'decision' : 'active', taskLabels[task.status][0]];
@@ -212,7 +222,9 @@ function taskDetail(task) {
   const links = Object.values(task.publication?.links || {}).filter(url => /^https:\/\/github\.com\//.test(url || ''));
   const peerPublication = task.comparisonResults?.find(variant => variant.id !== id)?.publication;
   const canPublish = task.status === 'ready' && !peerPublication && !view.project.sample && !['done', 'sending'].includes(task.publication?.state);
-  const retry = !task.publication && ['failed', 'ready', 'changes'].includes(task.status);
+  const paused = task.status === 'changes' && Boolean(task.correctionPause);
+  const retry = !paused && !task.publication && ['failed', 'ready', 'changes'].includes(task.status);
+  const looping = task.autoFix && task.fixRounds > 0 && (task.status === 'queued' || activeStatus(task));
   const retryWorkflow = task.status !== 'canceled' && ['blocked', 'error'].includes(task.automatic?.stage) && view.project.autonomy?.id === task.automatic?.policy && !view.project.autonomy?.paused;
   const blocked = task.status === 'failed' || task.status === 'changes' || task.publication?.state === 'failed';
   // A PR the team opened first stays open to corrections and new reviews until it is merged.
@@ -229,7 +241,8 @@ function taskDetail(task) {
     : task.publication ? 'Les liens déjà publiés sont conservés. Reprends la publication depuis cette page.'
     : 'Consulte les résultats et la revue disponibles ci-dessous avant de relancer la mission.';
   const actions =
-    (!isPreview && !task.objectiveId && taskState(task)[0] === 'decision' ? button('Annuler la mission', 'task-cancel', '', 'secondary', id) : '') +
+    (!isPreview && paused ? button('Continuer pour 5 boucles', 'task-continue', 'play', 'primary', id) : '') +
+    (!isPreview && !task.objectiveId && (taskState(task)[0] === 'decision' || looping) ? button(looping ? 'Arrêter la mission' : 'Annuler la mission', 'task-cancel', '', 'secondary', id) : '') +
     (!isPreview && task.kind === 'code' && modulesOf(view.project).includes('communication') ? '<button class="btn secondary" type="button" data-action="task-announce" data-id="' + esc(id) + '" data-announce="' + (task.announce ? 'off' : 'on') + '">' +
       (task.announced ? 'Annonce préparée' : task.announce ? 'Ne plus annoncer' : 'À annoncer') + '</button>' : '') +
     (retry ? button(task.retryTests ? 'Relancer les tests' : task.status === 'changes' ? 'Renvoyer au développeur' : 'Relancer', 'task-retry', 'play', 'secondary', id) : '') +
@@ -243,9 +256,9 @@ function taskDetail(task) {
   const progress = doing ? '<p class="progress-note" role="status"><span class="pulse"></span>' + esc((jobAgent(worker)?.name || 'L’équipe') + ' ' + doing + '. La page se met à jour toute seule.') + '</p>' : '';
   const unverified = task.status === 'ready' && task.unverified && !isPreview ? '<p class="note question">Aucun test n’a vérifié cette proposition. Configure la commande de test, puis relance la mission, ou vérifie toi-même les modifications ci-dessous.</p><div class="page-actions">' +
     (task.repos?.length ? button('Configurer les tests', 'repo-test', 'check', 'secondary', task.repos[0]) : '') + '</div>' : '';
-  return (task.objectiveId ? back(detailRoute('objectif', task.objectiveId), 'Revenir à l’objectif') : back('work', 'Tous les travaux')) + heading(task.title, [label, 'Passage ' + task.attempt, task.developerModelUsed, task.reviewerModelUsed].filter(Boolean).join(' · ')) +
+  return (task.objectiveId ? back(detailRoute('objectif', task.objectiveId), 'Revenir à l’objectif') : back('work', 'Tous les travaux')) + heading(task.title, [label, 'Passage ' + task.attempt, loopLabel(task), task.developerModelUsed, task.reviewerModelUsed].filter(Boolean).join(' · ')) +
     (actions ? '<div class="page-actions mission-actions">' + actions + '</div>' : '') +
-    '<div class="panel task-detail">' + steps(task) + progress + unverified + (task.error ? '<p class="form-error">' + esc(task.error) + '</p>' : '') +
+    '<div class="panel task-detail">' + steps(task) + progress + pausePanel(task) + unverified +(task.error ? '<p class="form-error">' + esc(task.error) + '</p>' : '') +
     (blocked ? '<p class="note">' + esc(recovery) + '</p>' + button('Diagnostic local', 'diagnostics', 'check') +
       (task.developer ? button('Configurer le développeur', 'agent', 'users', 'secondary', task.developer) : '') +
       (task.repos?.length ? button('Configurer les tests', 'repo-test', 'check', 'secondary', task.repos[0]) : '') : '') +
