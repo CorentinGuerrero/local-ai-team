@@ -360,7 +360,7 @@ const getState = () => state;
 // A loopback link is useless to someone away from the server: without a public URL, send none.
 const notify = createNotifier({ baseUrl: auth.serverMode ? auth.publicUrl : 'http://127.0.0.1:' + port });
 const { projectNotes, memoryContext, mergeTrace, addJournal, addLessons, journalEntry, reviewLessons } = createProjectMemory({ notify, getState, commit, belongs, memory, now, localStamp, memoryPath, journalPath, searchArchive: store.searchArchive });
-const { startTask, compareTask, executeTask, sendTask, prepareGithubCorrection, addressReview, requestReview } = createMissions({
+const { startTask, compareTask, executeTask, sendTask, prepareGithubCorrection, addressReview, requestReview, continueLoops } = createMissions({
   getState, commit, belongs, now, clean, required, modelName, scopedRepos, activeTask, issueVersion, nextQueueOrder, drainQueue,
   taskUpdate, memoryContext, mergeTrace, addJournal, addLessons, journalEntry, releaseRevisions, missionDir, revisionsDir, intakeDir, testDir,
   reserveReviewer, releaseReviewer,
@@ -428,7 +428,7 @@ const { memoryImport, lessonReview, ...memoryRoutes } = memoryActions({ clean, r
 const devActions = {
   ...setupActions({ getState, belongs, prepareTeam, repoTest }),
   repo, repoRemove, repoTest, repoGithub, prepareTeam, memoryImport, lessonReview, ...devAnalyses,
-  ...missionsActions({ addressReview, requestReview, clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, releaseRevisions, now, automationPolls, activeTask, scopedRepos, launch, discussionTurns, discussionBusy, discussionMessages, dispatchObjective, addJournal, criterionChecks, checkObjective, recordObjectiveResult, refreshOutcomes, startTask, compareTask, taskFromIssue, sendTask }),
+  ...missionsActions({ addressReview, requestReview, continueLoops, clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, releaseRevisions, now, automationPolls, activeTask, scopedRepos, launch, discussionTurns, discussionBusy, discussionMessages, dispatchObjective, addJournal, criterionChecks, checkObjective, recordObjectiveResult, refreshOutcomes, startTask, compareTask, taskFromIssue, sendTask }),
   ...automationActions({ commit, belongs, getState, automationPolls, configureAutomation, pollAutomation, automationAllowed, taskUpdate }),
 };
 const videos = createVideos({ data, getState, commit, announceChange, modelName, now });

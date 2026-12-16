@@ -287,7 +287,7 @@ if (args[0] === 'pr' && args[1] === 'list') {
     await update('lessonAdd', { text: 'Modifier les deux dépôts avec précaution.' });
     await update('repoTest', { id: process.env.LOCAL_AI_TEAM_REPO_web, mode: 'local', command: 'test -f README.md' });
     process.env.LOCAL_AI_TEAM_TEST_VERDICT = 'changes';
-    const { id } = await update('task', { kind: 'code', title: 'Modifier les deux dépôts', developer: developer.id, reviewer: agent,
+    const { id } = await update('task', { kind: 'code', title: 'Modifier les deux dépôts', developer: developer.id, reviewer: agent, autoFix: 'off',
       devModel: 'opus', reviewModel: 'gpt-5.4',
       ['repo:' + process.env.LOCAL_AI_TEAM_REPO_web]: 'on', ['repo:' + process.env.LOCAL_AI_TEAM_REPO_api]: 'on' });
     const getTask = current => current.tasks.find(task => task.id === id);

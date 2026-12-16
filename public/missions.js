@@ -214,6 +214,7 @@ function taskDetail(task) {
     (!isPreview && !task.objectiveId && taskState(task)[0] === 'decision' ? button('Annuler la mission', 'task-cancel', '', 'secondary', id) : '') +
     (!isPreview && task.kind === 'code' && modulesOf(view.project).includes('communication') ? '<button class="btn secondary" type="button" data-action="task-announce" data-id="' + esc(id) + '" data-announce="' + (task.announce ? 'off' : 'on') + '">' +
       (task.announced ? 'Annonce préparée' : task.announce ? 'Ne plus annoncer' : 'À annoncer') + '</button>' : '') +
+    (!isPreview && task.loopPause ? button('Continuer pour 5 boucles', 'task-continue-loops', 'play', 'primary', id) : '') +
     (retry ? button(task.retryTests ? 'Relancer les tests' : task.status === 'changes' ? 'Renvoyer au développeur' : 'Relancer', 'task-retry', 'play', 'secondary', id) : '') +
     (!isPreview && task.canCompare ? button('Comparer avec une autre équipe', 'task-compare', 'users', 'secondary', id) : '') +
     (retryWorkflow ? button('Revérifier le workflow', 'workflow-retry', 'clock', 'secondary', id) : '') +
@@ -222,12 +223,14 @@ function taskDetail(task) {
     (canPublish ? button(task.publication ? 'Reprendre la publication' : deliversLocally(task) ? 'Intégrer dans le dépôt' : 'Préparer la publication', 'task-publish', 'check', 'primary', id) : '');
   const worker = { building: task.developer, testing: task.developer, reviewing: task.reviewer }[task.status];
   const doing = { building: 'développe', testing: 'attend le résultat des tests', reviewing: 'relit les changements' }[task.status];
-  const progress = doing ? '<p class="progress-note" role="status"><span class="pulse"></span>' + esc((jobAgent(worker)?.name || 'L’équipe') + ' ' + doing + '. La page se met à jour toute seule.') + '</p>' : '';
+  const loopLabel = task.autoFix && task.loops > 0 ? 'Boucle ' + Math.min(task.loops, 5) + '/5 · ' : '';
+  const progress = doing ? '<p class="progress-note" role="status"><span class="pulse"></span>' + esc(loopLabel + (jobAgent(worker)?.name || 'L’équipe') + ' ' + doing + '. La page se met à jour toute seule.') + '</p>' : '';
+  const pause = task.loopPause ? '<p class="note question">' + esc('Pause après ' + task.loopPause.loops + ' boucles sur 5. ' + task.loopPause.text) + '</p>' : '';
   const unverified = task.status === 'ready' && task.unverified && !isPreview ? '<p class="note question">Aucun test n’a vérifié cette proposition. Configure la commande de test, puis relance la mission, ou vérifie toi-même les modifications ci-dessous.</p><div class="page-actions">' +
     (task.repos?.length ? button('Configurer les tests', 'repo-test', 'check', 'secondary', task.repos[0]) : '') + '</div>' : '';
   return (task.objectiveId ? back(detailRoute('objectif', task.objectiveId), 'Revenir à l’objectif') : back('work', 'Tous les travaux')) + heading(task.title, [label, 'Passage ' + task.attempt, task.developerModelUsed, task.reviewerModelUsed].filter(Boolean).join(' · ')) +
     (actions ? '<div class="page-actions mission-actions">' + actions + '</div>' : '') +
-    '<div class="panel task-detail">' + steps(task) + progress + unverified + (task.error ? '<p class="form-error">' + esc(task.error) + '</p>' : '') +
+    '<div class="panel task-detail">' + steps(task) + progress + pause + unverified + (task.error ? '<p class="form-error">' + esc(task.error) + '</p>' : '') +
     (blocked ? '<p class="note">' + esc(recovery) + '</p>' + button('Diagnostic local', 'diagnostics', 'check') +
       (task.developer ? button('Configurer le développeur', 'agent', 'users', 'secondary', task.developer) : '') +
       (task.repos?.length ? button('Configurer les tests', 'repo-test', 'check', 'secondary', task.repos[0]) : '') : '') +

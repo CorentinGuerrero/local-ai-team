@@ -1,7 +1,7 @@
 import { hasClosedPull, isMerged } from '../dev/delivery.mjs';
 import { openPullRequests, remoteGithub, readIssue } from '../dev/github.mjs';
 
-export function missionsActions({ addressReview, requestReview, clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, releaseRevisions, now, automationPolls, activeTask, scopedRepos, launch, discussionTurns, discussionBusy, discussionMessages, dispatchObjective, addJournal, criterionChecks, checkObjective, recordObjectiveResult, refreshOutcomes, startTask, compareTask, taskFromIssue, sendTask }) {
+export function missionsActions({ addressReview, requestReview, continueLoops, clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, releaseRevisions, now, automationPolls, activeTask, scopedRepos, launch, discussionTurns, discussionBusy, discussionMessages, dispatchObjective, addJournal, criterionChecks, checkObjective, recordObjectiveResult, refreshOutcomes, startTask, compareTask, taskFromIssue, sendTask }) {
   return {
     objective({ input, reply, project, projectId, id, agent }) {
       const fromDiscussion = input.action === 'discussionDeliver';
@@ -129,6 +129,9 @@ export function missionsActions({ addressReview, requestReview, clean, required,
     },
     taskAddressReview({ reply, project, projectId, id }) {
       return reply(200, { id: addressReview(project, belongs(getState().tasks, id, projectId)) });
+    },
+    taskContinueLoops({ reply, project, projectId, id }) {
+      return reply(200, { id: continueLoops(project, belongs(getState().tasks, id, projectId)) });
     },
     taskRequestReview({ reply, project, projectId, id }) {
       return reply(200, { id: requestReview(project, belongs(getState().tasks, id, projectId)) });

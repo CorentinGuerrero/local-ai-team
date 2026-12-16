@@ -9,6 +9,7 @@ import { isMerged, modifiesCI } from './delivery.mjs';
 import { verifyPatch } from './containers.mjs';
 import { develop, escalatedTimeout, nextTimeoutBoost, resolveDevelopment, review, usesNativeDevelopment } from './development.mjs';
 import { checkoutPull } from './review-context.mjs';
+import { autoFixEnabled, nextStep, pauseSummary, recordCorrection } from './correction-loops.mjs';
 import { checkoutBranch, diffBytes, maxDiffBytes, prepareRevision, repoBase, revisionPattern } from './git.mjs';
 import { checkoutIssue, commentOnPull, commitChecks, fetchPullRequest, markPullReady, matchesWorkflowIssue, postPullReview, publishDraft, pullHeadAfter, publishReview, pullBranch, requirePrivateGithubRepo, readIssue, updatePullBranch } from './github.mjs';
 
@@ -70,8 +71,13 @@ export function createMissions(/** @type {import('../core/types.mjs').ServiceCon
       objectiveId: previous?.objectiveId || objective?.id,
       reviewer: reviewer.id, developer: developer?.id, repos: repos.map(repo => repo.id), number,
       reviewModel, devModel, reviewerModelUsed: lead.model, developerModelUsed: dev?.model,
-      autoFix: previous?.autoFix ?? original?.autoFix ?? input.autoFix === 'on',
+      autoFix: previous?.autoFix ?? original?.autoFix ?? autoFixEnabled(input),
       autoFixUsed: previous?.autoFixUsed || false,
+      loops: previous?.loops || 0,
+      loopSeries: previous?.loopSeries || 0,
+      loopLog: previous?.loopLog || [],
+      loopLogged: previous?.loopLogged,
+      loopPause: undefined,
       memoryUsed: previous?.memoryUsed,
       correctionsRequested: previous?.correctionsRequested,
       reviewRemarks: previous?.reviewRemarks,
@@ -474,15 +480,18 @@ export function createMissions(/** @type {import('../core/types.mjs').ServiceCon
     const unverified = status === 'ready' && patches.some(patch => !tests.some(test => test.sha === patch.sha && test.state === 'passed'));
     const retryTests = result.verdict === 'ready' && failedTests.length > 0 && failedTests.every(test => test.infrastructure);
     const rounds = task.fixRounds || 0;
-    // On a PR opened first, an approval that still carries suggestions or line remarks gets one
-    // suggestions pass before a person reviews it if the workflow asks for it, within the same budget of correction passes.
-    const polishing = Boolean(getState().projects.find(item => item.id === project.id)?.autonomy?.polish) && pullFirst && status === 'ready' && task.autoFix && !task.suggestionsRound && rounds < maxPullRounds &&
-      (result.suggestions?.length > 0 || result.comments?.length > 0);
+    // The tech lead's approval ends the corrections at once: suggestions never trigger another pass.
     // A correction whose tests fail is not pushed, but it still belongs to the PR and its budget of passes.
     const onPull = pullFirst || Boolean(task.publication?.early);
-    const correcting = polishing || (status === 'changes' && !retryTests && task.autoFix && (onPull ? rounds < maxPullRounds : !task.autoFixUsed));
-    const pullOutcome = pullUrl ? await reviewOnPull(task, pullUrl, patches[0], result, status === 'ready' && !polishing, reviewer, unverified) : null;
-    taskUpdate(task.id, { review: result, status, retryTests, unverified, candidate: randomUUID(), step: null, pendingReview: null,
+    const loops = task.loops || 0;
+    const step = nextStep({ status, autoFix: task.autoFix, retryTests, loops });
+    const correcting = step === 'correct';
+    // Each correction of the series keeps a short account of its work, given back when the series pauses.
+    // A new review of the same commit (after a pause or a restart) is not a new correction: it is recorded once.
+    const { loopLog, loopLogged } = recordCorrection(task, plan.summary, patches.map(patch => patch.sha).join(','));
+    const loopPause = step === 'pause' ? pauseSummary({ ...task, loopLog }, result) : undefined;
+    const pullOutcome = pullUrl ? await reviewOnPull(task, pullUrl, patches[0], result, status === 'ready', reviewer, unverified) : null;
+    taskUpdate(task.id, { review: result, status, retryTests, unverified, candidate: randomUUID(), step: null, pendingReview: null, loopPause, loopLog, loopLogged,
       ...(previousApproval ? {} : { reviewed: patches.map(({ id, sha, base }) => ({ id, sha, base })) }) });
     if (opened?.blocked) {
       commit(next => {
@@ -493,7 +502,6 @@ export function createMissions(/** @type {import('../core/types.mjs').ServiceCon
     }
     if (pullUrl) {
       const detail = pullOutcome?.error ? 'Revue non publiée sur la PR : ' + pullOutcome.error
-        : polishing ? 'Le tech lead a validé la PR avec des suggestions. Le développeur les traite avant ta revue.'
         : status === 'ready' && unverified ? 'Le tech lead a validé la PR, mais aucun test ne l’a vérifiée : elle reste en brouillon. Vérifie-la avant de fusionner.'
         : status === 'ready' ? 'Le tech lead a validé la PR : elle est prête pour ta revue.'
         : correcting ? 'Le tech lead demande des corrections sur la PR. Le développeur les prépare.'
@@ -545,7 +553,7 @@ export function createMissions(/** @type {import('../core/types.mjs').ServiceCon
     }
     if (correcting) {
       const current = getState().tasks.find(item => item.id === task.id);
-      startTask(project, {}, { ...current, autoFixUsed: true, fixRounds: rounds + 1, suggestionsRound: current.suggestionsRound || polishing });
+      startTask(project, {}, { ...current, autoFixUsed: true, fixRounds: rounds + 1, loops: loops + 1 });
     }
   }
 
@@ -782,6 +790,13 @@ export function createMissions(/** @type {import('../core/types.mjs').ServiceCon
     // Asked by a person, the pass gets a fresh budget of correction passes, e.g. if its tests fail.
     return startTask(project, {}, { ...task, review, tests, manualPull: true, fixRounds: 0, interventions: (task.interventions || 0) + 1 });
   }
+  // After a pause, a person starts a new series of loops. All the work done so far is kept.
+  function continueLoops(project, task) {
+    if (!task?.loopPause || task.status !== 'changes') throw new Error('Aucune pause de correction à reprendre.');
+    const { review, tests } = lastReview(task);
+    return startTask(project, {}, { ...task, review, tests, loops: 1, loopLog: [], fixRounds: 0, loopSeries: (task.loopSeries || 0) + 1,
+      interventions: (task.interventions || 0) + 1 });
+  }
   // Has the tech lead review the commit currently on the PR again, without a new development pass.
   function requestReview(project, task) {
     openPullTask(task);
@@ -801,7 +816,7 @@ export function createMissions(/** @type {import('../core/types.mjs').ServiceCon
     return task.id;
   }
 
-  return { startTask, compareTask, executeTask, sendTask, prepareGithubCorrection, addressReview, requestReview };
+  return { startTask, compareTask, executeTask, sendTask, prepareGithubCorrection, addressReview, requestReview, continueLoops };
 }
 
 export function canCompareTask(task) {

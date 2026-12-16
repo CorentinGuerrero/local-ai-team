@@ -503,6 +503,12 @@ document.addEventListener('click', async event => {
       await refresh();
       toast(action === 'task-address-review' ? 'Remarques envoyées au développeur. Sa correction arrivera sur la PR.' : 'Revue redemandée au tech lead. Elle sera publiée sur la PR.');
     }
+    else if (action === 'task-continue-loops') {
+      target.disabled = true;
+      await api({ action: 'taskContinueLoops', id, project: view.project.id });
+      await refresh();
+      toast('Nouvelle série de 5 boucles lancée. Le travail réalisé est conservé.');
+    }
     else if (action === 'schedule-now' || action === 'task-retry') {
       target.disabled = true;
       const result = await api({ action: action === 'schedule-now' ? 'scheduleNow' : 'taskRetry', id, project: view.project.id });

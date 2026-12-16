@@ -513,8 +513,6 @@ function openForm(action, id) {
           (data.repos?.includes(repo.id) ? ' checked' : '') + '> ' + esc(repo.name) + '</label>').join('') + '</fieldset>' +
         field('dailyCalls', 'Réserver une part de ton quota · appels par jour au plus pour ce projet', view.project.budget?.dailyCalls ?? '', { type: 'number', required: false, placeholder: 'Sans limite' }) +
         '<p class="note">Utile si tu utilises aussi tes CLI à la main ou sur d’autres projets. Ollama en local n’est pas compté. Quand un CLI atteint la limite de ton abonnement, son moteur se met en pause jusqu’au reset et les missions reprennent ensuite.</p>' +
-        '<label class="check-field"><input name="polish" type="checkbox"' + (data.polish ? ' checked' : '') +
-        '> Faire traiter automatiquement les suggestions d’une PR validée (un développement et une revue de plus)</label>' +
         '<label class="check-field"><input name="repairGithub" type="checkbox"' + (data.repairGithub ? ' checked' : '') +
         '> Autoriser une correction sur la même PR après un échec CI ou une demande de corrections</label>' +
         '<label class="check-field"><input name="confirmMerge" type="checkbox"> J’autorise le merge autonome après la CI et les règles GitHub.</label>',
@@ -748,7 +746,7 @@ function openTaskForm(kind, id) {
       '<div class="form-grid">' + select('developer', 'Développeur', allAgents, dev.id) + select('reviewer', 'Relecteur', allAgents, lead.id) + '</div>' +
       '<div class="form-grid">' + modelField('devModel', 'Modèle du développeur', '', 'developer', dev.id) +
       modelField('reviewModel', 'Modèle du relecteur', '', 'reviewer', lead.id) + '</div>' +
-      '<label class="check-field"><input name="autoFix" type="checkbox"> Autoriser un aller-retour de correction automatique</label>'
+      '<label class="check-field"><input type="hidden" name="autoFix" value="off"><input name="autoFix" type="checkbox" value="on" checked> Corrections automatiques (pause toutes les 5 boucles)</label>'
     : repository + '<div class="form-fields" data-pull-requests></div>' +
       select('reviewer', 'Relecteur', allAgents, lead.id) + modelField('reviewModel', 'Modèle du relecteur', '', 'reviewer', lead.id);
   show(kind === 'issue' ? 'Développer depuis une issue' : code ? 'Nouvelle mission de code' : 'Relire une PR GitHub',
