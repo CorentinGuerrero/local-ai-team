@@ -14,6 +14,11 @@ const python = join(engine, 'venv', 'bin', 'python');
 // Délai maximal global (secondes) : au-delà, une commande est tuée et le script sort avec un code non nul.
 const limit = Number(process.env.LOCAL_AI_TEAM_VIDEO_SETUP_TIMEOUT) > 0 ? Number(process.env.LOCAL_AI_TEAM_VIDEO_SETUP_TIMEOUT) : 1500;
 const deadline = Date.now() + limit * 1000;
+// Échéance externe : couvre aussi les opérations de fichiers (lecture bloquée sur le volume).
+setTimeout(() => {
+  console.error('Installation vidéo : délai de ' + limit + ' s dépassé.');
+  process.exit(1);
+}, limit * 1000).unref();
 const run = (file, args, options = { stdio: 'inherit' }) => {
   const left = deadline - Date.now();
   if (left <= 0) throw new Error('Installation vidéo : délai de ' + limit + ' s dépassé.');

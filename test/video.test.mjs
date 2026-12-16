@@ -46,6 +46,25 @@ test('video setup exits non-zero when ffmpeg itself hangs', async t => {
   assert.ok(Date.now() - started < 20000);
 });
 
+test('video setup exits non-zero when a file read hangs', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'setup-video-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const bin = join(dir, 'bin');
+  const assets = join(dir, 'engine', 'assets');
+  await mkdir(bin);
+  await mkdir(assets, { recursive: true });
+  await writeFile(join(bin, 'ffmpeg'), '#!/bin/sh\necho " V....D libx264"\n', { mode: 0o755 });
+  await writeFile(join(bin, 'uv'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  assert.equal(spawnSync('mkfifo', [join(assets, 'manrope.ttf')]).status, 0);
+  const script = fileURLToPath(new URL('../scripts/setup-video.mjs', import.meta.url));
+  const env = { ...process.env, PATH: bin + ':' + process.env.PATH, LOCAL_AI_TEAM_VIDEO_ENGINE: join(dir, 'engine'), LOCAL_AI_TEAM_VIDEO_SETUP_TIMEOUT: '1' };
+  const started = Date.now();
+  const hung = spawnSync(process.execPath, [script, '--auto'], { env, encoding: 'utf8', timeout: 20000 });
+  assert.equal(hung.status, 1);
+  assert.match(hung.stderr, /délai de 1 s dépassé/);
+  assert.ok(Date.now() - started < 20000);
+});
+
 const project = { id: 'p', modules: ['communication'], name: 'Équipe', brand: { mode: 'manual' } };
 const text = 'Page blanche ?\nJe teste une voix.\nNous avons 6 voix.\nOn essaie ?';
 const agent = { id: 'a', project: 'p', capabilities: ['posts'], model: 'initial' };
