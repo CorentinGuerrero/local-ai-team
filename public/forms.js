@@ -1,6 +1,6 @@
 import { deckPanel, deliversLocally, visualTools } from './ui.js';
 import { brandReady } from './ui.js';
-import { detailRoute, discussionTurns } from './missions.js';
+import { detailRoute, discussionTurns, intakeField } from './missions.js';
 import { api, button, byId, chip, dateLabel, filesPanel, scriptPanel, memoryPanel, prose, quotaNote, days, dialog, engines, esc, icon, isPreview, items, jobAgent, modelSuggestions, modes, removeButton, roleScripts, route, hasDev, moduleLabels, modulesOf, view } from './ui.js';
 
 const field = (name, label, value = '', { placeholder = '', required = true, type = 'text' } = {}) =>
@@ -84,7 +84,8 @@ function show(title, subtitle, body, form = null) {
   if (!dialog.open) dialog.showModal();
 }
 /** Takeover checkbox for the chosen repo; same rule as `takeoverLabel` on the server. */
-function takeoverField(config, repoId) {
+function takeoverField(config, repoId, key = view.activeForm?.id) {
+  if (config?.issueSource === 'unassigned') return intakeField(repoId, key);
   const label = typeof config?.label === 'string' ? config.label.trim() : '';
   const eligible = ['draft', 'merge'].includes(config?.mode) && !config.paused && config.repos?.includes(repoId) && label && label.toLowerCase() !== 'atelier-proposal';
   return eligible ? '<label class="check-field"><input name="takeover" type="checkbox" checked> Confier l’issue à l’équipe : le label « ' + esc(label) + ' » sera appliqué.</label>' :
@@ -518,6 +519,7 @@ function openForm(action, id) {
         '<fieldset class="task-repos"><legend>Dépôts autorisés</legend>' + items('repos').map(repo =>
           '<label class="check-field"><input name="repo:' + esc(repo.id) + '" type="checkbox"' +
           (data.repos?.includes(repo.id) ? ' checked' : '') + '> ' + esc(repo.name) + '</label>').join('') + '</fieldset>' +
+        select('maxCorrections', 'Boucles avant intervention', [0, 1, 2, 3, 4, 5].map(n => [String(n), n ? String(n) : '0 (manuel)']), Math.min(5, view.project.maxCorrections ?? 5)) +
         field('dailyCalls', 'Réserver une part de ton quota · appels par jour au plus pour ce projet', view.project.budget?.dailyCalls ?? '', { type: 'number', required: false, placeholder: 'Sans limite' }) +
         '<p class="note">Utile si tu utilises aussi tes CLI à la main ou sur d’autres projets. Ollama en local n’est pas compté. Quand un CLI atteint la limite de ton abonnement, son moteur se met en pause jusqu’au reset et les missions reprennent ensuite.</p>' +
         '<label class="check-field"><input name="polish" type="checkbox"' + (data.polish ? ' checked' : '') +
@@ -571,6 +573,11 @@ function openForm(action, id) {
     case 'task-issue':
       openTaskForm(action.slice(5), id);
       break;
+    case 'task-new-cycle':
+      show('Autoriser un nouveau cycle', 'Le développeur reprend le travail conservé et la dernière revue, avec un nouveau budget d’allers-retours.',
+        area('instructions', 'Consignes complémentaires (facultatif)', '', 'Ce qu’il faut privilégier, abandonner ou préciser', 2000),
+        { action: 'taskNewCycle', id, submit: 'Lancer un nouveau cycle' });
+      break;
     case 'task-compare': {
       const task = items('tasks').find(item => item.id === id);
       if (!task) return;
@@ -620,16 +627,20 @@ function openForm(action, id) {
       const repos = items('repos').filter(repo => repo.path);
       if (!proposal || !repos.length) return;
       const pending = proposal.issue;
+      const config = view.project.autonomy;
+      const resumeLabel = pending?.label && config?.issueSource !== 'unassigned' &&
+        ['draft', 'merge'].includes(config?.mode) && !config.paused &&
+        config.repos?.includes(pending.repo) && config.label === pending.label;
       show(pending ? 'Reprendre la création de l’issue' : 'Créer une issue GitHub', 'Vérifie le dépôt et le texte de la proposition avant publication.',
         (pending ? '<p>' + esc(repos.find(repo => repo.id === pending.repo)?.name || pending.origin) + '</p>' :
           select('repo', 'Dépôt', repos.map(repo => [repo.id, repo.name]), repos[0].id)) +
         '<label>Titre<input name="title" value="' + esc(pending?.title || proposal.title) + '" required' + (pending ? ' readonly' : '') + '></label>' +
         '<label>Description<textarea name="text" rows="8" maxlength="16000" required' + (pending ? ' readonly' : '') + '>' +
         esc(pending?.text || proposal.text.slice(0, 16000)) + '</textarea></label>' +
-        '<label class="check-field"><input name="approved" type="checkbox" required> J’autorise la création de cette issue sur GitHub.</label>' +
-        (pending?.url ? '<p class="form-error">L’issue existe déjà sur GitHub : ' + (pending.label ? 'seule l’application du label « ' + esc(pending.label) + ' » sera relancée.' : 'seule la fin de la publication sera relancée.') + '</p>' :
-          '<div id="takeover-field">' + takeoverField(view.project.autonomy, pending?.repo || repos[0].id) + '</div>'),
-        { action: 'publishIssue', id, ...(pending ? { repo: pending.repo } : {}), submit: pending?.url ? (pending.label ? 'Appliquer le label' : 'Terminer') : 'Créer l’issue' });
+        '<label class="check-field"><input name="approved" type="checkbox" required> ' + (pending?.url ? 'J’autorise la reprise de cette publication.' : 'J’autorise la création de cette issue sur GitHub.') + '</label>' +
+        (pending?.url ? '<p class="form-error">L’issue existe déjà sur GitHub : ' + (resumeLabel ? 'seule l’application du label « ' + esc(pending.label) + ' » sera relancée.' : 'la publication sera terminée sans réappliquer le label.') + '</p>' :
+          '<div data-intake-field id="takeover-field">' + takeoverField(view.project.autonomy, pending?.repo || repos[0].id, id) + '</div>'),
+        { action: 'publishIssue', id, ...(pending ? { repo: pending.repo } : {}), submit: pending?.url ? (resumeLabel ? 'Appliquer le label' : 'Terminer') : 'Créer l’issue' });
       break;
     }
     case 'dismiss': {
@@ -757,7 +768,7 @@ function openTaskForm(kind, id) {
       '<div class="form-grid">' + select('developer', 'Développeur', allAgents, dev.id) + select('reviewer', 'Relecteur', allAgents, lead.id) + '</div>' +
       '<div class="form-grid">' + modelField('devModel', 'Modèle du développeur', '', 'developer', dev.id) +
       modelField('reviewModel', 'Modèle du relecteur', '', 'reviewer', lead.id) + '</div>' +
-      '<label class="check-field"><input name="autoFix" type="checkbox"> Autoriser un aller-retour de correction automatique</label>'
+      select('autoFix', 'Corrections demandées par le Tech Lead', [['on', 'Automatiques selon la limite du projet'], ['off', 'Attendre mon intervention']], 'on')
     : repository + '<div class="form-fields" data-pull-requests></div>' +
       select('reviewer', 'Relecteur', allAgents, lead.id) + modelField('reviewModel', 'Modèle du relecteur', '', 'reviewer', lead.id);
   show(kind === 'issue' ? 'Développer depuis une issue' : code ? 'Nouvelle mission de code' : 'Relire une PR GitHub',

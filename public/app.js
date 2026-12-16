@@ -3,7 +3,7 @@ import { coverOf, showBrand, showVisual } from './visual.js';
 import { firstVisit, otherPage, overview, sidebar, topbar } from './dashboard.js';
 import { area, detail, discussionRepoField, discussionTeamFields, field, loadPullRequests, modelField, modelOptions, openForm, select, show, takeoverField, toggleManualPullNumber, videoSceneFields, voiceSample, showVideoEditor } from './forms.js';
 import { memoryPage } from './memory-view.js';
-import { detailRoute, discussionDrafts, discussionPage, objectivePage, taskDetail } from './missions.js';
+import { detailRoute, discussionDrafts, discussionPage, intakeDeclined, intakeField, objectivePage, taskDetail } from './missions.js';
 import { api, button, engines, pageAliases, byId, dialog, esc, heading, icon, isPreview, items, jobAgent, pages, paint, pageGroups, workspaceRoute, workspaceById, hasDev, responseBody, roleScripts, route, testScripts, toast, view } from './ui.js';
 
 /** Paints the slides named by "run:<id>:<format>" or "inbox:<id>:<format>". */
@@ -473,9 +473,11 @@ document.addEventListener('click', async event => {
     }
     else if (action === 'discussion-issue') {
       const { status, issue } = target.dataset;
+      const intake = target.closest('.discussion-issue').querySelector('[name="intake"]');
       target.disabled = true;
       try {
-        await api({ action: 'discussionIssue', project: view.project.id, id, issue, status });
+        await api({ action: 'discussionIssue', project: view.project.id, id, issue, status,
+          ...(status === 'publish' && intake ? { intake: intake.checked ? 'on' : 'off' } : {}) });
       } finally {
         await refresh();
       }
@@ -502,6 +504,18 @@ document.addEventListener('click', async event => {
       await api({ action: action === 'task-address-review' ? 'taskAddressReview' : 'taskRequestReview', id, project: view.project.id });
       await refresh();
       toast(action === 'task-address-review' ? 'Remarques envoyées au développeur. Sa correction arrivera sur la PR.' : 'Revue redemandée au tech lead. Elle sera publiée sur la PR.');
+    }
+    else if (action === 'task-stop') {
+      target.disabled = true;
+      await api({ action: 'taskStop', id, project: view.project.id });
+      await refresh();
+      toast('Mission arrêtée. Le travail réalisé est conservé.');
+    }
+    else if (action === 'task-continue') {
+      target.disabled = true;
+      await api({ action: 'taskContinue', id, project: view.project.id });
+      await refresh();
+      toast('Nouvelle série lancée : le développeur reprend le travail.');
     }
     else if (action === 'schedule-now' || action === 'task-retry') {
       target.disabled = true;
@@ -583,6 +597,11 @@ async function saveIssueDecision(control) {
   }
 }
 document.addEventListener('change', async event => {
+  const intake = event.target.dataset?.intake;
+  if (intake) intakeDeclined[event.target.checked ? 'delete' : 'add'](intake);
+  if (view.activeForm?.action === 'publishIssue' && event.target.name === 'repo') {
+    event.target.form.querySelector('[data-intake-field]').innerHTML = intakeField(event.target.value, view.activeForm.id);
+  }
   if (view.activeForm?.action === 'videoPlan' && ['sourceMode', 'motionMode'].includes(event.target.name)) {
     const form = event.target.form;
     const creative = form.elements.sourceMode?.value === 'creative';
@@ -846,6 +865,8 @@ document.addEventListener('submit', async event => {
   try {
     const { pullRequest, ...values } = Object.fromEntries(new FormData(form));
     if (config.action === 'videoPlan') submit.textContent = 'Préparation en cours…';
+    // An unticked box is absent from the form data: publishing without the workflow is an explicit choice.
+    if (config.action === 'publishIssue' && form.elements.intake) values.intake = form.elements.intake.checked ? 'on' : 'off';
     if (config.action === 'videoRender') {
       values.scenes = [...form.querySelectorAll('.video-scene')].map(row => {
         const style = row.querySelector('[name="sceneStyle"]').value;

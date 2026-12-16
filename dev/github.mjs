@@ -176,6 +176,33 @@ export async function publishIssue(proposal, pending, labels = []) {
   return result.html_url;
 }
 
+/**
+ * How the project's workflow would take an issue of this repository, or null when it would not.
+ * A null label means the workflow takes open, unassigned issues instead of labelled ones.
+ */
+export function issueIntake(project, repoId) {
+  const config = project.autonomy;
+  if (!['draft', 'merge'].includes(config?.mode) || !config.repos.includes(repoId)) return null;
+  return { label: config.issueSource === 'unassigned' ? null : config.label };
+}
+
+/**
+ * Publishes an issue the person validated. `choice` is 'on' to hand it to the team, 'off' to keep it out
+ * of the workflow, and absent for clients that do not offer the choice.
+ */
+export async function publishWithIntake(project, repoId, proposal, pending, choice, labels = []) {
+  const available = issueIntake(project, repoId);
+  const intake = choice === 'on' ? available : null;
+  if (choice === 'on' && !intake) throw new Error('La prise en charge automatique n’est plus disponible pour ce dépôt.');
+  // Without a required label, only the proposal label keeps an open, unassigned issue out of the workflow.
+  if (available && !available.label) labels = choice === 'on' ? [] : choice === 'off' ? [proposalLabel] : labels;
+  if (labels.includes(proposalLabel)) await ensureLabel(pending.origin, proposalLabel, 'Proposition retenue dans Local AI Team.');
+  const url = await publishIssue(proposal, pending, labels);
+  // Added after creation, so that a retry which finds the issue already published still labels it.
+  if (intake?.label) await labelIssue(pending.origin, Number(url.split('/').pop()), intake.label);
+  return url;
+}
+
 /** Creates a GitHub release; the tag is created on the default branch when it does not exist yet. */
 export async function createRelease(origin, { tag, name, body }) {
   const result = await githubJson('repos/' + origin + '/releases', { input: { tag_name: tag, name, body } });

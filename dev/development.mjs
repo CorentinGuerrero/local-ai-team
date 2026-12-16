@@ -413,8 +413,10 @@ async function invokeCodex(developer, prompt, path, temporary) {
 // "explore" asks to read more of the repository before deciding; it is never a final verdict.
 const reviewSchema = verdicts => {
   const explore = verdicts.includes('explore');
-  return { type: 'object', additionalProperties: false, required: ['verdict', 'comment', 'comments', 'suggestions', 'lessons', ...(explore ? ['requests'] : [])], properties: {
+  return { type: 'object', additionalProperties: false, required: ['verdict', 'comment', 'comments', 'suggestions', 'blockers', 'lessons', ...(explore ? ['requests'] : [])], properties: {
     verdict: { type: 'string', enum: verdicts }, comment: { type: 'string' }, suggestions: { type: 'array', items: { type: 'string' } },
+    blockers: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'status', 'text'],
+      properties: { id: { type: 'string' }, status: { type: 'string', enum: ['new', 'persisting', 'resolved'] }, text: { type: 'string' } } } },
     comments: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['path', 'line', 'body'],
       properties: { path: { type: 'string' }, line: { type: 'integer' }, body: { type: 'string' } } } },
     lessons: { type: 'array', items: { type: 'string' } },
@@ -440,7 +442,7 @@ export async function review(task, reviewer, patches) {
   const lead = context.targeted && reviewer.cli === 'claude' && /opus/i.test(reviewer.model || '') ? { ...reviewer, model: 'sonnet' } : reviewer;
   const trail = [];
   const exploration = explore => explore
-    ? 'Pour lire le reste avant de conclure, réponds {"verdict":"explore","comment":"","comments":[],"suggestions":[],"lessons":[],"requests":[{"tool":"read","repo":"nom du dépôt","path":"fichier","query":"","line":1},{"tool":"search","repo":"nom du dépôt","path":"","query":"texte exact","line":1},{"tool":"list","repo":"nom du dépôt","path":"","query":"extrait de chemin","line":1}]}, avec toutes tes demandes utiles en une fois (' + context.requests + ' au plus), en ciblant les lignes utiles. Étapes de lecture restantes : ' + explore + '. Si tu as assez d’éléments, réponds avec ta conclusion et requests vide.'
+    ? 'Pour lire le reste avant de conclure, réponds {"verdict":"explore","comment":"","comments":[],"suggestions":[],"blockers":[],"lessons":[],"requests":[{"tool":"read","repo":"nom du dépôt","path":"fichier","query":"","line":1},{"tool":"search","repo":"nom du dépôt","path":"","query":"texte exact","line":1},{"tool":"list","repo":"nom du dépôt","path":"","query":"extrait de chemin","line":1}]}, avec toutes tes demandes utiles en une fois (' + context.requests + ' au plus), en ciblant les lignes utiles. Étapes de lecture restantes : ' + explore + '. Si tu as assez d’éléments, réponds avec ta conclusion et requests vide.'
     : 'Aucune lecture supplémentaire n’est possible : réponds avec ta conclusion, ready ou changes.';
   const schema = explore => reviewSchema(explore ? ['ready', 'changes', 'explore'] : ['ready', 'changes']);
   const ask = (explore, conversation) => runPrompt(lead, [
@@ -450,9 +452,11 @@ export async function review(task, reviewer, patches) {
     'Fonde tes constats sur les éléments fournis. Vérifie dans les sources fournies ou lues avant de conclure : appelants, code voisin, conventions, configuration. Ne demande à personne de vérifier ce que tu peux lire toi-même. Si une source utile reste inaccessible, indique précisément quoi vérifier. Pour les tests, seuls les résultats structurés pour le commit relu font foi. Si la description évoque un ancien échec, utilise le résultat structuré correspondant au SHA. Sans résultat pour ce SHA, indique « Aucun résultat de test fourni » seulement si cela compte pour la validation. N’attribue pas un échec de configuration au diff. ' + lessonHint,
     'Dans dépôts, tu as pour chaque dépôt, au commit relu, l’arborescence, la configuration et les fichiers qui citent les fichiers modifiés. Le diff est élargi autour des changements. Si la CI d’un workflow fourni exécute déjà une commande, ne réclame pas son résultat.',
     context.targeted ? 'Seconde revue : le diff fourni est celui des changements depuis le commit déjà relu, et modifiés liste tous les fichiers de la proposition. Vérifie d’abord que chaque point de revuePrécédente est corrigé, puis cherche les régressions que la correction introduit. Lis les fichiers si la correction peut affecter le reste.' : '',
+    'Dans blockers, liste les points bloquants, un par problème, en une phrase chacun : {"id":"","status":"new","text":"…"}. Dès la première relecture, relève-les tous en une fois au lieu de les distiller. Pour chaque entrée de pointsOuverts, reprends son id et indique status "resolved" si elle est corrigée ou "persisting" sinon. Un problème absent de pointsOuverts a un id vide et le status "new".',
     skillPrompt(lead, 'review'),
     exploration(explore),
     brief(task, lead, { descriptionPR: task.pull?.body, retoursGitHub: task.githubFeedback, tests: task.tests || [],
+      ...(task.openPoints?.length ? { pointsOuverts: task.openPoints } : {}),
       ...(context.targeted ? { revuePrécédente: { review: task.feedback.review, remarksByLine: task.feedback.remarksByLine, suggestions: task.feedback.suggestions } } : {}),
       dépôts: context.overview, lectures: trail, modifications: context.changes }),
   ].filter(Boolean).join('\n\n'), { schema: schema(explore), conversation });
@@ -488,7 +492,9 @@ export async function review(task, reviewer, patches) {
   if (!['ready', 'changes'].includes(result?.verdict) || typeof result.comment !== 'string' || !result.comment.trim()) throw new Error('Le résultat de revue ne correspond pas au format attendu.');
   const suggestions = Array.isArray(result.suggestions) ? result.suggestions.filter(item => typeof item === 'string' && item.trim())
     .map(item => item.replace(/\s+/g, ' ').trim().slice(0, 500)).slice(0, 10) : [];
-  return { verdict: result.verdict, comment: result.comment.trim().slice(0, 12_000), comments: cleanReviewComments(result.comments), suggestions,
+  const blockers = (Array.isArray(result.blockers) ? result.blockers : []).filter(item => typeof item?.text === 'string' && item.text.trim())
+    .map(item => ({ id: String(item.id || ''), status: String(item.status || 'new'), text: item.text.replace(/\s+/g, ' ').trim().slice(0, 500) })).slice(0, 20);
+  return { verdict: result.verdict, comment: result.comment.trim().slice(0, 12_000), comments: cleanReviewComments(result.comments), suggestions, blockers,
     lessons: cleanLessons(result.lessons), consulted: context.consulted().slice(0, 60) };
 }
 

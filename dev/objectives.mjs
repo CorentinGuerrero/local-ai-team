@@ -1,7 +1,7 @@
 import { hasDev } from '../core/project-modules.mjs';
 import { verifyMergedCriterion } from './containers.mjs';
 import { deliveryBlocked, isMerged } from './delivery.mjs';
-import { ensureLabel, issueNumber, labelIssue, proposalLabel, publishIssue, pullOutcome, readIssue, remoteGithub, takeoverLabel } from './github.mjs';
+import { ensureLabel, issueIntake, issueNumber, labelIssue, proposalLabel, publishIssue, publishWithIntake, pullOutcome, readIssue, remoteGithub, takeoverLabel } from './github.mjs';
 import { command } from '../core/process.mjs';
 
 export function createObjectives(/** @type {import('../core/types.mjs').ServiceContext} */ { getState, startTask, commit, belongs, now, required, scopedRepos, activeTask, drainQueue, nextQueueOrder, addJournal, journalEntry, testDir }) {
@@ -45,13 +45,21 @@ export function createObjectives(/** @type {import('../core/types.mjs').ServiceC
       update({ state: 'sending' });
       // Resuming after a label failure only redoes the label: the issue already exists and its URL is kept.
       if (!pending.url) {
-        pending.url = await publishIssue(proposal, pending);
-        pending.label = input.takeover === 'on' ? takeoverLabel(project, repo.id) : null;
+        const intake = input.intake ?? (input.takeover === 'on' ? 'on' : undefined);
+        const available = issueIntake(project, repo.id);
+        const label = intake === 'on' && available?.label ? takeoverLabel(project, repo.id) : null;
+        pending.url = available && !available.label
+          ? await publishWithIntake(project, repo.id, proposal, pending, intake)
+          : await publishIssue(proposal, pending);
+        pending.label = label;
+        pending.intake = Boolean(label || (intake === 'on' && available && !available.label));
       }
       // A resumed label is only applied if the current configuration still grants it.
-      if (pending.label && takeoverLabel(project, repo.id) !== pending.label) {
+      if (pending.label && (takeoverLabel(getState().projects?.find(item => item.id === project.id) ?? project, repo.id) !== pending.label ||
+        issueIntake(getState().projects?.find(item => item.id === project.id) ?? project, repo.id)?.label !== pending.label)) {
         pending.skipped = 'Label « ' + pending.label + ' » non appliqué : la prise en charge automatique a changé depuis la publication.';
         pending.label = null;
+        pending.intake = false;
       }
       update({ state: 'sending', url: pending.url, label: pending.label, skipped: pending.skipped });
       if (pending.label) {
