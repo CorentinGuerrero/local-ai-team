@@ -108,7 +108,7 @@ Dans **Communication → Publications → Créer une vidéo**, donne une idée e
 - **Montage** sur la machine du service, avec les couleurs et le logo du projet quand ils sont disponibles. Ajuste les titres et les phrases, déplace les scènes et laisse le moteur choisir les animations ou choisis-les toi-même. Écoute les extraits des six voix françaises ou sélectionne **Sans voix**. La musique est indépendante.
 - **Export** MP4 portrait 1080 × 1350 à 30 images/s avec sous-titres intégrés et fichier SRT séparé. Le minutage suit chaque scène, puis estime les intervalles des phrases longues. Limites de 9 scènes, 150 secondes et un seul rendu simultané. L’interface permet de suivre le rendu, l’annuler, le reprendre ou créer une variante. Aucune publication automatique.
 
-Pour activer le montage sur macOS ou Linux, installe `uv`, `curl` et FFmpeg avec libx264 sur la machine du service. Depuis la racine du dépôt, lance une fois `npm run video:setup`. Cette étape télécharge Python 3.12 et ses dépendances, Manrope, le modèle français Pocket TTS de Kyutai sans clonage et les voix. Recharge la page après installation. Ollama est facultatif.
+Sur un serveur déployé avec le `Dockerfile`, le montage est [déjà installé](#déployer-avec-coolify). Pour l’activer en local sur macOS ou Linux, installe `uv`, `curl` et FFmpeg avec libx264 sur la machine du service. Depuis la racine du dépôt, lance une fois `npm run video:setup`. Cette étape télécharge Python 3.12 et ses dépendances, Manrope, le modèle français Pocket TTS de Kyutai sans clonage et les voix. Recharge la page après installation. Ollama est facultatif.
 
 Le moteur est dans `video-engine/` sous le répertoire de données, configurable séparément par `LOCAL_AI_TEAM_VIDEO_ENGINE`. Les fichiers restent dans `videos/` sous le répertoire de données. Supprimer la vidéo ou son projet efface les exports associés.
 
@@ -246,6 +246,8 @@ Les sessions durent sept jours et prennent fin au redémarrage du service. Aprè
 ### Déployer avec Coolify
 
 Le `Dockerfile` installe Node 22, Git, GitHub CLI, Claude Code et Codex, et démarre en mode serveur sur `0.0.0.0:4317` sous l’utilisateur `node`. Pour n’installer que certaines CLI, change l’argument de build `AGENT_CLIS`, par exemple `@anthropic-ai/claude-code`.
+
+La création de vidéo est installée pendant la construction de l’image : FFmpeg avec libx264, `uv`, Python 3.12 et ses dépendances (PyTorch pour processeur), Manrope, le modèle Pocket TTS et les voix, dans `/opt/video-engine`. **Il ne reste rien à faire** : aucune commande à lancer ni volume à ajouter, y compris après un redéploiement. La construction a besoin d’un accès à Internet (registre Debian, `ghcr.io`, PyPI, GitHub et Hugging Face), dure plus longtemps la première fois et produit une image nettement plus lourde. Ne définis pas `LOCAL_AI_TEAM_VIDEO_ENGINE` dans Coolify. Un ancien dossier `/data/video-engine` installé à la main n’est plus utilisé et peut être supprimé.
 
 1. Crée une application depuis ce dépôt avec le build pack **Dockerfile**, le port `4317` et ton domaine en `https://`. Le proxy de Coolify fournit HTTPS.
 2. Ajoute les volumes persistants : `/data` (base, mémoire, copies Git), `/repos` (tes dépôts de travail) et `/home/node` (connexions des CLI). Sans eux, tout est perdu au redéploiement. Avec un montage de dossier de l’hôte plutôt qu’un volume, donne-le à l’UID 1000.

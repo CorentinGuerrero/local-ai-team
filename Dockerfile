@@ -18,6 +18,22 @@ RUN npm install -g $AGENT_CLIS && npm cache clean --force
 RUN git config --system credential.https://github.com.helper '!gh auth git-credential'
 
 WORKDIR /app
+
+# Moteur vidéo : FFmpeg (avec libx264), uv, Python 3.12, voix et police sont installés dans l'image.
+# Il reste hors de /data : un volume masquerait le contenu de l'image et garderait une ancienne version.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=ghcr.io/astral-sh/uv:0.9.5 /uv /usr/local/bin/uv
+ENV LOCAL_AI_TEAM_VIDEO_ENGINE=/opt/video-engine
+# Seuls ces fichiers sont copiés avant l'installation, pour la garder en cache entre deux déploiements.
+COPY scripts/setup-video.mjs scripts/
+COPY communication/video/speech.py communication/video/voices.json communication/video/
+# PyTorch sans CUDA, bytecode compilé au build (l'utilisateur node ne peut pas écrire dans le moteur).
+RUN UV_TORCH_BACKEND=cpu UV_PYTHON_PREFERENCE=only-managed UV_COMPILE_BYTECODE=1 UV_NO_CACHE=1 \
+    node scripts/setup-video.mjs \
+ && chmod -R a+rX /opt/video-engine
+
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY . .
