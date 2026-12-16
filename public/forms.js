@@ -748,7 +748,7 @@ function openTaskForm(kind, id) {
       '<div class="form-grid">' + select('developer', 'Développeur', allAgents, dev.id) + select('reviewer', 'Relecteur', allAgents, lead.id) + '</div>' +
       '<div class="form-grid">' + modelField('devModel', 'Modèle du développeur', '', 'developer', dev.id) +
       modelField('reviewModel', 'Modèle du relecteur', '', 'reviewer', lead.id) + '</div>' +
-      '<label class="check-field"><input name="autoFix" type="checkbox"> Autoriser un aller-retour de correction automatique</label>'
+      select('autoFix', 'Corrections demandées par le Tech Lead', [['on', 'Automatiques, avec un point toutes les 5 boucles'], ['off', 'Attendre mon intervention']], 'on')
     : repository + '<div class="form-fields" data-pull-requests></div>' +
       select('reviewer', 'Relecteur', allAgents, lead.id) + modelField('reviewModel', 'Modèle du relecteur', '', 'reviewer', lead.id);
   show(kind === 'issue' ? 'Développer depuis une issue' : code ? 'Nouvelle mission de code' : 'Relire une PR GitHub',
