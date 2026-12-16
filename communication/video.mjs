@@ -86,10 +86,13 @@ export function createVideos({ data, getState, commit, announceChange, modelName
   const assets = join(engine, 'assets'), python = join(engine, 'venv/bin/python');
   const folder = id => join(data, 'videos', id);
   const ready = () => existsSync(join(engine, 'ready')) && existsSync(python);
+  // Set by the Docker image, whose start installs the engine before the service listens.
+  const auto = () => process.env.LOCAL_AI_TEAM_VIDEO_AUTOINSTALL === '1';
   const jobs = new Map();
   const only = project => {
     if (!moduleEnabled(project, 'communication')) throw new Error('Active le module Communication.');
-    if (!ready()) throw new Error('Le moteur vidéo finit de s’installer. Réessaie dans quelques minutes.');
+    if (!ready()) throw new Error(auto() ? 'Le moteur vidéo finit de s’installer. Réessaie dans quelques minutes.'
+      : 'Le moteur vidéo n’est pas installé. Lance « npm run video:setup » sur la machine du service, puis recharge la page.');
   };
   function update(project, id, fields) {
     commit(next => {
@@ -215,6 +218,6 @@ export function createVideos({ data, getState, commit, announceChange, modelName
     stream.on('error', () => res.destroy());
     stream.pipe(res);
   }
-  return { actions, serve, discard, summary: () => ({ ready: ready(), voices, themes: videoThemes, animations: videoAnimations,
+  return { actions, serve, discard, summary: () => ({ ready: ready(), autoInstall: auto(), voices, themes: videoThemes, animations: videoAnimations,
     progress: Object.fromEntries([...jobs].map(([id, job]) => [id, job.progress])) }) };
 }

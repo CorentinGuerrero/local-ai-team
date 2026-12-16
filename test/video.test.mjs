@@ -87,7 +87,18 @@ test('video jobs are serialized, cancellable, and serve only finished exports fr
       await writeFile(join(cwd, 'captions.srt'), 'captions');
     } });
   const start = (voice, project = owner) => api.actions.videoRender({ project, input: { voice, scenes: localScenes(text) }, reply: (_, v) => v.id });
+  // Outside Docker nothing installs the engine: the message gives the documented command instead of asking to wait.
+  const previousAuto = process.env.LOCAL_AI_TEAM_VIDEO_AUTOINSTALL;
+  t.after(() => {
+    if (previousAuto === undefined) delete process.env.LOCAL_AI_TEAM_VIDEO_AUTOINSTALL;
+    else process.env.LOCAL_AI_TEAM_VIDEO_AUTOINSTALL = previousAuto;
+  });
+  delete process.env.LOCAL_AI_TEAM_VIDEO_AUTOINSTALL;
+  assert.throws(() => start('paul'), /npm run video:setup/);
+  assert.equal(api.summary().autoInstall, false);
+  process.env.LOCAL_AI_TEAM_VIDEO_AUTOINSTALL = '1';
   assert.throws(() => start('paul'), /finit de s’installer/);
+  assert.equal(api.summary().autoInstall, true);
   await mkdir(join(engine, 'venv/bin'), { recursive: true });
   await writeFile(join(engine, 'venv/bin/python'), '');
   await writeFile(join(engine, 'ready'), '');
