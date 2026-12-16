@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { containerEngine, verifyPatch } from '../dev/containers.mjs';
 import { develop, modelJson } from '../dev/development.mjs';
 import { checkoutBranch, githubOrigin, prepareRevision, pruneRevisions, validPath } from '../dev/git.mjs';
-import { correctionFeedback } from '../dev/github.mjs';
+import { correctionFeedback, issueNumber, takeoverLabel } from '../dev/github.mjs';
 import { createMemory } from '../core/memory.mjs';
 import { createProjectMemory } from '../core/project-memory.mjs';
 import { agentsActions } from '../routes/agents.mjs';
@@ -25,6 +25,26 @@ function developmentMemory(dir, path) {
   });
   return (files, indexByPath) => service.memoryContext('project', 'Corriger', [{ id: 'repo', name: 'Fixture' }], files, indexByPath);
 }
+
+test('takeoverLabel only applies to covered repos of active automatic workflows', () => {
+  const auto = { mode: 'draft', repos: ['web'], label: ' ready ', paused: false };
+  assert.equal(takeoverLabel({ autonomy: auto }, 'web'), 'ready');
+  assert.equal(takeoverLabel({ autonomy: { ...auto, mode: 'merge' } }, 'web'), 'ready');
+  assert.equal(takeoverLabel({ autonomy: { ...auto, mode: 'manual' } }, 'web'), null);
+  assert.equal(takeoverLabel({ autonomy: { ...auto, paused: true } }, 'web'), null);
+  assert.equal(takeoverLabel({ autonomy: auto }, 'api'), null);
+  assert.equal(takeoverLabel({ autonomy: { ...auto, label: '  ' } }, 'web'), null);
+  assert.equal(takeoverLabel({ autonomy: { ...auto, label: 'Atelier-Proposal' } }, 'web'), null);
+  assert.equal(takeoverLabel({}, 'web'), null);
+  assert.equal(takeoverLabel(undefined, 'web'), null);
+});
+
+test('issueNumber refuses URLs that do not match the repository', () => {
+  assert.equal(issueNumber('https://github.com/Acme/Web/issues/12', 'acme/web'), 12);
+  for (const url of ['https://github.com/acme/web/issues/0', 'https://github.com/acme/web/pull/3', 'https://github.com/acme/api/issues/3', '', undefined]) {
+    assert.throws(() => issueNumber(url, 'acme/web'), /ne correspond pas/);
+  }
+});
 
 test('githubOrigin accepts github.com remotes only', () => {
   assert.equal(githubOrigin('https://github.com/acme/web.git'), 'acme/web');

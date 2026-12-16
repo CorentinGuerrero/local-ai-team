@@ -5,8 +5,9 @@ import { test } from 'node:test';
 const dialogNode = { showModal() {}, querySelector: () => null };
 globalThis.document = { getElementById: id => id === 'dialog' ? dialogNode : { classList: { toggle() {} } } };
 const { view } = await import('../public/ui.js');
-const { otherPage, overview, accountsPage, decisionEntries, waitingFor } = await import('../public/dashboard.js');
-const { openForm } = await import('../public/forms.js');
+
+const { otherPage, overview, accountsPage,decisionEntries, waitingFor, weeklyReviewSection } = await import('../public/dashboard.js');
+const { openForm, takeoverField} = await import('../public/forms.js');
 const { objectivePage, taskDetail } = await import('../public/missions.js');
 
 const project = { id: 'p', name: 'Planning', modules: ['dev'], objectiveMode: 'draft' };
@@ -32,6 +33,38 @@ test('phone styles: wide content scrolls in its box, buttons wrap, headings shri
   assert.match(phone, /\.prose \.table-wrap[^{]*\{[^}]*overflow-x: auto/);
   assert.match(phone, /\.hero h1, \.studio-copy h1 \{ font-size: clamp\(26px/);
   assert.match(phone, /\.mobile-menu \{ display: grid; \}/);
+});
+
+test('the weekly review shows comparison and links, or says the data is insufficient', () => {
+  reset();
+  const items = { launched: [{ type: 'mission', id: 't1', title: 'Corriger <b>' }], merged: [], verified: [{ type: 'objective', id: 'goal', title: 'Objectif' }] };
+  view.state.reviews = { p: { enough: true, current: { launched: 1, merged: 0, verified: 1, items }, previous: { launched: 0, merged: 0, verified: 0 },
+    change: { launched: 1, merged: 0, verified: 1 }, needsAttention: [{ type: 'mission', id: 't1', title: 'Corriger <b>' }] } };
+  const html = weeklyReviewSection();
+  assert.match(html, /Bilan de la semaine/);
+  assert.match(html, /Semaine précédente : 0 · \+1/);
+  assert.match(html, /Corriger &lt;b&gt;/);
+  assert.doesNotMatch(html, /<b>/);
+  assert.match(html, /href="#[^"]*t1/);
+  assert.match(html, /href="#[^"]*goal/);
+  view.state.reviews = { p: { enough: false } };
+  assert.match(weeklyReviewSection(), /Données insuffisantes/);
+  // Stuck mission with no recent activity: still shown with its link.
+  view.state.reviews = { p: { enough: false, needsAttention: [{ type: 'mission', id: 'old1', title: 'Bloquée' }] } };
+  const stuck = weeklyReviewSection();
+  assert.match(stuck, /Données insuffisantes/);
+  assert.match(stuck, /href="#[^"]*old1/);
+  assert.match(stuck, /Demande une intervention/);
+  // Previous-week results link back to their origin, distinguished from this week.
+  const none = { launched: [], merged: [], verified: [] };
+  view.state.reviews = { p: { enough: true, current: { launched: 0, merged: 0, verified: 0, items: none },
+    previous: { launched: 0, merged: 1, verified: 0, items: { ...none, merged: [{ type: 'mission', id: 'prev1', title: 'Ancienne' }] } },
+    change: { launched: 0, merged: -1, verified: 0 }, needsAttention: [] } };
+  const previousHtml = weeklyReviewSection();
+  assert.match(previousHtml, /Semaine précédente : <a href="#[^"]*prev1[^>]*>Ancienne/);
+  assert.doesNotMatch(previousHtml, /Cette semaine :/);
+  view.state.reviews = undefined;
+  assert.equal(weeklyReviewSection(), '');
 });
 
 test('« À décider » gathers plans, missions and proposals, with quick and grouped decisions', () => {
@@ -140,6 +173,41 @@ test('objectives and code missions share Travaux, and the agent form keeps rare 
   assert.match(dialogNode.innerHTML, /value="draft" selected/);
   openForm('edit-project');
   assert.match(dialogNode.innerHTML, /name="objectiveMode"/);
+});
+
+test('the takeover checkbox follows the repo chosen in the issue form', () => {
+  reset();
+  const autonomy = { mode: 'draft', paused: false, label: 'ready', repos: ['api'] };
+  view.project = { ...project, autonomy };
+  view.state.repos.push({ id: 'api', project: 'p', name: 'acme/api', path: '/tmp/api' });
+  view.state.inbox[0] = { ...view.state.inbox[0], status: 'accepted', text: 'Texte' };
+  openForm('issue', 'i1');
+  // The first repo is not covered; the second one is.
+  assert.match(dialogNode.innerHTML, /id="takeover-field"><p class="note">Prise en charge automatique indisponible/);
+  assert.doesNotMatch(dialogNode.innerHTML, /name="takeover"/);
+  assert.match(takeoverField(autonomy, 'api'), /name="takeover" type="checkbox" checked> .*« ready »/);
+  assert.match(takeoverField(autonomy, 'web'), /indisponible/);
+  assert.match(takeoverField({ ...autonomy, mode: 'manual' }, 'api'), /indisponible/);
+  assert.match(takeoverField({ ...autonomy, paused: true }, 'api'), /indisponible/);
+  assert.match(takeoverField({ ...autonomy, label: ' ' }, 'api'), /indisponible/);
+  assert.match(takeoverField({ ...autonomy, label: 'Atelier-Proposal' }, 'api'), /indisponible/);
+  assert.match(takeoverField(undefined, 'api'), /indisponible/);
+  view.project = project;
+});
+
+test('an issue form resumed from a saved URL hides the takeover checkbox whatever its state', () => {
+  reset();
+  view.project = { ...project, autonomy: { mode: 'draft', paused: false, label: 'ready', repos: ['api'] } };
+  view.state.repos.push({ id: 'api', project: 'p', name: 'acme/api', path: '/tmp/api' });
+  for (const state of ['labelFailed', 'failed']) {
+    view.state.inbox[0] = { ...view.state.inbox[0], status: 'accepted', text: 'Texte',
+      issue: { repo: 'api', title: 'T', text: 'Texte', state, url: 'https://github.com/acme/api/issues/3', label: 'ready' } };
+    openForm('issue', 'i1');
+    assert.doesNotMatch(dialogNode.innerHTML, /name="takeover"/);
+    assert.match(dialogNode.innerHTML, /seule l’application du label « ready »/);
+    assert.match(dialogNode.innerHTML, /Appliquer le label/);
+  }
+  view.project = project;
 });
 
 test('a recent Google connection warns of the 7-day cut of apps left in Testing', () => {

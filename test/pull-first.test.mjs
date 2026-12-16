@@ -66,15 +66,16 @@ else if (['ci', 'ci-repair', 'unchecked'].includes(step) && prompt.startsWith('P
   console.log(JSON.stringify({ summary: 'Vérifié par la CI', changes: [{ ...file[0], content: '# Updated\\n' + step + '\\n' }] }));
 }
 else if (prompt.startsWith('Propose')) console.log(JSON.stringify({ summary: 'Mise à jour du README',
-  changes: [{ ...file[0], content: await broken() ? '# Broken\\n' : await repaired() ? '# Updated\\nRéparé.\\n' : prompt.includes('suggestions non bloquantes') ? '# Updated\\nCorrigé.\\nSuggestion appliquée.\\n'
+  changes: [{ ...file[0], content: await broken() ? '# Broken\\n' : await repaired() ? '# Updated\\nRéparé.\\n' : prompt.includes('suggestions non bloquantes') || prompt.includes('Ligne bienvenue') ?'# Updated\\nCorrigé.\\nSuggestion appliquée.\\n'
     : prompt.includes('Corrige la proposition existante') ? '# Updated\\nCorrigé.\\n' : '# Updated\\n' }] }));
 else if (prompt.startsWith('Tu relis')) {
   const count = Number(await fs.readFile(process.env.LOCAL_AI_TEAM_VERDICTS, 'utf8').catch(() => '0'));
   await fs.writeFile(process.env.LOCAL_AI_TEAM_VERDICTS, String(count + 1));
-  // First review: changes. Second: approved with a suggestion and a line remark. Then approved as is.
+  // First two reviews: changes (the second with a line remark). Then approved as is.
+  // Counter set to 99 by a test: approved with a suggestion, which must not start another pass.
   console.log(JSON.stringify(count === 0 ? { verdict: 'changes', comment: 'Ajouter une ligne de correction.', suggestions: [],
     comments: [{ path: 'README.md', line: 1, body: 'Titre à préciser.' }, { path: 'README.md', line: 40, body: 'Hors du diff.' }] }
-    : count === 1 ? { verdict: 'ready', comment: 'Correct.', suggestions: ['Ajouter une ligne sur la suggestion.'],
+    : count === 1 || count === 99 ? { verdict: count === 99 ? 'ready' : 'changes', comment: 'Correct.', suggestions: ['Ajouter une ligne sur la suggestion.'],
       comments: [{ path: 'README.md', line: 2, body: 'Ligne bienvenue.' }, { path: 'README.md', line: 40, body: 'Hors du diff.' }] }
     : { verdict: 'ready', comment: 'Rien à ajouter.', suggestions: [], comments: [] }));
 } else console.log('OK');
@@ -194,7 +195,7 @@ else if (endpoint.endsWith('/pulls') && input) {
   await act({ action: 'agent', name: 'Dev', role: 'Développeur', cli: 'claude' });
   await act({ action: 'agent', name: 'Lead', role: 'Tech Lead', cli: 'claude' });
   const [developer, reviewer] = (await state()).agents.map(agent => agent.id);
-  await act({ action: 'autonomy', mode: 'draft', label: 'ai-team-ready', developer, reviewer, polish: 'on', ['repo:' + repo]: 'on' });
+  await act({ action: 'autonomy', mode: 'draft', label: 'ai-team-ready', developer, reviewer,['repo:' + repo]: 'on' });
   await act({ action: 'autonomyNow' });
 
   const task = number => current => current.tasks.find(item => item.issue?.number === number);
@@ -214,9 +215,8 @@ else if (endpoint.endsWith('/pulls') && input) {
   assert.match(pushes[2], new RegExp('--force-with-lease=' + first[1] + ':' + second[0]));
   assert.deepEqual(remote.reviews.map(review => [review.event, review.commit_id, review.body.split('\n')[0]]), [
     ['COMMENT', first[0], '**Revue du tech lead · Lead · Corrections demandées**'],
-    ['COMMENT', second[0], '**Revue du tech lead · Lead · Validée avec suggestions, le développeur les traite**'],
+    ['COMMENT', second[0], '**Revue du tech lead · Lead · Corrections demandées**'],
     ['COMMENT', third[0], '**Revue du tech lead · Lead · Validée, prête pour ta revue**']]);
-  assert.match(remote.reviews[1].body, /\*\*Suggestions\*\*\n\n- Ajouter une ligne sur la suggestion\./);
   // The developer answers each review in the PR conversation when pushing a correction.
   assert.deepEqual(remote.comments.map(comment => comment.body.split('\n')[0]),
     ['**Réponse du développeur · ' + second[0].slice(0, 7) + '**', '**Réponse du développeur · ' + third[0].slice(0, 7) + '**']);
@@ -227,15 +227,13 @@ else if (endpoint.endsWith('/pulls') && input) {
   assert.equal(remote.reviews[1].comments, undefined);
   assert.match(remote.reviews[1].body, /\*\*Remarques par ligne\*\*\n\n- `README\.md:2` — Ligne bienvenue\.\n- `README\.md:40` — Hors du diff\./);
   assert.equal(remote.graphql, 1, 'la PR sort du brouillon après validation');
-  // The suggestions pass gives the developer the whole review: suggestions and line remarks.
+  // Each correction gives the developer the line remarks of the previous review.
   const proposals = (await readFile(process.env.LOCAL_AI_TEAM_PROMPTS, 'utf8')).trim().split('\n').map(line => JSON.parse(line)).filter(prompt => prompt.startsWith('Propose'));
   assert.equal(proposals.length, 3);
-  assert.match(proposals[2], /suggestions non bloquantes/);
-  assert.match(proposals[2], /Ajouter une ligne sur la suggestion\./);
   assert.match(proposals[2], /"path":"README\.md","line":2,"body":"Ligne bienvenue\."/);
   assert.match(proposals[1], /"path":"README\.md","line":1,"body":"Titre à préciser\."/);
   assert.deepEqual([mission.publication.early, mission.publication.draft, mission.publication.sha, mission.fixRounds, mission.suggestionsRound],
-    [true, false, third[0], 2, true]);
+    [true, false, third[0], 2, false]);
   assert.match(mission.automatic.detail, /prête pour ta revue/);
   assert.ok(done.journal.some(entry => entry.title.startsWith('PR prête pour ta revue') && entry.links?.[0].endsWith('/pull/12')));
 
@@ -329,7 +327,7 @@ else if (endpoint.endsWith('/pulls') && input) {
   await act(agent);
   await act({ action: 'autonomy', mode: 'draft', label: 'ai-team-ready', developer, reviewer, ['repo:' + repo]: 'on' });
   await writeFile(process.env.LOCAL_AI_TEAM_BREAK, 'done');
-  await writeFile(process.env.LOCAL_AI_TEAM_VERDICTS, '1');
+  await writeFile(process.env.LOCAL_AI_TEAM_VERDICTS, '99');
   const rounds = (await remoteState()).reviews.length;
   const proposed = async () => (await readFile(process.env.LOCAL_AI_TEAM_PROMPTS, 'utf8')).trim().split('\n').filter(line => /^Propose|^Identifie/.test(JSON.parse(line))).length;
   const proposedBefore = await proposed();
