@@ -58,7 +58,17 @@ export function createAutomation(/** @type {import('../core/types.mjs').ServiceC
     if (maxCorrections !== undefined && (!Number.isInteger(maxCorrections) || maxCorrections < 0 || maxCorrections > 10)) {
       throw new Error('Choisis entre 0 et 10 allers-retours avant de demander une décision.');
     }
-    const config = { mode, label, repos: configs, developer: developers[0]?.id, developers: developers.map(agent => agent.id), parallel: mode === 'manual' ? 1 : parallel, reviewer: reviewer?.id,
+    // Work branch per repository: missions start from it and their proposal targets it, never the main branch unless chosen here.
+    const branches = {};
+    for (const [key, value] of Object.entries(input)) {
+      if (!key.startsWith('branch:') || typeof value !== 'string' || !value.trim()) continue;
+      const id = key.slice(7);
+      const name = value.trim();
+      if (!belongs(getState().repos, id, project.id)) continue;
+      if (name.length > 100 || !/^[\w][\w./-]*$/.test(name) || /\.\.|\/\/|\.lock$|[./]$/.test(name)) throw new Error('Nom de branche de travail invalide : « ' + name.slice(0, 100) + ' ».');
+      branches[id] = name;
+    }
+    const config = { mode, label, repos: configs, ...(Object.keys(branches).length ? { branches } : {}), developer: developers[0]?.id, developers: developers.map(agent => agent.id), parallel: mode === 'manual' ? 1 : parallel, reviewer: reviewer?.id,
       issueSource: /** @type {'unassigned' | undefined} */ (input.issueSource === 'unassigned' ? 'unassigned' : undefined),
       ...(input.repairGithub === 'on' ? { repairGithub: true } : {}) };
     // Workflows saved before the developer team count as a team of one with one mission at a time.

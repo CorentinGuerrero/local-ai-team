@@ -19,6 +19,10 @@ const maxCheckWait = 20 * 60_000;
 export function createMissions(/** @type {import('../core/types.mjs').ServiceContext} */ { getState, commit, belongs, now, clean, required, modelName, scopedRepos, activeTask,
   issueVersion, nextQueueOrder, drainQueue, taskUpdate, memoryContext, mergeTrace, addJournal, addLessons, journalEntry, releaseRevisions,
   missionDir, revisionsDir, intakeDir, testDir, reserveReviewer = async () => true, releaseReviewer = () => {} }) {
+  // Work branch chosen in the workflow for a repository of the mission's project ('' when none).
+  function workBranchOf(task, repoId) {
+    return getState().projects.find(item => item.id === task.project)?.autonomy?.branches?.[repoId] || '';
+  }
   // Keeps on the task what memory its agents received, across development steps and review.
   function recordMemory(id, context) {
     commit(next => {
@@ -337,7 +341,9 @@ export function createMissions(/** @type {import('../core/types.mjs').ServiceCon
           bases.push({ ...repo, path: seed.path, revision: { sha: seed.sha, origin: seed.origin, branch: seed.branch } });
           continue;
         }
-        const base = task.issue ? await checkoutIssue(repo, task.issue, intakeDir) : await checkoutBranch(repo, intakeDir);
+        // The work branch set in the workflow is where the mission starts and where its proposal is aimed.
+        const workBranch = workBranchOf(task, repo.id);
+        const base = task.issue ? await checkoutIssue(repo, task.issue, intakeDir, workBranch) : await checkoutBranch(repo, intakeDir, workBranch);
         if (base.path !== repo.path) temporaryBases.push(base.path);
         bases.push(base);
       }
@@ -616,7 +622,7 @@ export function createMissions(/** @type {import('../core/types.mjs').ServiceCon
       (test.command ? ' (`' + test.command + '`)' : ''));
     const text = [summary, '### Tests', testLines.join('\n') || '- Aucun test configuré.', task.issue ? 'Closes #' + task.issue.number : '',
       '_PR ouverte par le développeur de Local AI Team. Le tech lead la relit ici avant de la passer en revue._'].filter(Boolean).join('\n\n');
-    const url = await publishDraft(task, patch, text, { draft: true, mayWrite });
+    const url = await publishDraft(task, patch, text, { draft: true, mayWrite, workBranch: workBranchOf(task, patch.id) });
     taskUpdate(taskId, { publication: { text, links: { [patch.id]: url }, draft: true, state: 'done', early: true, branch: pullBranch(task, patch.sha), sha: patch.sha } });
     commit(next => {
       const current = belongs(next.tasks, taskId, task.project);
@@ -710,7 +716,7 @@ export function createMissions(/** @type {import('../core/types.mjs').ServiceCon
           }
           if (mayWrite && !mayWrite()) throw new Error('Le workflow ou la configuration des tests a changé.');
           if (task.confidential) await requirePrivateGithubRepo(patch.origin);
-          links[patch.id] = await publishDraft(task, patch, text, { draft, mayWrite });
+          links[patch.id] = await publishDraft(task, patch, text, { draft, mayWrite, workBranch: workBranchOf(task, patch.id) });
           taskUpdate(task.id, { publication: { ...publication, links: { ...links }, state: 'sending' } });
         }
       }

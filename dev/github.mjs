@@ -99,11 +99,21 @@ export async function pullOutcome(url, { includeReviews = false } = {}) {
   return { ...signal, state: 'closed', reason: note ? 'Dernier commentaire de l’équipe : ' + note.body.slice(0, 500) : 'Fermée sans fusion.' };
 }
 
-export async function checkoutIssue(repo, issue, baseDirectory) {
+export async function checkoutIssue(repo, issue, baseDirectory, workBranch = '') {
   const origin = await remoteGithub(repo);
   if (origin.toLowerCase() !== issue.origin.toLowerCase()) throw new Error('Le remote GitHub de l’issue a changé.');
-  const details = await githubJson('repos/' + origin);
-  const branch = details.default_branch;
+  let branch = workBranch;
+  if (branch) {
+    // Never fall back on another branch: a missing work branch stops the mission.
+    const found = await githubJson('repos/' + origin + '/branches/' + encodeURIComponent(branch)).catch(error => {
+      if (/\b404\b|Not Found/i.test(String(error?.message))) return null;
+      throw new Error('Impossible de vérifier la branche de travail « ' + branch + ' » sur GitHub pour ' + origin + ' : ' + String(error?.message || error).slice(0, 300));
+    });
+    if (!found) throw new Error('La branche de travail « ' + branch + ' » n’existe pas sur GitHub pour ' + origin + '. La mission est arrêtée : crée la branche ou change le réglage du workflow.');
+  } else {
+    const details = await githubJson('repos/' + origin);
+    branch = details.default_branch;
+  }
   if (typeof branch !== 'string' || !branch) throw new Error('Branche GitHub par défaut introuvable.');
   await mkdir(baseDirectory, { recursive: true, mode: 0o700 });
   const path = await mkdtemp(join(baseDirectory, 'base-'));
@@ -228,9 +238,19 @@ export async function requirePrivateGithubRepo(origin) {
   }
 }
 
-export async function publishDraft(task, patch, body, /** @type {{ draft?: boolean, mayWrite?: () => boolean }} */ { draft = true, mayWrite = () => true } = {}) {
+export async function publishDraft(task, patch, body, /** @type {{ draft?: boolean, mayWrite?: () => boolean, workBranch?: string }} */ { draft = true, mayWrite = () => true, workBranch = '' } = {}) {
   if (!namePattern.test(patch.origin || '') || !patch.branch || !revisionPattern.test(patch.sha) || !revisionPattern.test(patch.base)) {
     throw new Error('Configure un remote GitHub origin et place le dépôt sur sa branche de base.');
+  }
+  // The main branch only receives a proposal once the workflow names it as the work branch.
+  if (workBranch && patch.branch !== workBranch) {
+    throw new Error('La branche de travail du workflow est « ' + workBranch + ' », mais la mission part de « ' + patch.branch + ' ». Relance la mission depuis la branche configurée.');
+  }
+  if (!workBranch) {
+    const details = await githubJson('repos/' + patch.origin);
+    if (['main', 'master', details.default_branch].includes(patch.branch)) {
+      throw new Error('Aucune proposition ne vise la branche principale « ' + patch.branch + ' » sans choix explicite : choisis la branche de travail dans le workflow.');
+    }
   }
   const branch = pullBranch(task, patch.sha);
   const endpoint = 'repos/' + patch.origin + '/pulls';
