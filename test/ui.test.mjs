@@ -6,7 +6,7 @@ const dialogNode = { showModal() {}, querySelector: () => null };
 globalThis.document = { getElementById: id => id === 'dialog' ? dialogNode : { classList: { toggle() {} } } };
 const { view } = await import('../public/ui.js');
 
-const { otherPage, overview, accountsPage, weeklyReviewSection } = await import('../public/dashboard.js');
+const { otherPage, overview, accountsPage,decisionEntries, waitingFor, weeklyReviewSection } = await import('../public/dashboard.js');
 const { openForm, takeoverField} = await import('../public/forms.js');
 const { objectivePage, taskDetail } = await import('../public/missions.js');
 
@@ -85,6 +85,59 @@ test('« À décider » gathers plans, missions and proposals, with quick and gr
   view.filter = 'accepted';
   view.state.inbox[0].status = 'accepted';
   assert.doesNotMatch(otherPage(), /data-select|batch-decision/);
+});
+
+test('other projects’ decisions: typed, aged, deduplicated, linked, and private spaces stay out', () => {
+  reset();
+  const now = Date.parse('2026-12-15T12:00:00Z');
+  assert.equal(waitingFor('2026-12-15T11:30:00Z', now), 'depuis moins d’1 h');
+  assert.equal(waitingFor('2026-12-15T07:00:00Z', now), 'depuis 5 h');
+  assert.equal(waitingFor('2026-12-10T12:00:00Z', now), 'depuis 5 j');
+  assert.equal(waitingFor(undefined, now), '');
+  assert.equal(waitingFor('2027-01-01T00:00:00Z', now), '');
+  const secret = { id: 's', name: 'Perso', type: 'assistant', modules: ['dev'] };
+  const sample = { id: 'x', name: 'Démo', modules: ['dev'], sample: true };
+  view.state.projects.push(secret, sample);
+  view.state.runs.push({ id: 'g2', project: 'o', agent: 'tl', title: 'Refaire le site', status: 'done', date: '2026-12-12T12:00:00Z', objective: { plan: 'P', question: 'Quelle couleur ?' } },
+    { id: 'g3', project: 's', agent: 'tl', title: 'Secret', status: 'done', date: '2026-12-01T00:00:00Z', objective: { plan: 'P' } });
+  view.state.tasks.push({ id: 't2', project: 'o', kind: 'code', title: 'Corriger le build', status: 'changes', retryTests: true, repos: [], developer: 'dev', reviewer: 'tl', date: '2026-12-11T12:00:00Z' },
+    { id: 't3', project: 'x', kind: 'code', title: 'Démo', status: 'ready', repos: [], developer: 'dev', reviewer: 'tl', date: '2026-12-01T00:00:00Z' });
+  view.state.inbox.push({ ...view.state.inbox[1], date: '2026-12-14T12:00:00Z' }, // same id twice
+    { id: 'i3', project: 'o', module: 'assistant', agent: 'tl', title: 'Répondre à Marie', status: 'pending', text: '', date: '2026-12-01T00:00:00Z' },
+    { id: 'i4', project: 'o', agent: 'tl', title: 'Déjà traitée', status: 'accepted', text: '' },
+    { id: 'i5', project: 'o', agent: 'tl', title: 'Rapport sécurité secret', status: 'pending', confidential: true, text: '', date: '2026-12-02T00:00:00Z' });
+  const entries = decisionEntries(now);
+  assert.deepEqual(entries.map(entry => [entry.type, entry.id, entry.kind, entry.age]), [
+    ['mission', 't2', 'blocage', 'depuis 4 j'],
+    ['objectif', 'g2', 'arbitrage', 'depuis 3 j'],
+    ['proposition', 'i2', 'validation', 'depuis 24 h'],
+  ]);
+  // Confidential missions never leak, and a blocked mission ages from blockedSince.
+  view.state.tasks.push({ id: 't4', project: 'o', kind: 'code', title: 'Correctif sécurité', status: 'changes', retryTests: true, confidential: true, error: 'faille XYZ', repos: [], developer: 'dev', reviewer: 'tl', date: '2026-12-01T00:00:00Z' });
+  assert.equal(decisionEntries(now).some(entry => entry.id === 't4'), false);
+  view.page = 'overview';
+  assert.doesNotMatch(overview(), /faille XYZ|Correctif sécurité/);
+  view.state.tasks.find(task => task.id === 't2').blockedSince = '2026-12-15T11:00:00Z';
+  const recent = decisionEntries(now);
+  assert.equal(recent.find(entry => entry.id === 't2').age, 'depuis 1 h');
+  assert.equal(recent.at(-1).id, 't2');
+  delete view.state.tasks.find(task => task.id === 't2').blockedSince;
+  // The dated duplicate wins whatever the order.
+  view.state.inbox.reverse();
+  assert.equal(decisionEntries(now).find(entry => entry.id === 'i2').age, 'depuis 24 h');
+  view.state.inbox.reverse();
+  // A resolved request leaves the list on the next computation.
+  view.state.inbox.filter(item => item.id === 'i2').forEach(item => { item.status = 'accepted'; });
+  assert.equal(decisionEntries(now).some(entry => entry.id === 'i2'), false);
+  view.state.inbox.filter(item => item.id === 'i2').forEach(item => { item.status = 'pending'; });
+  view.page = 'overview';
+  const html = overview();
+  assert.match(html, /href="#mission\/o\/t2"/);
+  assert.match(html, /href="#objectif\/o\/g2"/);
+  assert.match(html, /href="#inbox\/o\/i2"/);
+  assert.match(html, /Blocage · Site · Tests bloqués/);
+  assert.doesNotMatch(html, /Secret|Démo|Répondre à Marie|Déjà traitée|Rapport sécurité secret/);
+  assert.equal((html.match(/Revoir le README/g) || []).length, 1);
 });
 
 test('the home page asks what to do once the team is ready, and offers the setup before', () => {
