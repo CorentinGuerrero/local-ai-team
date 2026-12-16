@@ -5,7 +5,7 @@ import { test } from 'node:test';
 const dialogNode = { showModal() {}, querySelector: () => null };
 globalThis.document = { getElementById: id => id === 'dialog' ? dialogNode : { classList: { toggle() {} } } };
 const { view } = await import('../public/ui.js');
-const { otherPage, overview, accountsPage } = await import('../public/dashboard.js');
+const { otherPage, overview, accountsPage, weeklyReviewSection } = await import('../public/dashboard.js');
 const { openForm } = await import('../public/forms.js');
 const { objectivePage, taskDetail } = await import('../public/missions.js');
 
@@ -32,6 +32,38 @@ test('phone styles: wide content scrolls in its box, buttons wrap, headings shri
   assert.match(phone, /\.prose \.table-wrap[^{]*\{[^}]*overflow-x: auto/);
   assert.match(phone, /\.hero h1, \.studio-copy h1 \{ font-size: clamp\(26px/);
   assert.match(phone, /\.mobile-menu \{ display: grid; \}/);
+});
+
+test('the weekly review shows comparison and links, or says the data is insufficient', () => {
+  reset();
+  const items = { launched: [{ type: 'mission', id: 't1', title: 'Corriger <b>' }], merged: [], verified: [{ type: 'objective', id: 'goal', title: 'Objectif' }] };
+  view.state.reviews = { p: { enough: true, current: { launched: 1, merged: 0, verified: 1, items }, previous: { launched: 0, merged: 0, verified: 0 },
+    change: { launched: 1, merged: 0, verified: 1 }, needsAttention: [{ type: 'mission', id: 't1', title: 'Corriger <b>' }] } };
+  const html = weeklyReviewSection();
+  assert.match(html, /Bilan de la semaine/);
+  assert.match(html, /Semaine précédente : 0 · \+1/);
+  assert.match(html, /Corriger &lt;b&gt;/);
+  assert.doesNotMatch(html, /<b>/);
+  assert.match(html, /href="#[^"]*t1/);
+  assert.match(html, /href="#[^"]*goal/);
+  view.state.reviews = { p: { enough: false } };
+  assert.match(weeklyReviewSection(), /Données insuffisantes/);
+  // Stuck mission with no recent activity: still shown with its link.
+  view.state.reviews = { p: { enough: false, needsAttention: [{ type: 'mission', id: 'old1', title: 'Bloquée' }] } };
+  const stuck = weeklyReviewSection();
+  assert.match(stuck, /Données insuffisantes/);
+  assert.match(stuck, /href="#[^"]*old1/);
+  assert.match(stuck, /Demande une intervention/);
+  // Previous-week results link back to their origin, distinguished from this week.
+  const none = { launched: [], merged: [], verified: [] };
+  view.state.reviews = { p: { enough: true, current: { launched: 0, merged: 0, verified: 0, items: none },
+    previous: { launched: 0, merged: 1, verified: 0, items: { ...none, merged: [{ type: 'mission', id: 'prev1', title: 'Ancienne' }] } },
+    change: { launched: 0, merged: -1, verified: 0 }, needsAttention: [] } };
+  const previousHtml = weeklyReviewSection();
+  assert.match(previousHtml, /Semaine précédente : <a href="#[^"]*prev1[^>]*>Ancienne/);
+  assert.doesNotMatch(previousHtml, /Cette semaine :/);
+  view.state.reviews = undefined;
+  assert.equal(weeklyReviewSection(), '');
 });
 
 test('« À décider » gathers plans, missions and proposals, with quick and grouped decisions', () => {
