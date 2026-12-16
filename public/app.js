@@ -505,6 +505,12 @@ document.addEventListener('click', async event => {
       await refresh();
       toast(action === 'task-address-review' ? 'Remarques envoyées au développeur. Sa correction arrivera sur la PR.' : 'Revue redemandée au tech lead. Elle sera publiée sur la PR.');
     }
+    else if (action === 'task-stop') {
+      target.disabled = true;
+      await api({ action: 'taskStop', id, project: view.project.id });
+      await refresh();
+      toast('Mission arrêtée. Le travail réalisé est conservé.');
+    }
     else if (action === 'task-continue') {
       target.disabled = true;
       await api({ action: 'taskContinue', id, project: view.project.id });

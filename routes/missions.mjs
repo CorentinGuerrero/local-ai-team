@@ -1,7 +1,7 @@
 import { hasClosedPull, isMerged } from '../dev/delivery.mjs';
 import { openPullRequests, remoteGithub, readIssue } from '../dev/github.mjs';
 
-export function missionsActions({ addressReview, requestReview, continueCorrections,clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, releaseRevisions, now, automationPolls, activeTask, scopedRepos, launch, discussionTurns, discussionBusy, discussionMessages, dispatchObjective, addJournal, criterionChecks, checkObjective, recordObjectiveResult, refreshOutcomes, startTask, compareTask, taskFromIssue, sendTask }) {
+export function missionsActions({ addressReview, requestReview, continueCorrections, newCycle, stopLoop, clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, releaseRevisions, now, automationPolls, activeTask, scopedRepos, launch, discussionTurns, discussionBusy, discussionMessages, dispatchObjective, addJournal, criterionChecks, checkObjective, recordObjectiveResult, refreshOutcomes, startTask, compareTask, taskFromIssue, sendTask }) {
   return {
     objective({ input, reply, project, projectId, id, agent }) {
       const fromDiscussion = input.action === 'discussionDeliver';
@@ -128,8 +128,10 @@ export function missionsActions({ addressReview, requestReview, continueCorrecti
     taskRetry({ input, reply, project, projectId, id }) {
       const task = belongs(getState().tasks, id, projectId);
       if (!task) throw new Error('Mission introuvable.');
-      // A person stepping in opens a new series of correction loops.
+      // Sending refused work back by hand is one more round trip, with a fresh budget.
+      const sentBack = task.status === 'changes' && !task.retryTests;
       return reply(200, { id: startTask(project, input, { ...task, fixRounds: 0, manualRetries: (task.manualRetries || 0) + Number(!task.retryTests),
+        ...(sentBack ? { correctionRounds: (task.correctionRounds || 0) + 1 } : {}),
         interventions: (task.interventions || 0) + 1 }) });
     },
     taskContinue({ reply, project, projectId, id }) {
@@ -140,6 +142,12 @@ export function missionsActions({ addressReview, requestReview, continueCorrecti
     },
     taskRequestReview({ reply, project, projectId, id }) {
       return reply(200, { id: requestReview(project, belongs(getState().tasks, id, projectId)) });
+    },
+    taskNewCycle({ input, reply, project, projectId, id }) {
+      return reply(200, { id: newCycle(project, belongs(getState().tasks, id, projectId), clean(input.instructions, 2000)) });
+    },
+    taskStop({ project, projectId, id }) {
+      stopLoop(project, belongs(getState().tasks, id, projectId));
     },
     async taskPublish({ input, project, projectId, id }) {
       const task = belongs(getState().tasks, id, projectId);
