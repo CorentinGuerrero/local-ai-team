@@ -11,8 +11,20 @@ const data = resolve(process.env.LOCAL_AI_TEAM_DATA_DIR || process.env.ATELIER_D
 const engine = resolve(process.env.LOCAL_AI_TEAM_VIDEO_ENGINE || join(data, 'video-engine'));
 const assets = join(engine, 'assets');
 const python = join(engine, 'venv', 'bin', 'python');
-const run = (file, args) => execFileSync(file, args, { stdio: 'inherit',
-  env: { ...process.env, UV_PYTHON_INSTALL_DIR: join(engine, 'python') } });
+// Délai maximal global (secondes) : au-delà, une commande est tuée et le script sort avec un code non nul.
+const limit = Number(process.env.LOCAL_AI_TEAM_VIDEO_SETUP_TIMEOUT) > 0 ? Number(process.env.LOCAL_AI_TEAM_VIDEO_SETUP_TIMEOUT) : 1500;
+const deadline = Date.now() + limit * 1000;
+const run = (file, args) => {
+  const left = deadline - Date.now();
+  if (left <= 0) throw new Error('Installation vidéo : délai de ' + limit + ' s dépassé.');
+  try {
+    return execFileSync(file, args, { stdio: 'inherit', timeout: left, killSignal: 'SIGKILL',
+      env: { ...process.env, UV_PYTHON_INSTALL_DIR: join(engine, 'python') } });
+  } catch (error) {
+    if (error.code === 'ETIMEDOUT') throw new Error('Installation vidéo : délai de ' + limit + ' s dépassé (' + file + ').');
+    throw error;
+  }
+};
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 const base = 'https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/0fc18535ef60b43603130f82832a2b6dbbe6b04b/languages/french/';
 const checksums = {
@@ -40,7 +52,7 @@ for (const [name, digest] of Object.entries(checksums)) {
     : base + (['model.safetensors', 'tokenizer.json'].includes(name) ? '' : 'embeddings/') + name;
   const temp = path + '.part';
   try {
-    run('curl', ['-fL', '--retry', '3', '--proto', '=https', '-o', temp, url]);
+    run('curl', ['-fL', '--retry', '3', '--connect-timeout', '30', '--speed-limit', '1024', '--speed-time', '60', '--proto', '=https', '-o', temp, url]);
     if (await hash(temp) !== digest) throw new Error('Empreinte incorrecte pour ' + name);
     await rename(temp, path);
   } finally { await rm(temp, { force: true }); }

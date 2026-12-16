@@ -4,10 +4,32 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createVideos, storyboard } from '../communication/video.mjs';
 import { planVideo, localScenes } from '../communication/video/plan.mjs';
+
+test('video setup exits non-zero when an install step exceeds the timeout, and is a no-op once ready', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'setup-video-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const bin = join(dir, 'bin');
+  await mkdir(bin);
+  await writeFile(join(bin, 'ffmpeg'), '#!/bin/sh\necho " V....D libx264"\n', { mode: 0o755 });
+  await writeFile(join(bin, 'uv'), '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 });
+  const script = fileURLToPath(new URL('../scripts/setup-video.mjs', import.meta.url));
+  const env = { ...process.env, PATH: bin + ':' + process.env.PATH, LOCAL_AI_TEAM_VIDEO_ENGINE: join(dir, 'engine'), LOCAL_AI_TEAM_VIDEO_SETUP_TIMEOUT: '1' };
+  const started = Date.now();
+  const hung = spawnSync(process.execPath, [script, '--auto'], { env, encoding: 'utf8' });
+  assert.notEqual(hung.status, 0);
+  assert.match(hung.stderr, /délai de 1 s dépassé/);
+  assert.ok(Date.now() - started < 20000);
+  await mkdir(join(dir, 'engine', 'venv', 'bin'), { recursive: true });
+  await writeFile(join(dir, 'engine', 'venv', 'bin', 'python'), '');
+  await writeFile(join(dir, 'engine', 'ready'), '1');
+  assert.equal(spawnSync(process.execPath, [script, '--auto'], { env, encoding: 'utf8' }).status, 0);
+});
 
 const project = { id: 'p', modules: ['communication'], name: 'Équipe', brand: { mode: 'manual' } };
 const text = 'Page blanche ?\nJe teste une voix.\nNous avons 6 voix.\nOn essaie ?';
