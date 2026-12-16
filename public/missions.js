@@ -112,6 +112,22 @@ function objectivePage(run) {
 const discussionDrafts = new Map();
 const discussionTurns = id => items('runs').filter(run => run.discussion?.id === id);
 const discussionBusy = turns => turns.some(turn => ['queued', 'running'].includes(turn.status));
+// Issues whose publication choice was unticked, kept across renders.
+const intakeDeclined = new Set();
+// Offered before publication: hand the issue to the project's workflow, or publish it only.
+function intakeField(repoId, key) {
+  const config = view.project.autonomy;
+  if (!['draft', 'merge'].includes(config?.mode) || !config.repos.includes(repoId)) {
+    return '<p class="note">Non éligible à la prise en charge automatique.</p>';
+  }
+  const unassigned = config.issueSource === 'unassigned';
+  return '<label class="check-field"><input name="intake" type="checkbox" data-intake="' + esc(key) + '"' + (intakeDeclined.has(key) ? '' : ' checked') + '> ' +
+    esc(unassigned ? 'Confier à l’équipe dès la publication' : 'Confier à l’équipe dès la publication avec le label ' + config.label) + '</label>' +
+    '<p class="note">' + esc('Éligible à la prise en charge automatique' +
+      (unassigned ? ' si ton compte GitHub a des droits sur le dépôt et que l’issue reste non assignée.' : '.') +
+      (config.paused ? ' Le workflow est en pause : la prise en charge attendra sa reprise.' : '')) + '</p>';
+}
+
 // Issues the agent prepared in a reply: the person publishes each one on GitHub from the thread, or sets it aside.
 function discussionIssues(turn) {
   const issues = turn.discussion.issues || [];
@@ -127,7 +143,9 @@ function discussionIssues(turn) {
       : issue.origin ? issueButton(issue.status === 'failed' ? 'Réessayer la publication' : 'Publier sur GitHub', 'publish', issue, 'primary') + issueButton('Écarter', 'dismissed', issue) : '';
     return '<details class="discussion-issue"' + (issue.status === 'draft' || issue.status === 'failed' ? ' open' : '') + '><summary>' + icon('branch') + '<strong>Issue · ' + esc(issue.title) + '</strong> ' +
       [repo?.name || issue.origin].filter(Boolean).map(name => chip(name)).join('') + state + '</summary>' + prose(issue.text) +
-      (issue.error ? '<p class="form-error">' + esc(issue.error) + '</p>' : '') + (actions ? '<div class="form-actions">' + actions + '</div>' : '') + '</details>';
+      (issue.error ? '<p class="form-error">' + esc(issue.error) + '</p>' : '') +
+      (issue.origin && ['draft', 'failed'].includes(issue.status) ? intakeField(issue.repo, issue.id) : '') +
+      (issue.status === 'done' && issue.intake ? '<p class="note">Confiée à la prise en charge automatique.</p>' : '') + (actions ? '<div class="form-actions">' + actions + '</div>' : '') + '</details>';
   }).join('');
 }
 
@@ -264,4 +282,4 @@ function taskDetail(task) {
     (view.project.sample ? '<p class="note">Mission d’exemple · publication simulée dans l’aperçu.</p>' : '') + '</div>';
 }
 
-export { cancellableRow, detailRoute, discussionDrafts, discussionPage, discussionTurns, goalRows, goalState, objectivePage, taskDetail, taskRows, taskState };
+export { cancellableRow, detailRoute, discussionDrafts, discussionPage, discussionTurns, goalRows, goalState, intakeDeclined, intakeField, objectivePage, taskDetail, taskRows, taskState };
