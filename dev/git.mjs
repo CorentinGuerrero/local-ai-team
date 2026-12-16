@@ -121,7 +121,40 @@ export async function prepareRevision(task, result, revisionsDir) {
   }
 }
 
-export async function checkoutBranch(repo, baseDirectory) {
+/** Starts from the work branch chosen in the workflow: its GitHub head, or the local branch of a repository without remote. */
+async function checkoutWorkBranch(repo, baseDirectory, workBranch) {
+  const ref = 'refs/heads/' + workBranch;
+  await localGit(repo.path, ['check-ref-format', ref]).catch(() => { throw new Error('Nom de branche de travail invalide pour ' + repo.name + '.'); });
+  const originUrl = (await localGit(repo.path, ['remote', 'get-url', 'origin']).catch(() => '')).trim();
+  if (!originUrl) {
+    const sha = (await localGit(repo.path, ['rev-parse', '--verify', '--quiet', ref]).catch(() => '')).trim();
+    if (!revisionPattern.test(sha)) throw new Error('La branche de travail « ' + workBranch + ' » n’existe pas dans ' + repo.name + '. La mission est arrêtée.');
+    return { ...repo, revision: { sha, branch: workBranch, origin: '' } };
+  }
+  const label = repo.name + ' · ' + workBranch;
+  const source = /^[^/]+:/.test(originUrl) ? originUrl : resolve(repo.path, originUrl);
+  const refs = await command('git', ['-C', repo.path, 'ls-remote', '--refs', '--', source, ref], { timeout: 30_000 })
+    .catch(() => { throw new Error('Impossible de vérifier la branche de travail de ' + label + '. Vérifie la connexion et les droits Git.'); });
+  const remoteSha = refs.split('\n').map(line => line.split('\t')).find(([, name]) => name === ref)?.[0];
+  if (!remoteSha || !revisionPattern.test(remoteSha)) {
+    throw new Error('La branche de travail « ' + workBranch + ' » n’existe pas sur GitHub pour ' + repo.name + '. La mission est arrêtée : crée la branche ou change le réglage du workflow.');
+  }
+  await mkdir(baseDirectory, { recursive: true, mode: 0o700 });
+  const path = await mkdtemp(join(baseDirectory, 'base-'));
+  try {
+    await localGit(path, ['init', '--bare', '--quiet']);
+    await command('git', ['-C', path, 'fetch', '--quiet', '--no-tags', '--', source, ref], { timeout: 90_000 })
+      .catch(() => { throw new Error('Impossible de récupérer la branche de travail de ' + label + '.'); });
+    const fetched = (await localGit(path, ['rev-parse', 'FETCH_HEAD'])).trim();
+    return { ...repo, path, revision: { sha: fetched, branch: workBranch, origin: githubOrigin(originUrl) } };
+  } catch (error) {
+    await rm(path, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+export async function checkoutBranch(repo, baseDirectory, workBranch = '') {
+  if (workBranch) return checkoutWorkBranch(repo, baseDirectory, workBranch);
   const revision = await repoRevision(repo);
   const { sha, branch } = revision;
   const git = (...args) => command('git', ['-C', repo.path, ...args], { timeout: 30_000 });

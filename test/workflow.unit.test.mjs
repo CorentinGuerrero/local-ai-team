@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { containerEngine, verifyPatch } from '../dev/containers.mjs';
 import { develop, modelJson } from '../dev/development.mjs';
 import { checkoutBranch, githubOrigin, prepareRevision, pruneRevisions, validPath } from '../dev/git.mjs';
-import { correctionFeedback, issueNumber, takeoverLabel } from '../dev/github.mjs';
+import { correctionFeedback, issueNumber, publishDraft, takeoverLabel } from '../dev/github.mjs';
 import { createMemory } from '../core/memory.mjs';
 import { createProjectMemory } from '../core/project-memory.mjs';
 import { agentsActions } from '../routes/agents.mjs';
@@ -271,6 +271,70 @@ test('mission bases follow the live upstream without changing the working clone'
     assert.deepEqual(await readdir(bases), []);
     assert.equal(git(local, 'rev-parse', 'HEAD'), diverged);
   } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('mission bases start from the configured work branch and stop when it is missing', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-work-branch-'));
+  const remote = join(dir, 'remote');
+  const local = join(dir, 'local');
+  const bases = join(dir, 'bases');
+  const git = (path, ...args) => execFileSync('git', ['-C', path, ...args], { encoding: 'utf8' }).trim();
+  const commit = (path, message) => git(path, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qam', message);
+  try {
+    await mkdir(remote);
+    git(remote, 'init', '-q', '-b', 'main');
+    await writeFile(join(remote, 'README.md'), '# Main\n');
+    git(remote, 'add', 'README.md');
+    commit(remote, 'Initial');
+    git(remote, 'checkout', '-q', '-b', 'dev');
+    await writeFile(join(remote, 'README.md'), '# Dev\n');
+    commit(remote, 'Travail');
+    const dev = git(remote, 'rev-parse', 'HEAD');
+    git(remote, 'checkout', '-q', 'main');
+    git(dir, 'clone', '-q', './remote', 'local');
+    git(local, 'remote', 'set-url', 'origin', '../remote');
+    const repo = { name: 'Fixture', path: local };
+    const checkout = await checkoutBranch(repo, bases, 'dev');
+    assert.equal(checkout.revision.sha, dev);
+    assert.equal(checkout.revision.branch, 'dev');
+    await rm(checkout.path, { recursive: true });
+    await assert.rejects(checkoutBranch(repo, bases, 'absente'), /branche de travail « absente » n’existe pas/);
+    await assert.rejects(checkoutBranch(repo, bases, 'a..b'), /invalide/);
+    assert.deepEqual(await readdir(bases), []);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('no automatic proposal targets the main branch without an explicit work branch', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-main-target-'));
+  const bin = join(dir, 'bin');
+  const originalPath = process.env.PATH;
+  const sha = 'a'.repeat(40);
+  const patch = branch => ({ id: 'repo', origin: 'acme/app', branch, base: sha, sha, path: dir });
+  try {
+    await mkdir(bin);
+    // Repository whose default branch is `trunk`; any other call is a failure the guard must precede.
+    await writeFile(join(bin, 'gh'), `#!/bin/sh
+case "$*" in
+  *repos/acme/app) echo '{"default_branch":"trunk"}' ;;
+  *) echo 'unexpected '"$*" >&2; exit 1 ;;
+esac
+`, { mode: 0o755 });
+    process.env.PATH = bin + delimiter + originalPath;
+    const task = { id: 't1', title: 'Mission' };
+    for (const branch of ['main', 'master', 'trunk']) {
+      await assert.rejects(publishDraft(task, patch(branch), 'texte'), /sans choix explicite/);
+      await assert.rejects(publishDraft(task, patch(branch), 'texte', { workBranch: 'dev' }), /Relance la mission depuis la branche configurée/);
+    }
+    // A mission started from `dev` cannot publish once the workflow moved to `release`, before any GitHub call.
+    await assert.rejects(publishDraft(task, patch('dev'), 'texte', { workBranch: 'release' }), /« release », mais la mission part de « dev »/);
+    // An explicit choice lets the guard pass: the failure now comes from the later GitHub calls.
+    await assert.rejects(publishDraft(task, patch('main'), 'texte', { workBranch: 'main' }), error => !/sans choix explicite/.test(error.message));
+  } finally {
+    process.env.PATH = originalPath;
     await rm(dir, { recursive: true, force: true });
   }
 });

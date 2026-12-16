@@ -295,7 +295,7 @@ function taskDetail(task) {
       (task.review?.comments?.length ? '<ul class="review-lines">' + task.review.comments.map(item => '<li><code>' + esc(item.path + ':' + item.line) + '</code> ' + esc(item.body) + '</li>').join('') + '</ul>' : '') +
       '</div>' : '') +
     comparisonTable(task) + memoryPanel(task.memoryUsed, 'Mémoire transmise aux agents') +
-    patches.map(patch => '<details class="diff"' + (canPublish && (patch.diff || '').length < 6000 ? ' open' : '') + '><summary>Modifications · ' + esc(patch.name) + diffSize(patch.diff) + '</summary><pre>' + diffLines(patch.diff) + '</pre>' +
+    patches.map(patch => '<details class="diff"' + (canPublish && (patch.diff || '').length < 6000 ? ' open' : '') + '><summary>Modifications · ' + esc(patch.name) + (patch.branch ? ' · branche visée ' + esc(patch.branch) : '') + diffSize(patch.diff) + '</summary><pre>' + diffLines(patch.diff) + '</pre>' +
       (!view.project.sample && task.kind === 'code' ? '<a class="text-link patch-link" href="/api/patch?task=' + encodeURIComponent(task.id) + '&amp;repo=' + encodeURIComponent(patch.id) +
         '&amp;sha=' + encodeURIComponent(patch.sha) + '" download>Télécharger le patch' + icon('arrow') + '</a>' : '') + '</details>').join('') +
     (links.length ? '<div class="published-links">' + links.map(url => '<a class="text-link" href="' + esc(url) + '" target="_blank" rel="noreferrer">' +

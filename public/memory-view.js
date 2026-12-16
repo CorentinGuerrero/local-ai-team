@@ -111,6 +111,7 @@ function workflowPage() {
         esc(modes[settings?.mode || 'manual']) + (settings?.paused ? ' · En pause' : '') + '</dd></div>' +
         (enabled ? '<div><dt>Issues prises en charge</dt><dd>' + esc(settings.issueSource === 'unassigned' ? 'Issues ouvertes non assignées' : 'Label ' + settings.label) + '</dd></div><div><dt>Agents</dt><dd>' +
           esc([(settings.developers ?? [settings.developer]).map(id => jobAgent(id)?.name).filter(Boolean).join(', '), jobAgent(settings.reviewer)?.name].filter(Boolean).join(' → ')) + '</dd></div>' +
+          (settings.branches && Object.keys(settings.branches).length ? '<div><dt>Branche de travail</dt><dd>' + esc(Object.values(settings.branches).join(', ')) + '</dd></div>' : '') +
           '<div><dt>Missions en parallèle</dt><dd>' + esc(settings.mode === 'merge' ? '1 · merge autonome' : String(settings.parallel ?? 1)) + '</dd></div>' : '') +
         '<div><dt>Dernier contrôle</dt><dd>' + esc(poll ? poll.detail + ' · ' + dateLabel(poll.date) : 'En attente') + '</dd></div></dl>' +
         (!view.project.sample ? '<div class="page-actions">' + button('Configurer', 'autonomy', 'edit', 'primary') +

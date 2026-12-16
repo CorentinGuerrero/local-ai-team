@@ -519,6 +519,9 @@ function openForm(action, id) {
         '<fieldset class="task-repos"><legend>Dépôts autorisés</legend>' + items('repos').map(repo =>
           '<label class="check-field"><input name="repo:' + esc(repo.id) + '" type="checkbox"' +
           (data.repos?.includes(repo.id) ? ' checked' : '') + '> ' + esc(repo.name) + '</label>').join('') + '</fieldset>' +
+        '<fieldset class="task-repos"><legend>Branche de travail (départ et arrivée des missions)</legend>' + items('repos').map(repo =>
+          field('branch:' + repo.id, repo.name, data.branches?.[repo.id] || '', { required: false, placeholder: 'Par défaut' })).join('') +
+        '<p class="note">Chaque mission part de cette branche et propose ses changements vers elle. Si la branche n’existe pas sur GitHub, la mission s’arrête. Laisse vide pour garder le comportement par défaut.</p></fieldset>' +
         select('maxCorrections', 'Boucles avant intervention', [0, 1, 2, 3, 4, 5].map(n => [String(n), n ? String(n) : '0 (manuel)']), Math.min(5, view.project.maxCorrections ?? 5)) +
         field('dailyCalls', 'Réserver une part de ton quota · appels par jour au plus pour ce projet', view.project.budget?.dailyCalls ?? '', { type: 'number', required: false, placeholder: 'Sans limite' }) +
         '<p class="note">Utile si tu utilises aussi tes CLI à la main ou sur d’autres projets. Ollama en local n’est pas compté. Quand un CLI atteint la limite de ton abonnement, son moteur se met en pause jusqu’au reset et les missions reprennent ensuite.</p>' +
