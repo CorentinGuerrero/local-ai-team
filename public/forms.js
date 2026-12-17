@@ -213,9 +213,11 @@ function openForm(action, id) {
         break;
       }
       if (!view.state.videoEngine?.ready) {
-        show('Activer la vidéo', 'Sur la machine qui héberge Local AI Team', view.state.videoEngine
-          ? '<p>Installe uv, curl et FFmpeg avec libx264, puis lance <code>npm run video:setup</code> dans le projet. Recharge ensuite cette page.</p>'
-          : '<p>Redémarre le service avec <code>npm start</code>, puis recharge cette page.</p>');
+        show('Activer la vidéo', 'Sur la machine qui héberge Local AI Team', view.state.videoEngine?.autoInstall
+          ? '<p>Le moteur vidéo finit de s’installer. Recharge cette page dans quelques minutes.</p>'
+          : view.state.videoEngine
+            ? '<p>Installe <code>uv</code>, <code>curl</code> et FFmpeg avec libx264, puis lance <code>npm run video:setup</code> depuis la racine du dépôt. Recharge ensuite cette page.</p>'
+            : '<p>Redémarre le service avec <code>npm start</code>, puis recharge cette page.</p>');
         break;
       }
       if (action === 'video-edit') {

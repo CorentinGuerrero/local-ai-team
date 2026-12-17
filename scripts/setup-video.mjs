@@ -1,5 +1,6 @@
 // Optional local worker. Only the installer contacts package and model registries.
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -10,8 +11,25 @@ const data = resolve(process.env.LOCAL_AI_TEAM_DATA_DIR || process.env.ATELIER_D
 const engine = resolve(process.env.LOCAL_AI_TEAM_VIDEO_ENGINE || join(data, 'video-engine'));
 const assets = join(engine, 'assets');
 const python = join(engine, 'venv', 'bin', 'python');
-const run = (file, args) => execFileSync(file, args, { stdio: 'inherit',
-  env: { ...process.env, UV_PYTHON_INSTALL_DIR: join(engine, 'python') } });
+// Délai maximal global (secondes) : au-delà, une commande est tuée et le script sort avec un code non nul.
+const limit = Number(process.env.LOCAL_AI_TEAM_VIDEO_SETUP_TIMEOUT) > 0 ? Number(process.env.LOCAL_AI_TEAM_VIDEO_SETUP_TIMEOUT) : 1500;
+const deadline = Date.now() + limit * 1000;
+// Échéance externe : couvre aussi les opérations de fichiers (lecture bloquée sur le volume).
+setTimeout(() => {
+  console.error('Installation vidéo : délai de ' + limit + ' s dépassé.');
+  process.exit(1);
+}, limit * 1000).unref();
+const run = (file, args, options = { stdio: 'inherit' }) => {
+  const left = deadline - Date.now();
+  if (left <= 0) throw new Error('Installation vidéo : délai de ' + limit + ' s dépassé.');
+  try {
+    return execFileSync(file, args, { ...options, timeout: left, killSignal: 'SIGKILL',
+      env: { ...process.env, UV_PYTHON_INSTALL_DIR: join(engine, 'python') } });
+  } catch (error) {
+    if (error.code === 'ETIMEDOUT') throw new Error('Installation vidéo : délai de ' + limit + ' s dépassé (' + file + ').');
+    throw error;
+  }
+};
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 const base = 'https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/0fc18535ef60b43603130f82832a2b6dbbe6b04b/languages/french/';
 const checksums = {
@@ -25,8 +43,10 @@ const checksums = {
   'charles.safetensors': '956942f32745023f512ca99a45514648c8bbf4a4edc5bb5fdcb7c1a5dd5fbf97',
   'marius.safetensors': 'f2b741148f2bc01f617e0aedfc5767f477b150b36f98490fa49f8ed0a39556fd',
 };
+// --auto : appelé au démarrage du service, ne fait rien si le moteur est déjà installé.
+if (process.argv.includes('--auto') && existsSync(join(engine, 'ready')) && existsSync(python)) process.exit(0);
 await mkdir(assets, { recursive: true, mode: 0o700 });
-const encoders = execFileSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' });
+const encoders = run('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' });
 if (!/\blibx264\b/.test(encoders)) throw new Error('Installe FFmpeg avec libx264.');
 run('uv', ['venv', '--allow-existing', '--python', '3.12', join(engine, 'venv')]);
 run('uv', ['pip', 'install', '--python', python, 'pocket-tts==4.0.1', 'pillow==12.2.0', 'numpy', 'scipy', 'pyyaml']);
@@ -37,7 +57,7 @@ for (const [name, digest] of Object.entries(checksums)) {
     : base + (['model.safetensors', 'tokenizer.json'].includes(name) ? '' : 'embeddings/') + name;
   const temp = path + '.part';
   try {
-    run('curl', ['-fL', '--retry', '3', '--proto', '=https', '-o', temp, url]);
+    run('curl', ['-fL', '--retry', '3', '--connect-timeout', '30', '--speed-limit', '1024', '--speed-time', '60', '--proto', '=https', '-o', temp, url]);
     if (await hash(temp) !== digest) throw new Error('Empreinte incorrecte pour ' + name);
     await rename(temp, path);
   } finally { await rm(temp, { force: true }); }
