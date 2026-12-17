@@ -110,9 +110,15 @@ setTimeout(() => {}, 30000);\n`);
   assert.match(res.stderr, /le serveur n'est pas lancé/);
   assert.equal(spawnSync('test', ['-e', marker]).status, 1);
   const pid = Number(await (await import('node:fs/promises')).readFile(pidFile, 'utf8'));
-  let alive = true;
+  let alive = true; // sans /proc (macOS), seul process.kill(pid, 0) fait foi
   for (let i = 0; i < 20 && alive; i++) {
-    try { process.kill(pid, 0); await delay(100); } catch { alive = false; }
+    try {
+      process.kill(pid, 0);
+      // Un processus zombie (non collecté par le PID 1) a cessé de s'exécuter.
+      const stat = await (await import('node:fs/promises')).readFile(`/proc/${pid}/stat`, 'utf8').catch(() => '');
+      if (stat && stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3) === 'Z') alive = false;
+      else await delay(100);
+    } catch { alive = false; }
   }
   assert.equal(alive, false);
 });
