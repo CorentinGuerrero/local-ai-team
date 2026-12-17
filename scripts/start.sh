@@ -4,12 +4,27 @@
 # le script sort avec un code non nul sans lancer le serveur.
 limit="${LOCAL_AI_TEAM_VIDEO_SETUP_TIMEOUT:-1500}"
 grace="${LOCAL_AI_TEAM_VIDEO_SETUP_GRACE:-30}"
-case "$limit" in ''|*[!0-9]*|0) limit=1500 ;; esac
+case "$limit" in ''|*[!0-9]*) limit=1500 ;; esac
 case "$grace" in ''|*[!0-9]*) grace=30 ;; esac
+# Normalise en décimal : un zéro initial serait lu comme de l'octal par le calcul.
+while :; do case "$limit" in 0?*) limit="${limit#0}" ;; *) break ;; esac; done
+while :; do case "$grace" in 0?*) grace="${grace#0}" ;; *) break ;; esac; done
+[ "$limit" = 0 ] && limit=1500
 dir="$(dirname "$0")"
 setup="${LOCAL_AI_TEAM_VIDEO_SETUP_SCRIPT:-$dir/setup-video.mjs}"
 server="${LOCAL_AI_TEAM_SERVER_SCRIPT:-$dir/../server.mjs}"
-timeout -s KILL "$((limit + grace))" node "$setup" --auto
+total=$((limit + grace))
+if command -v timeout >/dev/null 2>&1; then
+  timeout -s KILL "$total" node "$setup" --auto
+else
+  # Superviseur portable (macOS sans coreutils) : node lance l'installateur et le tue à l'échéance.
+  node -e '
+    const { spawn } = require("node:child_process");
+    const c = spawn("node", [process.argv[1], "--auto"], { stdio: "inherit" });
+    const t = setTimeout(() => { c.kill("SIGKILL"); }, Number(process.argv[2]) * 1000);
+    c.on("exit", (code, sig) => { clearTimeout(t); process.exit(sig ? 137 : code ?? 1); });
+  ' "$setup" "$total"
+fi
 status=$?
 if [ "$status" -ne 0 ]; then
   echo "Installation vidéo : échec ou délai dépassé (code $status), le serveur n'est pas lancé." >&2

@@ -84,6 +84,12 @@ test('start script kills a blocked installer and does not start the server', asy
   const ok = spawnSync('sh', [start], { env: { ...env, LOCAL_AI_TEAM_VIDEO_SETUP_SCRIPT: join(dir, 'ok.mjs') }, encoding: 'utf8', timeout: 20000 });
   assert.equal(ok.status, 0);
   assert.equal(spawnSync('test', ['-e', marker]).status, 0);
+  // Un délai avec zéro initial (« 0900 », « 08 ») reste décimal et n'empêche pas le démarrage.
+  await rm(marker, { force: true });
+  const padded = spawnSync('sh', [start], { env: { ...env, LOCAL_AI_TEAM_VIDEO_SETUP_TIMEOUT: '0900',
+    LOCAL_AI_TEAM_VIDEO_SETUP_GRACE: '08', LOCAL_AI_TEAM_VIDEO_SETUP_SCRIPT: join(dir, 'ok.mjs') }, encoding: 'utf8', timeout: 20000 });
+  assert.equal(padded.status, 0, padded.stderr);
+  assert.equal(spawnSync('test', ['-e', marker]).status, 0);
 });
 
 const project = { id: 'p', modules: ['communication'], name: 'Équipe', brand: { mode: 'manual' } };
