@@ -14,14 +14,15 @@ dir="$(dirname "$0")"
 setup="${LOCAL_AI_TEAM_VIDEO_SETUP_SCRIPT:-$dir/setup-video.mjs}"
 server="${LOCAL_AI_TEAM_SERVER_SCRIPT:-$dir/../server.mjs}"
 total=$((limit + grace))
-if command -v timeout >/dev/null 2>&1; then
+if [ -z "$LOCAL_AI_TEAM_START_NO_TIMEOUT" ] && command -v timeout >/dev/null 2>&1; then
   timeout -s KILL "$total" node "$setup" --auto
 else
-  # Superviseur portable (macOS sans coreutils) : node lance l'installateur et le tue à l'échéance.
+  # Superviseur portable (macOS sans coreutils) : node lance l'installateur dans son propre groupe
+  # de processus et tue tout le groupe (uv, curl, FFmpeg compris) à l'échéance.
   node -e '
     const { spawn } = require("node:child_process");
-    const c = spawn("node", [process.argv[1], "--auto"], { stdio: "inherit" });
-    const t = setTimeout(() => { c.kill("SIGKILL"); }, Number(process.argv[2]) * 1000);
+    const c = spawn("node", [process.argv[1], "--auto"], { stdio: "inherit", detached: true });
+    const t = setTimeout(() => { try { process.kill(-c.pid, "SIGKILL"); } catch { c.kill("SIGKILL"); } }, Number(process.argv[2]) * 1000);
     c.on("exit", (code, sig) => { clearTimeout(t); process.exit(sig ? 137 : code ?? 1); });
   ' "$setup" "$total"
 fi

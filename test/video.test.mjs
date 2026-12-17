@@ -92,6 +92,31 @@ test('start script kills a blocked installer and does not start the server', asy
   assert.equal(spawnSync('test', ['-e', marker]).status, 0);
 });
 
+test('fallback supervisor kills the whole process group of a blocked installer', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'setup-video-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const start = fileURLToPath(new URL('../scripts/start.sh', import.meta.url));
+  const pidFile = join(dir, 'child.pid');
+  const marker = join(dir, 'server-started');
+  await writeFile(join(dir, 'hang.mjs'), `import { spawn } from 'node:child_process'; import { writeFileSync } from 'node:fs';
+const c = spawn('sleep', ['30'], { stdio: 'ignore' }); writeFileSync(${JSON.stringify(pidFile)}, String(c.pid));
+setTimeout(() => {}, 30000);\n`);
+  await writeFile(join(dir, 'server.mjs'), `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(marker)}, '1');\n`);
+  const env = { ...process.env, LOCAL_AI_TEAM_START_NO_TIMEOUT: '1', LOCAL_AI_TEAM_VIDEO_SETUP_TIMEOUT: '1',
+    LOCAL_AI_TEAM_VIDEO_SETUP_GRACE: '1', LOCAL_AI_TEAM_VIDEO_SETUP_SCRIPT: join(dir, 'hang.mjs'),
+    LOCAL_AI_TEAM_SERVER_SCRIPT: join(dir, 'server.mjs') };
+  const res = spawnSync('sh', [start], { env, encoding: 'utf8', timeout: 20000 });
+  assert.notEqual(res.status, 0);
+  assert.match(res.stderr, /le serveur n'est pas lancé/);
+  assert.equal(spawnSync('test', ['-e', marker]).status, 1);
+  const pid = Number(await (await import('node:fs/promises')).readFile(pidFile, 'utf8'));
+  let alive = true;
+  for (let i = 0; i < 20 && alive; i++) {
+    try { process.kill(pid, 0); await delay(100); } catch { alive = false; }
+  }
+  assert.equal(alive, false);
+});
+
 const project = { id: 'p', modules: ['communication'], name: 'Équipe', brand: { mode: 'manual' } };
 const text = 'Page blanche ?\nJe teste une voix.\nNous avons 6 voix.\nOn essaie ?';
 const agent = { id: 'a', project: 'p', capabilities: ['posts'], model: 'initial' };
