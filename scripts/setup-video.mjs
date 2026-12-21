@@ -19,7 +19,7 @@ setTimeout(() => {
   console.error('Installation vidéo : délai de ' + limit + ' s dépassé.');
   process.exit(1);
 }, limit * 1000).unref();
-const run = (file, args, options = { stdio: 'inherit' }) => {
+const run = (file, args, /** @type {import('node:child_process').ExecFileSyncOptions} */ options = { stdio: 'inherit' }) => {
   const left = deadline - Date.now();
   if (left <= 0) throw new Error('Installation vidéo : délai de ' + limit + ' s dépassé.');
   try {
@@ -46,7 +46,7 @@ const checksums = {
 // --auto : appelé au démarrage du service, ne fait rien si le moteur est déjà installé.
 if (process.argv.includes('--auto') && existsSync(join(engine, 'ready')) && existsSync(python)) process.exit(0);
 await mkdir(assets, { recursive: true, mode: 0o700 });
-const encoders = run('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' });
+const encoders = String(run('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' }));
 if (!/\blibx264\b/.test(encoders)) throw new Error('Installe FFmpeg avec libx264.');
 run('uv', ['venv', '--allow-existing', '--python', '3.12', join(engine, 'venv')]);
 run('uv', ['pip', 'install', '--python', python, 'pocket-tts==4.0.1', 'pillow==12.2.0', 'numpy', 'scipy', 'pyyaml']);
