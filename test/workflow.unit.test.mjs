@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { containerEngine, verifyPatch } from '../dev/containers.mjs';
 import { develop, modelJson } from '../dev/development.mjs';
 import { checkoutBranch, githubOrigin, prepareRevision, pruneRevisions, validPath } from '../dev/git.mjs';
-import { correctionFeedback, issueNumber, publishDraft, takeoverLabel } from '../dev/github.mjs';
+import { checkoutIssue, correctionFeedback, issueNumber, publishDraft, takeoverLabel } from '../dev/github.mjs';
 import { createMemory } from '../core/memory.mjs';
 import { createProjectMemory } from '../core/project-memory.mjs';
 import { agentsActions } from '../routes/agents.mjs';
@@ -587,4 +587,10 @@ test('without a label, only issues opened by people with rights on the repositor
   }
   // With a label, which only people with rights can add, the author does not matter.
   assert.equal(matchesWorkflowIssue({ ...issue, association: 'NONE', labels: ['ai-team-ready'] }, 'ai-team-ready'), true);
+});
+
+test('issue checkout requires an explicit work branch before accessing Git or GitHub', async () => {
+  for (const branch of [undefined, '', '  ']) {
+    await assert.rejects(checkoutIssue({ name: 'demo' }, {}, undefined, branch), /Choisis la branche de travail de demo/);
+  }
 });
