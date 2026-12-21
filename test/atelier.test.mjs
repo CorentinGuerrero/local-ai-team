@@ -395,7 +395,7 @@ if (args[0] === 'pr' && args[1] === 'list') {
 
     // The worker fetches the issue branch from a real local Git remote in this fixture.
     const repoId = process.env.LOCAL_AI_TEAM_REPO_web;
-    const policy = { mode: 'merge', label: 'atelier-ready', developer: developer.id, reviewer: agent, ['repo:' + repoId]: 'on', confirmMerge: 'on' };
+    const policy = { mode: 'merge', label: 'atelier-ready', developer: developer.id, reviewer: agent, ['repo:' + repoId]: 'on', ['branch:' + repoId]: 'main', confirmMerge: 'on' };
     await update('autonomy', { ...policy, label: 'atelier-proposal' }, 400);
     await update('autonomy', policy, 400);
     await update('repoTest', { id: repoId, image: 'node:22-bookworm', command: 'npm test', checks: 'tests' });
