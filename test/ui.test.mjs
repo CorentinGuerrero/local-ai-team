@@ -286,7 +286,7 @@ test('an objective and a mission put the decision first and say who is working',
     events: [{ date: '2026-12-01T10:00:00Z', label: 'Mise en file' }, { date: '2026-12-01T10:01:00Z', label: 'Prêt à valider' }],
     patches: [{ id: 'r', name: 'app', sha: 'a'.repeat(40), branch: 'main', diff: '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-<b>\n+ok' }] };
   const page = taskDetail(mission);
-  assert.match(page, /Intégrer dans le dépôt[\s\S]*Configurer les tests[\s\S]*Modifications · app · \+1 −1/);
+  assert.match(page, /Intégrer dans le dépôt[\s\S]*Configurer les tests[\s\S]*Modifications · app · branche visée main · \+1 −1/);
   assert.match(page, /<span class="removed">-&lt;b&gt;<\/span>/);
   mission.patches[0].origin = 'acme/app';
   assert.match(taskDetail(mission), /Préparer la publication/);

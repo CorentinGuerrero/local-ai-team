@@ -131,7 +131,7 @@ else console.log('{}');
     await act('agent', { name: 'Lou', role: 'Tech lead', cli: 'copilot', model: 'auto' });
     const agents = Object.fromEntries((await state()).agents.filter(agent => agent.project === project).map(agent => [agent.name, agent.id]));
 
-    await act('autonomy', { mode: 'draft', label: 'team-ready', ['repo:' + repo]: 'on', reviewer: agents.Lou,
+    await act('autonomy', { mode: 'draft', label: 'team-ready', ['repo:' + repo]: 'on', ['branch:' + repo]: 'main', reviewer: agents.Lou,
       ['developer:' + agents.Alex]: 'on', ['developer:' + agents.Kim]: 'on', parallel: '2' });
     // Two checks take two issues, one per developer; the third waits for a free place.
     await act('autonomyNow');

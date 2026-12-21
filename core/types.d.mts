@@ -30,7 +30,7 @@ export interface Project {
   maxCorrections?: number;
   /** Objectives started from the request box: validate the plan first, or go straight to a draft PR. */
   objectiveMode?: 'manual' | 'draft';
-  autonomy?: { id: string; mode: 'manual' | 'draft' | 'merge'; label: string; issueSource?: 'unassigned'; repos: string[]; developer: string;
+  autonomy?: { id: string; mode: 'manual' | 'draft' | 'merge'; label: string; issueSource?: 'unassigned'; repos: string[]; branches?: Record<string, string>; developer: string;
     /** The team of developers; a workflow saved before has only `developer`. */ developers?: string[];
     /** Missions of the workflow in progress at once, 1 to 4; always 1 in autonomous merge. */ parallel?: number;
     reviewer: string; paused?: boolean };

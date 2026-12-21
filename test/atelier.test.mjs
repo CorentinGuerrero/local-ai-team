@@ -70,7 +70,7 @@ else console.log('Une proposition de planification.\\n\\n## À retenir\\n- Toujo
     for (const name of ['claude', 'codex', 'copilot']) await writeFile(join(bin, name), cli, { mode: 0o700 });
     await writeFile(join(bin, 'git'), `#!/bin/sh
 case " $* " in
-  *" ls-remote --refs -- origin "*)
+  *" ls-remote --refs -- origin "*|*" ls-remote --refs -- https://github.com/acme/web.git "*)
     for ref do :; done
     exec "$LOCAL_AI_TEAM_REAL_GIT" -C "$2" ls-remote --refs . "$ref"
     ;;
@@ -79,7 +79,7 @@ case " $* " in
     exec "$LOCAL_AI_TEAM_REAL_GIT" -C "$2" -c "$4" fetch --quiet --no-tags "$LOCAL_AI_TEAM_LOCAL_WEB" "$ref"
     ;;
   *" https://github.com/acme/web.git refs/pull/"*) exit 1 ;;
-  *" fetch --quiet --no-tags https://github.com/acme/web.git "*)
+  *" fetch --quiet --no-tags https://github.com/acme/web.git "*|*" fetch --quiet --no-tags -- https://github.com/acme/web.git "*)
     for ref do :; done
     exec "$LOCAL_AI_TEAM_REAL_GIT" -C "$2" fetch --quiet --no-tags "$LOCAL_AI_TEAM_LOCAL_WEB" "$ref"
     ;;
@@ -318,12 +318,16 @@ if (args[0] === 'pr' && args[1] === 'list') {
     assert.match(details.patches.find(patch => patch.id === process.env.LOCAL_AI_TEAM_REPO_api).diff, /\+# Updated/);
     await update('taskPublish', { id, revision: 'ancienne-révision', approved: 'on', text: 'PR' }, 400);
     await update('taskPublish', { id, revision: task.candidate, text: 'PR' }, 400);
+    const manualWorkflow = { mode: 'manual', developer: developer.id, reviewer: agent };
+    await update('autonomy', { ...manualWorkflow, ['branch:' + process.env.LOCAL_AI_TEAM_REPO_web]: 'main',
+      ['branch:' + process.env.LOCAL_AI_TEAM_REPO_api]: 'main' });
     process.env.LOCAL_AI_TEAM_FAIL_DRAFT = 'api';
     await update('taskPublish', { id, revision: task.candidate, approved: 'on', text: 'PR validée' }, 400);
     assert.equal(Object.keys(getTask(await state()).publication.links).length, 1);
     delete process.env.LOCAL_AI_TEAM_FAIL_DRAFT;
     await update('taskPublish', { id, revision: task.candidate, approved: 'on', text: 'PR validée' });
     assert.equal(Object.keys(getTask(await state()).publication.links).length, 2);
+    await update('autonomy', manualWorkflow);
     // Once published, the bare revision repositories are no longer needed on disk.
     const revisionDirs = getTask(await state()).patches.map(patch => dirname(patch.path));
     assert.equal(revisionDirs.length, 2);
@@ -395,7 +399,7 @@ if (args[0] === 'pr' && args[1] === 'list') {
 
     // The worker fetches the issue branch from a real local Git remote in this fixture.
     const repoId = process.env.LOCAL_AI_TEAM_REPO_web;
-    const policy = { mode: 'merge', label: 'atelier-ready', developer: developer.id, reviewer: agent, ['repo:' + repoId]: 'on', confirmMerge: 'on' };
+    const policy = { mode: 'merge', label: 'atelier-ready', developer: developer.id, reviewer: agent, ['repo:' + repoId]: 'on', ['branch:' + repoId]: 'main', confirmMerge: 'on' };
     await update('autonomy', { ...policy, label: 'atelier-proposal' }, 400);
     await update('autonomy', policy, 400);
     await update('repoTest', { id: repoId, image: 'node:22-bookworm', command: 'npm test', checks: 'tests' });
@@ -641,7 +645,7 @@ if (args[0] === 'pr' && args[1] === 'list') {
     assert.ok(audited.inbox.some(item => item.run === audit.id));
     assert.equal(audited.tasks.filter(item => item.project === onboarding.id).length, 0);
 
-    await update('autonomy', { mode: 'manual', developer: developer.id, reviewer: agent });
+    await update('autonomy', { ...manualWorkflow, ['branch:' + repoId]: 'main' });
     const launched = await decide(keep, 'launch');
     assert.equal((await decide(keep, 'launch')).id, launched.id);
     const launchedTask = (await completed(current => current.tasks.some(task => task.id === launched.id && task.status === 'ready')))
