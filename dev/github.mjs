@@ -99,22 +99,15 @@ export async function pullOutcome(url, { includeReviews = false } = {}) {
   return { ...signal, state: 'closed', reason: note ? 'Dernier commentaire de l’équipe : ' + note.body.slice(0, 500) : 'Fermée sans fusion.' };
 }
 
-export async function checkoutIssue(repo, issue, baseDirectory, workBranch = '') {
+export async function checkoutIssue(repo, issue, baseDirectory, branch = '') {
+  if (!branch?.trim()) throw new Error('Choisis la branche de travail de ' + repo.name + ' dans le workflow avant de lancer une mission depuis une issue GitHub.');
   const origin = await remoteGithub(repo);
   if (origin.toLowerCase() !== issue.origin.toLowerCase()) throw new Error('Le remote GitHub de l’issue a changé.');
-  let branch = workBranch;
-  if (branch) {
-    // Never fall back on another branch: a missing work branch stops the mission.
-    const found = await githubJson('repos/' + origin + '/branches/' + encodeURIComponent(branch)).catch(error => {
-      if (/\b404\b|Not Found/i.test(String(error?.message))) return null;
-      throw new Error('Impossible de vérifier la branche de travail « ' + branch + ' » sur GitHub pour ' + origin + ' : ' + String(error?.message || error).slice(0, 300));
-    });
-    if (!found) throw new Error('La branche de travail « ' + branch + ' » n’existe pas sur GitHub pour ' + origin + '. La mission est arrêtée : crée la branche ou change le réglage du workflow.');
-  } else {
-    const details = await githubJson('repos/' + origin);
-    branch = details.default_branch;
-  }
-  if (typeof branch !== 'string' || !branch) throw new Error('Branche GitHub par défaut introuvable.');
+  const found = await githubJson('repos/' + origin + '/branches/' + encodeURIComponent(branch)).catch(error => {
+    if (/\b404\b|Not Found/i.test(String(error?.message))) return null;
+    throw new Error('Impossible de vérifier la branche de travail « ' + branch + ' » sur GitHub pour ' + origin + ' : ' + String(error?.message || error).slice(0, 300));
+  });
+  if (!found) throw new Error('La branche de travail « ' + branch + ' » n’existe pas sur GitHub pour ' + origin + '. La mission est arrêtée : crée la branche ou change le réglage du workflow.');
   await mkdir(baseDirectory, { recursive: true, mode: 0o700 });
   const path = await mkdtemp(join(baseDirectory, 'base-'));
   try {
