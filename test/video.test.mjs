@@ -46,7 +46,7 @@ test('video setup exits non-zero when ffmpeg itself hangs', async t => {
   assert.ok(Date.now() - started < 20000);
 });
 
-test('video setup exits non-zero when a file read hangs', async t => {
+test('video setup rejects a cached FIFO before reading it', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'setup-video-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const bin = join(dir, 'bin');
@@ -61,7 +61,7 @@ test('video setup exits non-zero when a file read hangs', async t => {
   const started = Date.now();
   const hung = spawnSync(process.execPath, [script, '--auto'], { env, encoding: 'utf8', timeout: 20000 });
   assert.equal(hung.status, 1);
-  assert.match(hung.stderr, /délai de 1 s dépassé/);
+  assert.match(hung.stderr, /Fichier vidéo non ordinaire : manrope\.ttf/);
   assert.ok(Date.now() - started < 20000);
 });
 
