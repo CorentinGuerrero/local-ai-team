@@ -318,12 +318,16 @@ if (args[0] === 'pr' && args[1] === 'list') {
     assert.match(details.patches.find(patch => patch.id === process.env.LOCAL_AI_TEAM_REPO_api).diff, /\+# Updated/);
     await update('taskPublish', { id, revision: 'ancienne-révision', approved: 'on', text: 'PR' }, 400);
     await update('taskPublish', { id, revision: task.candidate, text: 'PR' }, 400);
+    const manualWorkflow = { mode: 'manual', developer: developer.id, reviewer: agent };
+    await update('autonomy', { ...manualWorkflow, ['branch:' + process.env.LOCAL_AI_TEAM_REPO_web]: 'main',
+      ['branch:' + process.env.LOCAL_AI_TEAM_REPO_api]: 'main' });
     process.env.LOCAL_AI_TEAM_FAIL_DRAFT = 'api';
     await update('taskPublish', { id, revision: task.candidate, approved: 'on', text: 'PR validée' }, 400);
     assert.equal(Object.keys(getTask(await state()).publication.links).length, 1);
     delete process.env.LOCAL_AI_TEAM_FAIL_DRAFT;
     await update('taskPublish', { id, revision: task.candidate, approved: 'on', text: 'PR validée' });
     assert.equal(Object.keys(getTask(await state()).publication.links).length, 2);
+    await update('autonomy', manualWorkflow);
     // Once published, the bare revision repositories are no longer needed on disk.
     const revisionDirs = getTask(await state()).patches.map(patch => dirname(patch.path));
     assert.equal(revisionDirs.length, 2);
@@ -641,7 +645,7 @@ if (args[0] === 'pr' && args[1] === 'list') {
     assert.ok(audited.inbox.some(item => item.run === audit.id));
     assert.equal(audited.tasks.filter(item => item.project === onboarding.id).length, 0);
 
-    await update('autonomy', { mode: 'manual', developer: developer.id, reviewer: agent });
+    await update('autonomy', { ...manualWorkflow, ['branch:' + repoId]: 'main' });
     const launched = await decide(keep, 'launch');
     assert.equal((await decide(keep, 'launch')).id, launched.id);
     const launchedTask = (await completed(current => current.tasks.some(task => task.id === launched.id && task.status === 'ready')))
