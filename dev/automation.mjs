@@ -68,7 +68,7 @@ export function createAutomation(/** @type {import('../core/types.mjs').ServiceC
       if (name.length > 100 || !/^[\w][\w./-]*$/.test(name) || /\.\.|\/\/|\.lock$|[./]$/.test(name)) throw new Error('Nom de branche de travail invalide : « ' + name.slice(0, 100) + ' ».');
       branches[id] = name;
     }
-    const config = { mode, label, repos: configs, ...(Object.keys(branches).length ? { branches } : {}), developer: developers[0]?.id, developers: developers.map(agent => agent.id), parallel: mode === 'manual' ? 1 : parallel, reviewer: reviewer?.id,
+    const config = { mode, label, repos: configs, branches: Object.keys(branches).length ? branches : undefined, developer: developers[0]?.id, developers: developers.map(agent => agent.id), parallel: mode === 'manual' ? 1 : parallel, reviewer: reviewer?.id,
       issueSource: /** @type {'unassigned' | undefined} */ (input.issueSource === 'unassigned' ? 'unassigned' : undefined),
       ...(input.repairGithub === 'on' ? { repairGithub: true } : {}) };
     // Workflows saved before the developer team count as a team of one with one mission at a time.
