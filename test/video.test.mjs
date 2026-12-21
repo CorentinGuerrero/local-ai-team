@@ -4,10 +4,124 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createVideos, storyboard } from '../communication/video.mjs';
 import { planVideo, localScenes } from '../communication/video/plan.mjs';
+
+test('video setup exits non-zero when an install step exceeds the timeout, and is a no-op once ready', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'setup-video-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const bin = join(dir, 'bin');
+  await mkdir(bin);
+  await writeFile(join(bin, 'ffmpeg'), '#!/bin/sh\necho " V....D libx264"\n', { mode: 0o755 });
+  await writeFile(join(bin, 'uv'), '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 });
+  const script = fileURLToPath(new URL('../scripts/setup-video.mjs', import.meta.url));
+  const env = { ...process.env, PATH: bin + ':' + process.env.PATH, LOCAL_AI_TEAM_VIDEO_ENGINE: join(dir, 'engine'), LOCAL_AI_TEAM_VIDEO_SETUP_TIMEOUT: '1' };
+  const started = Date.now();
+  const hung = spawnSync(process.execPath, [script, '--auto'], { env, encoding: 'utf8' });
+  assert.notEqual(hung.status, 0);
+  assert.match(hung.stderr, /délai de 1 s dépassé/);
+  assert.ok(Date.now() - started < 20000);
+  await mkdir(join(dir, 'engine', 'venv', 'bin'), { recursive: true });
+  await writeFile(join(dir, 'engine', 'venv', 'bin', 'python'), '');
+  await writeFile(join(dir, 'engine', 'ready'), '1');
+  assert.equal(spawnSync(process.execPath, [script, '--auto'], { env, encoding: 'utf8' }).status, 0);
+});
+
+test('video setup exits non-zero when ffmpeg itself hangs', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'setup-video-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const bin = join(dir, 'bin');
+  await mkdir(bin);
+  await writeFile(join(bin, 'ffmpeg'), '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 });
+  const script = fileURLToPath(new URL('../scripts/setup-video.mjs', import.meta.url));
+  const env = { ...process.env, PATH: bin + ':' + process.env.PATH, LOCAL_AI_TEAM_VIDEO_ENGINE: join(dir, 'engine'), LOCAL_AI_TEAM_VIDEO_SETUP_TIMEOUT: '1' };
+  const started = Date.now();
+  const hung = spawnSync(process.execPath, [script, '--auto'], { env, encoding: 'utf8' });
+  assert.notEqual(hung.status, 0);
+  assert.match(hung.stderr, /délai de 1 s dépassé/);
+  assert.ok(Date.now() - started < 20000);
+});
+
+test('video setup rejects a cached FIFO before reading it', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'setup-video-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const bin = join(dir, 'bin');
+  const assets = join(dir, 'engine', 'assets');
+  await mkdir(bin);
+  await mkdir(assets, { recursive: true });
+  await writeFile(join(bin, 'ffmpeg'), '#!/bin/sh\necho " V....D libx264"\n', { mode: 0o755 });
+  await writeFile(join(bin, 'uv'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  assert.equal(spawnSync('mkfifo', [join(assets, 'manrope.ttf')]).status, 0);
+  const script = fileURLToPath(new URL('../scripts/setup-video.mjs', import.meta.url));
+  const env = { ...process.env, PATH: bin + ':' + process.env.PATH, LOCAL_AI_TEAM_VIDEO_ENGINE: join(dir, 'engine'), LOCAL_AI_TEAM_VIDEO_SETUP_TIMEOUT: '1' };
+  const started = Date.now();
+  const hung = spawnSync(process.execPath, [script, '--auto'], { env, encoding: 'utf8', timeout: 20000 });
+  assert.equal(hung.status, 1);
+  assert.match(hung.stderr, /Fichier vidéo non ordinaire : manrope\.ttf/);
+  assert.ok(Date.now() - started < 20000);
+});
+
+test('start script kills a blocked installer and does not start the server', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'setup-video-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const start = fileURLToPath(new URL('../scripts/start.sh', import.meta.url));
+  const marker = join(dir, 'server-started');
+  await writeFile(join(dir, 'hang.mjs'), 'Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30000);\n');
+  await writeFile(join(dir, 'ok.mjs'), '');
+  await writeFile(join(dir, 'server.mjs'), `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(marker)}, '1');\n`);
+  const env = { ...process.env, LOCAL_AI_TEAM_VIDEO_SETUP_TIMEOUT: '1', LOCAL_AI_TEAM_VIDEO_SETUP_GRACE: '1',
+    LOCAL_AI_TEAM_SERVER_SCRIPT: join(dir, 'server.mjs') };
+  const started = Date.now();
+  const hung = spawnSync('sh', [start], { env: { ...env, LOCAL_AI_TEAM_VIDEO_SETUP_SCRIPT: join(dir, 'hang.mjs') }, encoding: 'utf8', timeout: 20000 });
+  assert.notEqual(hung.status, 0);
+  assert.ok(Date.now() - started < 15000);
+  assert.match(hung.stderr, /le serveur n'est pas lancé/);
+  assert.equal(spawnSync('test', ['-e', marker]).status, 1);
+  const ok = spawnSync('sh', [start], { env: { ...env, LOCAL_AI_TEAM_VIDEO_SETUP_SCRIPT: join(dir, 'ok.mjs') }, encoding: 'utf8', timeout: 20000 });
+  assert.equal(ok.status, 0);
+  assert.equal(spawnSync('test', ['-e', marker]).status, 0);
+  // Un délai avec zéro initial (« 0900 », « 08 ») reste décimal et n'empêche pas le démarrage.
+  await rm(marker, { force: true });
+  const padded = spawnSync('sh', [start], { env: { ...env, LOCAL_AI_TEAM_VIDEO_SETUP_TIMEOUT: '0900',
+    LOCAL_AI_TEAM_VIDEO_SETUP_GRACE: '08', LOCAL_AI_TEAM_VIDEO_SETUP_SCRIPT: join(dir, 'ok.mjs') }, encoding: 'utf8', timeout: 20000 });
+  assert.equal(padded.status, 0, padded.stderr);
+  assert.equal(spawnSync('test', ['-e', marker]).status, 0);
+});
+
+test('fallback supervisor kills the whole process group of a blocked installer', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'setup-video-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const start = fileURLToPath(new URL('../scripts/start.sh', import.meta.url));
+  const pidFile = join(dir, 'child.pid');
+  const marker = join(dir, 'server-started');
+  await writeFile(join(dir, 'hang.mjs'), `import { spawn } from 'node:child_process'; import { writeFileSync } from 'node:fs';
+const c = spawn('sleep', ['30'], { stdio: 'ignore' }); writeFileSync(${JSON.stringify(pidFile)}, String(c.pid));
+setTimeout(() => {}, 30000);\n`);
+  await writeFile(join(dir, 'server.mjs'), `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(marker)}, '1');\n`);
+  const env = { ...process.env, LOCAL_AI_TEAM_START_NO_TIMEOUT: '1', LOCAL_AI_TEAM_VIDEO_SETUP_TIMEOUT: '1',
+    LOCAL_AI_TEAM_VIDEO_SETUP_GRACE: '1', LOCAL_AI_TEAM_VIDEO_SETUP_SCRIPT: join(dir, 'hang.mjs'),
+    LOCAL_AI_TEAM_SERVER_SCRIPT: join(dir, 'server.mjs') };
+  const res = spawnSync('sh', [start], { env, encoding: 'utf8', timeout: 20000 });
+  assert.notEqual(res.status, 0);
+  assert.match(res.stderr, /le serveur n'est pas lancé/);
+  assert.equal(spawnSync('test', ['-e', marker]).status, 1);
+  const pid = Number(await (await import('node:fs/promises')).readFile(pidFile, 'utf8'));
+  let alive = true; // sans /proc (macOS), seul process.kill(pid, 0) fait foi
+  for (let i = 0; i < 20 && alive; i++) {
+    try {
+      process.kill(pid, 0);
+      // Un processus zombie (non collecté par le PID 1) a cessé de s'exécuter.
+      const stat = await (await import('node:fs/promises')).readFile(`/proc/${pid}/stat`, 'utf8').catch(() => '');
+      if (stat && stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3) === 'Z') alive = false;
+      else await delay(100);
+    } catch { alive = false; }
+  }
+  assert.equal(alive, false);
+});
 
 const project = { id: 'p', modules: ['communication'], name: 'Équipe', brand: { mode: 'manual' } };
 const text = 'Page blanche ?\nJe teste une voix.\nNous avons 6 voix.\nOn essaie ?';
@@ -87,7 +201,18 @@ test('video jobs are serialized, cancellable, and serve only finished exports fr
       await writeFile(join(cwd, 'captions.srt'), 'captions');
     } });
   const start = (voice, project = owner) => api.actions.videoRender({ project, input: { voice, scenes: localScenes(text) }, reply: (_, v) => v.id });
-  assert.throws(() => start('paul'), /video:setup/);
+  // Outside Docker nothing installs the engine: the message gives the documented command instead of asking to wait.
+  const previousAuto = process.env.LOCAL_AI_TEAM_VIDEO_AUTOINSTALL;
+  t.after(() => {
+    if (previousAuto === undefined) delete process.env.LOCAL_AI_TEAM_VIDEO_AUTOINSTALL;
+    else process.env.LOCAL_AI_TEAM_VIDEO_AUTOINSTALL = previousAuto;
+  });
+  delete process.env.LOCAL_AI_TEAM_VIDEO_AUTOINSTALL;
+  assert.throws(() => start('paul'), /npm run video:setup/);
+  assert.equal(api.summary().autoInstall, false);
+  process.env.LOCAL_AI_TEAM_VIDEO_AUTOINSTALL = '1';
+  assert.throws(() => start('paul'), /finit de s’installer/);
+  assert.equal(api.summary().autoInstall, true);
   await mkdir(join(engine, 'venv/bin'), { recursive: true });
   await writeFile(join(engine, 'venv/bin/python'), '');
   await writeFile(join(engine, 'ready'), '');
