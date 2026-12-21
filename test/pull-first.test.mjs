@@ -195,7 +195,7 @@ else if (endpoint.endsWith('/pulls') && input) {
   await act({ action: 'agent', name: 'Dev', role: 'Développeur', cli: 'claude' });
   await act({ action: 'agent', name: 'Lead', role: 'Tech Lead', cli: 'claude' });
   const [developer, reviewer] = (await state()).agents.map(agent => agent.id);
-  await act({ action: 'autonomy', mode: 'draft', label: 'ai-team-ready', developer, reviewer,['repo:' + repo]: 'on' });
+  await act({ action: 'autonomy', mode: 'draft', label: 'ai-team-ready', developer, reviewer,['repo:' + repo]: 'on', ['branch:' + repo]: 'main' });
   await act({ action: 'autonomyNow' });
 
   const task = number => current => current.tasks.find(item => item.issue?.number === number);
@@ -325,7 +325,7 @@ else if (endpoint.endsWith('/pulls') && input) {
   assert.match(native, /développement interrompu\. Continue-le/);
   // Without the option, suggestions come back with the approved pull request instead of starting another pass.
   await act(agent);
-  await act({ action: 'autonomy', mode: 'draft', label: 'ai-team-ready', developer, reviewer, ['repo:' + repo]: 'on' });
+  await act({ action: 'autonomy', mode: 'draft', label: 'ai-team-ready', developer, reviewer, ['repo:' + repo]: 'on', ['branch:' + repo]: 'main' });
   await writeFile(process.env.LOCAL_AI_TEAM_BREAK, 'done');
   await writeFile(process.env.LOCAL_AI_TEAM_VERDICTS, '99');
   const rounds = (await remoteState()).reviews.length;
