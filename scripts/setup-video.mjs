@@ -1,7 +1,7 @@
 // Optional local worker. Only the installer contacts package and model registries.
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -52,7 +52,12 @@ run('uv', ['venv', '--allow-existing', '--python', '3.12', join(engine, 'venv')]
 run('uv', ['pip', 'install', '--python', python, 'pocket-tts==4.0.1', 'pillow==12.2.0', 'numpy', 'scipy', 'pyyaml']);
 for (const [name, digest] of Object.entries(checksums)) {
   const path = join(assets, name);
-  if (await hash(path).catch(() => '') === digest) continue;
+  const existing = await lstat(path).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+  if (existing && !existing.isFile()) throw new Error('Fichier vidéo non ordinaire : ' + name);
+  if (existing && await hash(path) === digest) continue;
   const url = name === 'manrope.ttf' ? 'https://raw.githubusercontent.com/google/fonts/main/ofl/manrope/Manrope%5Bwght%5D.ttf'
     : base + (['model.safetensors', 'tokenizer.json'].includes(name) ? '' : 'embeddings/') + name;
   const temp = path + '.part';
