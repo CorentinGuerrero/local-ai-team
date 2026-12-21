@@ -71,10 +71,10 @@ const post = async (list, point) => {
   await hang(point);
   console.log(JSON.stringify({ html_url: url }));
 };
-if (endpoint === 'repos/acme/web') { await hang('prepare'); console.log('{"default_branch":"main"}'); }
+if (endpoint === 'repos/acme/web') { console.log('{"default_branch":"main"}'); }
 else if (endpoint.startsWith('repos/acme/web/issues?')) console.log(JSON.stringify([[issue]]));
 else if (endpoint.endsWith('/issues/19')) console.log(JSON.stringify(issue));
-else if (endpoint.endsWith('/branches/main')) console.log(JSON.stringify({ commit: { sha: process.env.FAKE_BASE } }));
+else if (endpoint.endsWith('/branches/main')) { await hang('prepare'); console.log(JSON.stringify({ commit: { sha: process.env.FAKE_BASE } })); }
 else if (endpoint.includes('/pulls?')) console.log(JSON.stringify(state.pulls.length ? [{ html_url: url, head: { sha: head } }] : []));
 else if (endpoint.endsWith('/pulls') && input) await post('pulls', 'pullSent');
 else if (endpoint.endsWith('/issues/12/comments')) {
@@ -186,7 +186,7 @@ async function interrupt(t, point, firstVerdict = 'ready') {
   await act({ project, action: 'agent', name: 'Dev', role: 'Développeur', cli: 'claude' });
   await act({ project, action: 'agent', name: 'Lead', role: 'Tech Lead', cli: 'claude' });
   const [developer, reviewer] = (await state()).agents.map(agent => agent.id);
-  await act({ project, action: 'autonomy', mode: 'draft', label: 'ai-team-ready', developer, reviewer, ['repo:' + repo]: 'on' });
+  await act({ project, action: 'autonomy', mode: 'draft', label: 'ai-team-ready', developer, reviewer, ['repo:' + repo]: 'on', ['branch:' + repo]: 'main' });
   await writeFile(env.FAKE_HANG, point);
   await act({ project, action: 'autonomyNow' });
 
