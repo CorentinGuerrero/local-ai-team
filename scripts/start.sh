@@ -12,7 +12,7 @@ while :; do case "$grace" in 0?*) grace="${grace#0}" ;; *) break ;; esac; done
 [ "$limit" = 0 ] && limit=1500
 dir="$(dirname "$0")"
 setup="${LOCAL_AI_TEAM_VIDEO_SETUP_SCRIPT:-$dir/setup-video.mjs}"
-server="${LOCAL_AI_TEAM_SERVER_SCRIPT:-$dir/../server.mjs}"
+server="${LOCAL_AI_TEAM_SERVER_SCRIPT:-$dir/../dist/apps/worker/server.js}"
 total=$((limit + grace))
 if [ -z "$LOCAL_AI_TEAM_START_NO_TIMEOUT" ] && command -v timeout >/dev/null 2>&1; then
   timeout -s KILL "$total" node "$setup" --auto

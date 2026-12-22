@@ -67,6 +67,6 @@ for (const [name, digest] of Object.entries(checksums)) {
     await rename(temp, path);
   } finally { await rm(temp, { force: true }); }
 }
-run(python, ['-IB', join(root, 'communication/video/speech.py'), assets]);
+run(python, ['-IB', join(root, 'packages/communication/video/speech.py'), assets]);
 await writeFile(join(engine, 'ready'), '1');
 console.log('Vidéo installée. Recharge la page Communication.');

@@ -1,0 +1,8 @@
+{
+  "name": "@local-ai-team/database",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "drizzle-orm": "0.45.2"
+  }
+}

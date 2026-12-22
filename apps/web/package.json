@@ -1,0 +1,15 @@
+{
+  "name": "@local-ai-team/web",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@vitejs/plugin-vue": "5.2.4",
+    "vite": "6.4.3",
+    "vue": "3.5.25",
+    "typescript": "5.9.3",
+    "vue-tsc": "3.2.5"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.presenters.json && node typecheck.cjs --noEmit -p tsconfig.json"
+  }
+}

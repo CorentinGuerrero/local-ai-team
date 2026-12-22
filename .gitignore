@@ -10,3 +10,5 @@
 node_modules/
 /rapport-etonnement.docx
 /Local-AI-Team-apercu.html
+/apps/web/dist/
+/dist/

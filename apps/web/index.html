@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local AI Team</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link vite-ignore rel="stylesheet" href="/style.css">
+<script type="module" src="./main.ts"></script>
+</head>
+<body>
+<div class="shell">
+  <aside id="sidebar"></aside>
+  <button type="button" class="menu-backdrop" data-action="close-menu" aria-label="Fermer la navigation"></button>
+  <div class="workspace">
+    <header id="topbar"></header>
+    <div id="connection-warning" role="status" hidden>Connexion interrompue. Les données affichées peuvent être anciennes. Reconnexion en cours…</div>
+    <main id="app" aria-live="polite"><p class="loading">Ouverture de Local AI Team…</p></main>
+  </div>
+</div>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>

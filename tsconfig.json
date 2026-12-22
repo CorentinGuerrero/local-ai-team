@@ -1,16 +1,16 @@
 {
   "compilerOptions": {
-    "allowJs": true,
-    "checkJs": true,
-    "noEmit": true,
-    "module": "nodenext",
-    "moduleResolution": "nodenext",
-    "target": "es2023",
-    "lib": ["es2023"],
+    "module": "NodeNext",
+    "target": "ES2023",
     "types": ["node"],
+    "skipLibCheck": true,
     "strict": false,
-    "noImplicitAny": false,
-    "skipLibCheck": true
+    "noUnusedLocals": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "rootDir": ".",
+    "outDir": "dist",
+    "noEmitOnError": true
   },
-  "include": ["*.mjs", "*.d.mts", "routes/*.mjs", "agents/*.mjs", "core/*.mjs", "dev/*.mjs", "communication/*.mjs", "assistant/*.mjs", "capabilities/*.mjs", "capabilities/*.d.ts", "scripts/*.mjs"]
+  "include": ["apps/api/**/*.ts", "apps/mcp/**/*.ts", "apps/worker/**/*.ts", "packages/**/*.ts", "apps/web/src/**/*.ts"]
 }

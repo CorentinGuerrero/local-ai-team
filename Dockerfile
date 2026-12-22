@@ -1,3 +1,19 @@
+FROM node:22-bookworm-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+COPY packages/missions/package.json packages/missions/
+COPY apps/worker/package.json apps/worker/
+COPY packages/contracts/package.json packages/contracts/
+COPY packages/database/package.json packages/database/
+RUN npm ci
+COPY tsconfig.json ./
+COPY scripts/copy-assets.mjs scripts/
+COPY apps apps
+COPY packages packages
+RUN npm run build
+
 # Local AI Team en mode serveur (Coolify ou tout hôte Docker). Voir README, « Déployer avec Coolify ».
 FROM node:22-bookworm-slim
 
@@ -22,8 +38,16 @@ RUN git config --system credential.https://github.com.helper '!gh auth git-crede
 
 WORKDIR /app
 COPY package.json package-lock.json ./
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+COPY packages/missions/package.json packages/missions/
+COPY apps/worker/package.json apps/worker/
+COPY packages/contracts/package.json packages/contracts/
+COPY packages/database/package.json packages/database/
 RUN npm ci --omit=dev && npm cache clean --force
 COPY . .
+COPY --from=build /app/apps/web/dist apps/web/dist
+COPY --from=build /app/dist dist
 
 # /data : base, mémoire et copies Git. /repos : dépôts de travail. /home/node : connexions des CLI (~/.codex…).
 RUN mkdir -p /data /repos && chown -R node:node /data /repos /home/node
