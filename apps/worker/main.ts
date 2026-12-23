@@ -1,3 +1,4 @@
+import './crash.js';
 import { errorMessage } from '../../packages/core/errors.js';
 import { withLog } from '../../packages/core/log.js';
 import { apiRuntime as runtime, store, startJobs } from './runtime.js';

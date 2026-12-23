@@ -101,6 +101,9 @@ export interface Patch {
   [key: string]: any;
 }
 
+/** Why the worker stopped and what to do, in plain words. */
+export interface WorkerDiagnostic { reason: string; advice: string; detail?: string; seconds: number; attempts: number; retrySeconds?: number }
+
 export interface TestResult {
   state: 'passed' | 'failed' | 'skipped';
   note?: string;

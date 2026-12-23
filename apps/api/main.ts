@@ -8,6 +8,7 @@ import { logEvent } from '../../packages/core/log.js';
 import { createVideoReader } from '../../packages/communication/video.js';
 import { acceptsHost, responseHeaders, refusal } from './reads.js';
 import { createStreams } from './events.js';
+import { diagnose, type Outage } from './outage.js';
 
 const auth = createAuth(process.env);
 const port = Number(process.env.PORT || 4317);
@@ -16,7 +17,10 @@ const data = resolve(process.env.LOCAL_AI_TEAM_DATA_DIR || process.env.ATELIER_D
 const streams = createStreams();
 const pending = new Map();
 let status = { online: false, at: 0 };
-process.on('message',  (message: { type?: string, at?: number, id?: string }) => {
+let outage: Outage | undefined;
+const silence = 30_000;
+const online = () => status.online && Date.now() - status.at < silence;
+process.on('message',  (message: { type?: string, at?: number, id?: string, outage?: Outage }) => {
   if (message.type === 'change') return streams.announceChange();
   if (message.type === 'status') {
     status = { ...message, at: message.at ?? Date.now(), online: true };
@@ -24,6 +28,9 @@ process.on('message',  (message: { type?: string, at?: number, id?: string }) =>
   }
   if (message.type === 'offline' || message.type === 'online') {
     status.online = message.type === 'online';
+    // The first status follows within seconds: until then, the age of the previous worker's must not count.
+    if (status.online) status.at = Date.now();
+    outage = message.outage;
     if (!status.online) for (const item of pending.values()) item.finish({ error: 'Worker interrompu.' });
     streams.announceChange();
     return;
@@ -62,7 +69,14 @@ const app = await createApi({
   auth, reads, port, streams, refusal, responseHeaders, publicDir: join(root, 'apps/web/dist'),
   acceptsHost: (host: string | undefined) => acceptsHost(auth, port, host),
   boardAvailable: existsSync(join(root, 'apps/web/dist/missions.html')),
-  workerStatus: () => ({ ...status, online: status.online && Date.now() - status.at < 30_000 }),
+  workerStatus: () => ({ ...status, online: online(),
+    // Without any news yet, the worker is starting for the first time.
+    ...(online() || !status.at && !outage ? {} : { outage: diagnose(outage, status.at + silence) }) }),
+  restartWorker() {
+    if (online() || !status.at && !outage) return false;
+    process.send!({ type: 'restart' });
+    return true;
+  },
   snapshot: call('snapshot'), dispatch: call('dispatch'), exportMemory: call('exportMemory'),
   contextFor: call('contextFor'), completeGoogle: call('completeGoogle'), findPatch: call('findPatch'),
   async serveVideo(req: IncomingMessage, res: ServerResponse, reply: (status: number, body: unknown) => void) {
