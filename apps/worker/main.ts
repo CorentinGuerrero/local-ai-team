@@ -1,4 +1,5 @@
 import { errorMessage } from '../../packages/core/errors.js';
+import { withLog } from '../../packages/core/log.js';
 import { apiRuntime as runtime, store, startJobs } from './runtime.js';
 
 const operations = new Map();
@@ -15,7 +16,7 @@ process.on('message', async ({ id, operation, args }) => {
   try {
     const fn = operations.get(operation);
     if (!fn) throw new Error('Opération inconnue.');
-    const value = await fn(...args);
+    const value = await withLog({ request: id }, () => fn(...args));
     if (process.connected) process.send!({ id, value });
   } catch (error) {
     if (process.connected) process.send!({ id, error: errorMessage(error) });

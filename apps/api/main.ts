@@ -4,6 +4,7 @@ import { resolve, join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createAuth } from '../../packages/core/auth.js';
+import { logEvent } from '../../packages/core/log.js';
 import { createVideoReader } from '../../packages/communication/video.js';
 import { acceptsHost, responseHeaders, refusal } from './reads.js';
 import { createStreams } from './events.js';
@@ -32,11 +33,16 @@ process.on('message',  (message: { type?: string, at?: number, id?: string }) =>
 
 const call = (operation: string) => (...args: unknown[]) => new Promise<any>((resolve, reject) => {
   const id = randomUUID();
+  const started = Date.now();
   const timer = setTimeout(() => finish({ error: 'Délai du worker dépassé.' }), 600_000);
   function finish({ error, value = undefined }: { error: string; value?: unknown }) {
     clearTimeout(timer);
     pending.delete(id);
-    if (error) reject(Object.assign(new Error(error), { statusCode: /Worker |Délai du worker/.test(error) ? 503 : 400 }));
+    const unavailable = /Worker |Délai du worker/.test(error);
+    // Reads are frequent and change nothing: they are logged only when the worker does not answer.
+    if (operation === 'dispatch' || unavailable) logEvent('request.end', { request: id, action: operation === 'dispatch' ? (args[0] as { action?: string })?.action : operation,
+      result: unavailable ? 'unavailable' : error ? 'refused' : 'ok', durationMs: Date.now() - started });
+    if (error) reject(Object.assign(new Error(error), { statusCode: unavailable ? 503 : 400 }));
     else resolve(value);
   }
   pending.set(id, { finish });

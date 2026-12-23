@@ -1,6 +1,7 @@
 import type { State, Agent, Task, UsageEntry, Engine } from './types.js';
 import { randomUUID } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { logEvent } from './log.js';
 
 type UsageContext = Pick<import('./types.js').CoreServices, 'getState' | 'commit' | 'now'> & { project: string, id: string };
 const scope = new AsyncLocalStorage<UsageContext>();
@@ -49,8 +50,11 @@ export function startUsage(agent: Pick<Agent, 'cli'> & Partial<Agent>, prompt: s
   const entry = { id: randomUUID(), project, date: now(), mission: id, agent: agent.id ?? '', engine: agent.cli, model: agent.model || 'par défaut',
     estimated: true, input, output: 0, usd: null, pending: true };
   commit(next => { (next.usage ||= []).push(entry); });
+  const started = Date.now();
   return (text?: string, usage?: Partial<UsageEntry>) => commit(next => {
     const saved = next.usage?.find(item => item.id === entry.id);
+    logEvent('agent.call', { project, engine: agent.cli, model: agent.model || undefined, result: text ? 'ok' : 'failed', durationMs: Date.now() - started,
+      input: usage?.input ?? input, cached: usage?.cached, output: usage?.output, estimated: usage?.input === undefined });
     if (!saved) return;
     saved.pending = false;
     saved.output = Math.ceil(Buffer.byteLength(text || '') / 4);

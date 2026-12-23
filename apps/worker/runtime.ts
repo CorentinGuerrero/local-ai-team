@@ -15,6 +15,7 @@ import { assistantActions } from './src/actions/assistant.js';
 import { createCommunication } from '../../packages/communication/communication.js';
 import { communicationActions } from './src/actions/communication.js';
 import { allowed, catalog, assistantId, hasDev, isAssistant, moduleEnabled } from '../../packages/core/project-modules.js';
+import { withLog } from '../../packages/core/log.js';
 import { dailyBlock, dailyCallLimit, engineStatus, quotaBlock, usageSummary, withUsage } from '../../packages/core/usage.js';
 import { produce } from '../../packages/core/draft.js';
 import { splitHistory } from '../../packages/core/history.js';
@@ -300,8 +301,8 @@ const { automationPolls, automationAllowed, configureAutomation, pollAutomation 
     for (const agent of agents) reservations.add(agent!);
     try {
       claim();
-      return await keepAwake(() => withUsage({ getState, commit, project: task.project, id: task.id, now },
-        () => prepareGithubCorrection(task, repo, access, feedback)));
+      return await withLog({ project: task.project, mission: task.id }, () => keepAwake(() => withUsage({ getState, commit, project: task.project, id: task.id, now },
+        () => prepareGithubCorrection(task, repo, access, feedback))));
     } catch (caught) {
       const error = asError(caught);
       if (!error.quota && !error.daily) throw error;
