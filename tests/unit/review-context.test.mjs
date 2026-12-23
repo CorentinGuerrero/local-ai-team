@@ -38,6 +38,7 @@ async function fixture(t) {
 count=$(ls '${dir}/prompts' | wc -l | tr -d ' ')
 cat > '${dir}/prompts/'$count
 printf '%s\\n' "$@" > '${dir}/args/'$count
+echo "$FORCE_PROMPT_CACHING_5M" >> '${dir}/cache'
 # Like Claude Code, a kept conversation leaves its transcript under the projects of the configuration.
 case " $* " in *" --session-id "*|*" --resume "*)
   transcripts="$CLAUDE_CONFIG_DIR/projects/$(pwd | sed 's/[^a-zA-Z0-9]/-/g')"
@@ -56,6 +57,7 @@ if [ -f '${dir}/response-'$count ]; then cat '${dir}/response-'$count; else cat 
     respond: (name, value) => writeFile(join(dir, 'response-' + name), JSON.stringify(value)),
     calls: async () => (await readdir(join(dir, 'prompts'))).length,
     args: index => readFile(join(dir, 'args', String(index)), 'utf8'),
+    cache: async () => (await readFile(join(dir, 'cache'), 'utf8')).slice(0, -1).split('\n'),
     prompt: async index => {
       const text = await readFile(join(dir, 'prompts', String(index)), 'utf8');
       return { text, data: JSON.parse(text.split('\n\n').at(-1)) };
@@ -134,6 +136,18 @@ test('the readings continue the same Claude conversation, so the context already
   assert.doesNotMatch(await args(5), /--resume|--session-id/);
   assert.match(await args(5), /--no-session-persistence/);
   assert.deepEqual(await transcripts(), []);
+});
+
+test('agents use the short prompt cache, unless the person chose the long one', async t => {
+  const { patches, respond, cache } = await fixture(t);
+  await respond('default', ready);
+  const original = { ENABLE_PROMPT_CACHING_1H: process.env.ENABLE_PROMPT_CACHING_1H, FORCE_PROMPT_CACHING_5M: process.env.FORCE_PROMPT_CACHING_5M };
+  t.after(() => { for (const [key, value] of Object.entries(original)) if (value === undefined) delete process.env[key]; else process.env[key] = value; });
+  for (const key of Object.keys(original)) delete process.env[key];
+  await review({ title: 'Devise' }, { cli: 'claude' }, patches);
+  process.env.ENABLE_PROMPT_CACHING_1H = '1';
+  await review({ title: 'Devise' }, { cli: 'claude' }, patches);
+  assert.deepEqual(await cache(), ['1', '']);
 });
 
 test('exploration is bounded and can never become a verdict', async t => {
