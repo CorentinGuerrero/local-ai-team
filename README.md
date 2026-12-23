@@ -157,6 +157,7 @@ flowchart LR
 | `packages/development/containers.ts` | Choix de Docker ou Podman et exécution des tests, en conteneur ou sur la machine. |
 | `packages/development/github.ts` | Appels à GitHub CLI : issues, PR, checks, merge et retours de correction. |
 | `packages/core/process.ts` | Lancement des commandes externes avec délai et taille de sortie bornés. |
+| `packages/core/log.ts` | Événements techniques en JSON, reliés par requête, mission, tentative et étape. |
 | `packages/core/project-memory.ts` | Notes, journal et leçons du projet, et contexte de mémoire envoyé aux agents. |
 | `packages/agents/analysis-runs.ts` | Exécution des analyses, planifications et discussions, et brouillons d’issues. |
 | `packages/development/objectives.ts` | Objectifs, envoi des issues, suivi des PR fusionnées et commandes de vérification. |
@@ -561,6 +562,25 @@ Une analyse, une mission de code ou une revue passe en file d’attente dès qu�
 Les CLI transmettent aux fournisseurs configurés le contexte de mission et les extraits de code nécessaires. Les projets, missions et éléments de mémoire sont enregistrés individuellement dans SQLite. Les nouvelles installations utilisent `.data/local-ai-team.sqlite`. Une base existante `atelier.sqlite` migre dans son fichier au démarrage. Les projets réels peuvent aussi être importés depuis `atelier.json`, qui est conservé. Les labels déjà configurés restent valides. Les notes Markdown et copies Git restent sous `.data/`. Utilise `LOCAL_AI_TEAM_DATA_DIR` pour changer l’emplacement. Les anciens noms `ATELIER_DATA_DIR` et `ATELIER_CONTAINER_ENGINE` restent acceptés.
 
 Une correction repart de la dernière proposition et soumet le diff cumulé aux tests et à la revue. Les copies Git sont supprimées après publication ou lorsqu’une nouvelle proposition les remplace. Les copies orphelines sont nettoyées au redémarrage. Au-delà de 200 analyses terminées par projet, les plus anciennes disparaissent de l’activité. Les diffs des missions publiées les plus anciennes sont tronqués.
+
+### Suivre une mission dans les logs
+
+Le service écrit une ligne JSON par événement sur sa sortie standard : le terminal de `npm start`, ou `docker compose logs`. Chaque ligne porte l’identifiant de la mission, celui qui figure à la fin de son adresse. Pour suivre une mission, garde les logs dans un fichier puis filtre-les :
+
+```bash
+npm start | tee service.log
+grep '<identifiant de la mission>' service.log
+```
+
+| Événement | Ce qu’il indique |
+| --- | --- |
+| `request.end` | Action demandée, résultat et durée. Son champ `request` se retrouve sur le `job.queued` qu’elle a créé. |
+| `job.queued`, `job.start`, `job.end` | Attente dans la file (`waitMs`), numéro de tentative, résultat. Une reprise après une pause indique `quota` ou `daily-limit`. |
+| `step.start`, `step.end` | Étape, durée et catégorie d’échec : `quota`, `daily-limit`, `timeout`, `no-change` ou `error`. |
+| `agent.call` | Moteur, modèle, durée et tokens d’un appel. |
+| `service.ready`, `service.exit` | Démarrage ou arrêt inattendu de l’API ou du worker, avec son code de sortie ou son signal. |
+
+Ces événements ne contiennent ni titre, ni consigne, ni code, ni message d’erreur : le détail d’un échec se lit dans la mission. Les autres lignes du service, comme une erreur interne, restent en texte libre : relis-les avant de partager un log.
 
 ### Fonctionnement dans la durée
 

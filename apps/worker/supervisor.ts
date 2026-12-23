@@ -1,6 +1,7 @@
 import type { ChildProcess, Serializable } from 'node:child_process';
 import { fork } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { logEvent } from '../../packages/core/log.js';
 
 export function supervise(env = process.env) {
   let api: ChildProcess | undefined, worker: ChildProcess | undefined, stopping = false, ready = false;
@@ -32,11 +33,13 @@ export function supervise(env = process.env) {
     if (http) api = child;
     else worker = child;
     let started = false;
+    const launched = Date.now();
     child.on('message', message => {
       if (!message || typeof message !== 'object' || Array.isArray(message)) return;
       if (stopping) return;
       if ('type' in message && message.type === 'ready') {
         started = true;
+        logEvent('service.ready', { role, pid: child.pid, durationMs: Date.now() - launched });
         if (http && !worker) launch('worker');
         if (!http) ready = true;
         if (ready) send(api, { type: 'online' });
@@ -50,8 +53,9 @@ export function supervise(env = process.env) {
       } else send(http ? worker : api, message);
     });
     child.on('error', error => console.error(role, error.message));
-    child.once('exit', () => {
+    child.once('exit', (code, signal) => {
       if (stopping) return;
+      logEvent('service.exit', { role, pid: child.pid, result: started ? 'restarting' : 'stopped', code: code === null ? undefined : String(code), signal: signal || undefined, durationMs: Date.now() - launched });
       if (!started) return stop(1);
       if (!http) {
         ready = false;

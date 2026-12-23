@@ -1,4 +1,5 @@
 import { createMachine, initialTransition, transition } from 'xstate';
+import { failureReason, logEvent } from '../core/log.js';
 
 // Each transition is pure. I/O runs once in the current step, outside the
 // machine and outside SQLite transactions. Existing step handlers restore
@@ -33,12 +34,16 @@ export async function executeSteps<T extends Execution>(run: T, steps: Record<St
   send(run.project.sample ? 'SAMPLE' : run.task.kind === 'pull' ? 'PULL' : 'START');
   while (state.status === 'active') {
     if (run.canceled()) return send('CANCEL');
+    const step = state.value as Step, started = Date.now();
+    logEvent('step.start', { step });
     try {
-      const completed = await steps[state.value as Step](run);
+      const completed = await steps[step](run);
+      logEvent('step.end', { step, result: completed === false ? 'stopped' : 'ok', durationMs: Date.now() - started });
       send(completed === false ? 'CANCEL' : 'NEXT');
     } catch (error) {
       const waiting = error && typeof error === 'object' &&
         (('quota' in error && error.quota) || ('daily' in error && error.daily));
+      logEvent('step.end', { step, result: waiting ? 'waiting' : run.canceled() ? 'canceled' : 'failed', durationMs: Date.now() - started, ...failureReason(error) });
       send(waiting ? 'QUOTA' : 'FAIL');
       throw error;
     }
