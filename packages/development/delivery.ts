@@ -80,7 +80,7 @@ export function weeklyReview(tasks: Task[], runs: Run[], projectId: string, curr
 }
 
 export function taskSummary(task: Task) {
-  const { patches, pull, tests, feedback, githubRepair, developmentProgress, memoryUsed, ...summary } = task;
+  const { patches, pull, tests, feedback, githubRepair, developmentProgress, memoryUsed, fileRemarks, ...summary } = task;
   const { diffs, tests: previousTests, ...feedbackSummary } = feedback || {};
   const patchSummary = ({ diff, ...patch }: Patch) => patch;
   const testSummary = ({ output, ...test }: TestResult) => test;

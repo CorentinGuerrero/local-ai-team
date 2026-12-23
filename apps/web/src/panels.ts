@@ -4,7 +4,13 @@ import type { ScriptRecord } from '../../../packages/core/types.js';
 export const textValue = (value: unknown) => String(value ?? '');
 export const chip = (text: unknown, style = '') => h('span', { class: 'chip ' + style }, textValue(text));
 
+interface MemoryLink {
+  relation: 'file' | 'mission' | 'folder' | 'review' | 'brief';
+  path: string;
+  mission?: { id: string; title: string; project: string };
+}
 interface MemoryItem {
+  because?: MemoryLink;
   matched?: boolean;
   text?: string;
   excerpt?: string;
@@ -12,6 +18,7 @@ interface MemoryItem {
 }
 interface Trace {
   lessons?: MemoryItem[];
+  remarks?: MemoryItem[];
   notes?: MemoryItem[];
   journal?: MemoryItem[];
   files?: string[];
@@ -26,10 +33,24 @@ interface Coverage {
   unlisted?: number;
 }
 
+// Says why an item was sent, with a link to the mission it comes from.
+function because(item: MemoryItem) {
+  if (!item.because) return '';
+  const { relation, path, mission } = item.because;
+  const source = mission && h('a', { class: 'text-link', href: '#mission/' + encodeURIComponent(mission.project) + '/' + encodeURIComponent(mission.id) }, [textValue(mission.title || 'Mission sans titre')]);
+  const file = h('code', null, [textValue(path)]);
+  const parts = relation === 'review' ? ['ce point a été demandé en revue sur ', file, ' · ', source]
+    : relation === 'brief' ? ['le brief ressemble à ce point, demandé en revue sur ', file, ' · ', source]
+    : relation === 'mission' ? ['une mission à l’origine de cette leçon a travaillé sur ', file, source && ' · ', source]
+    : [relation === 'file' ? 'cette leçon concerne ' : 'cette leçon concerne le même dossier que ', file, source && ' · apprise dans ', source];
+  return h('small', { class: 'memory-reason' }, ['Transmis parce que ', ...parts]);
+}
+
 export function memoryPanel(trace?: Trace, title = 'Mémoire transmise') {
   if (!trace) return '';
-  const sections: [string, MemoryItem[], keyof Omit<MemoryItem, 'matched'>][] = [
+  const sections: [string, MemoryItem[], keyof Omit<MemoryItem, 'matched' | 'because'>][] = [
     ['Leçons', trace.lessons ?? [], 'text'],
+    ['Remarques de revue passées', trace.remarks ?? [], 'text'],
     ['Notes', trace.notes ?? [], 'excerpt'],
     ['Journal', trace.journal ?? [], 'title'],
   ];
@@ -46,7 +67,7 @@ export function memoryPanel(trace?: Trace, title = 'Mémoire transmise') {
       groups.map(([label, list, text]) => [
         h('h3', null, [label]),
         h('ul', { class: 'memory-trace' }, [
-        list.map(item => h('li', null, [reason(item), h('span', null, [textValue(item[text] || '—')])]))
+        list.map(item => h('li', null, [reason(item), h('div', null, [h('span', null, [textValue(item[text] || '—')]), because(item)])]))
       ])
       ]),
       (trace.files?.length ? h('p', { class: 'note' }, ['Fichiers pris en compte · ', textValue(trace.files.join(', '))]) : ''),

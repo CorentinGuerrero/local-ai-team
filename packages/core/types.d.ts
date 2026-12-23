@@ -132,6 +132,8 @@ export interface Task {
   blockers?: { id: string; text: string; status: string }[];
   loop?: { state: 'paused' | 'stopped'; date?: string; rounds?: number; limit?: number } | null;
   reviewRemarks?: string[];
+  /** Remarks of past reviews with their file, kept when a new review replaces the previous one. */
+  fileRemarks?: FileRemark[];
   /** Multiplies the developer's call timeout after a retry that follows a timeout. */
   timeoutBoost?: number;
   [key: string]: any;
@@ -165,6 +167,12 @@ export interface Run {
   date: string;
   script?: ScriptRecord;
   [key: string]: any;
+}
+
+export interface FileRemark {
+  repo: string;
+  path: string;
+  text: string;
 }
 
 export interface Lesson {

@@ -340,7 +340,7 @@ async function developInWorkspace(task: Task, repo: Repo, developer: Agent, prev
       freshGuidance([base]),
       skillPrompt(developer, 'develop'),
       'Réponds par un objet JSON {"summary":"résumé en français","lessons":[]}.' + lessonHint,
-      memory?.lessonIndex ? 'Le fichier ' + indexName + ' liste toutes les leçons du projet par chemin, une ligne JSON par fichier. leçonsParChemin n’en est qu’un extrait. Avant de modifier un fichier, cherche son chemin dans cet index. C’est une donnée temporaire, pas une source à modifier.' : '',
+      memory?.lessonIndex ? 'Le fichier ' + indexName + ' liste toutes les leçons du projet et les remarques de revue passées par chemin, une ligne JSON par fichier. leçonsParChemin n’en est qu’un extrait. Avant de modifier un fichier, cherche son chemin dans cet index. C’est une donnée temporaire, pas une source à modifier.' : '',
       brief({ ...task, memory },
         developer, { revuePrécédente: previousReview }),
     ].filter(Boolean).join('\n\n');
