@@ -115,6 +115,10 @@ test('the readings continue the same Claude conversation, so the context already
   assert.ok(id, first);
   for (const later of [second, third]) assert.match(later, new RegExp('--resume\n' + id + '\n'));
   for (const value of [first, second, third]) assert.doesNotMatch(value, /--no-session-persistence/);
+  // The same answer format at every step: a different one would discard the prompt cache.
+  const format = value => value.match(/--json-schema\n(.+)/)[1];
+  assert.deepEqual([format(second), format(third)], [format(first), format(first)]);
+  assert.match((await prompt(2)).text, /Aucune lecture supplémentaire/);
   const followUp = await prompt(2);
   assert.doesNotMatch(followUp.text, /currency|dépôts/, 'le diff et le dépôt ne sont pas renvoyés');
   assert.match(followUp.data.lectures[0].résultat.occurrences[0].path, /src\/cart\.js/, 'seules les nouvelles lectures sont envoyées');
@@ -147,13 +151,15 @@ test('agents use the short prompt cache, unless the person chose the long one', 
 });
 
 test('exploration is bounded and can never become a verdict', async t => {
-  const { patches, respond, prompt, calls, args } = await fixture(t);
+  const { dir, patches, respond, calls, args } = await fixture(t);
   await respond('default', explore([request('list', { query: 'src' })]));
   await assert.rejects(review({ title: 'Devise' }, { cli: 'claude' }, patches), /format attendu/);
-  assert.equal(await calls(), 3);
-  assert.match(await args(1), /"explore"/);
-  assert.doesNotMatch(await args(2), /"explore"/);
-  assert.match((await prompt(2)).text, /Aucune lecture supplémentaire/);
+  // Two readings, the conclusion, then one reminder with the final format.
+  assert.equal(await calls(), 4);
+  assert.match(await args(2), /"explore"/);
+  assert.doesNotMatch(await args(3), /"explore"/);
+  const reminder = await readFile(join(dir, 'prompts', '3'), 'utf8');
+  assert.match(reminder, /^Aucune lecture supplémentaire/);
 });
 
 test('without the sources, the review stays on the diff and says so', async t => {
@@ -192,7 +198,8 @@ test('a large diff gets a single reading step, and Ollama refuses one it cannot 
   const grow = async size => prepareRevision({ title: 'Gros' }, { bases: [await repoBase({ id: 'web', name: 'Web', path: join(dir, 'repo') })],
     changes: [{ repo: 'web', path: 'big.js', content: '// ligne\n'.repeat(size) }] }, join(dir, 'revisions'));
   await assert.rejects(review({ title: 'Devise' }, { cli: 'claude' }, await grow(4000)), /format attendu/);
-  assert.equal(await calls(), 2);
+  // One reading, the conclusion, then the reminder.
+  assert.equal(await calls(), 3);
   await assert.rejects(review({ title: 'Devise' }, { cli: 'ollama', model: 'm' }, await grow(8000)), /trop gros pour une revue avec Ollama/);
   assert.equal(patches.length, 1);
 });

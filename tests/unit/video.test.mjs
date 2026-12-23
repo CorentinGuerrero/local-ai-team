@@ -57,7 +57,7 @@ test('video setup rejects a cached FIFO before reading it', async t => {
   await writeFile(join(bin, 'uv'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   assert.equal(spawnSync('mkfifo', [join(assets, 'manrope.ttf')]).status, 0);
   const script = fileURLToPath(new URL('../../scripts/setup-video.mjs', import.meta.url));
-  const env = { ...process.env, PATH: bin + ':' + process.env.PATH, LOCAL_AI_TEAM_VIDEO_ENGINE: join(dir, 'engine'), LOCAL_AI_TEAM_VIDEO_SETUP_TIMEOUT: '1' };
+  const env = { ...process.env, PATH: bin + ':' + process.env.PATH, LOCAL_AI_TEAM_VIDEO_ENGINE: join(dir, 'engine'), LOCAL_AI_TEAM_VIDEO_SETUP_TIMEOUT: '10' };
   const started = Date.now();
   const hung = spawnSync(process.execPath, [script, '--auto'], { env, encoding: 'utf8', timeout: 20000 });
   assert.equal(hung.status, 1);
