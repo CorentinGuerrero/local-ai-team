@@ -64,7 +64,8 @@ const app = await createApi({
     return createVideoReader(data, () => ({ projects: project ? [project] : [] }))(req, res, reply);
   },
 });
-await app.listen(port, auth.host);
+// Behind the development server, the public port and the one listened to differ (scripts/dev.mjs).
+await app.listen(Number(process.env.LOCAL_AI_TEAM_LISTEN_PORT) || port, auth.host);
 console.log('Local AI Team · ' + auth.host + ':' + port);
 process.send!({ type: 'ready' });
 const shutdown = () => app.close().finally(() => process.exit(0));

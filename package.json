@@ -5,6 +5,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
+    "dev": "node scripts/dev.mjs",
     "start": "node dist/apps/worker/server.js",
     "test": "node --test --test-concurrency=6 tests/unit/*.test.mjs",
     "preview": "node scripts/build-preview.mjs",
@@ -21,7 +22,7 @@
     "build": "npm run build:server && npm run build:web",
     "pretest": "npm run build",
     "benchmark": "npm run build:server && node scripts/benchmark.mjs",
-    "test:e2e": "npm run build && node --test tests/e2e/*.spec.mjs",
+    "test:e2e": "npm run build && node --test --test-concurrency=1 tests/e2e/*.spec.mjs",
     "verify:docker": "node scripts/verify-image.mjs",
     "build:server": "tsc && node scripts/copy-assets.mjs",
     "predoctor": "npm run build:server",
