@@ -9,7 +9,7 @@ test('a stopped worker is explained by its error, its signal or its silence', ()
   assert.match(reason({ detail: 'write failed', code: 'ENOSPC' }), /disque est plein/);
   assert.match(reason({ detail: 'attempt to write a readonly database' }), /accessible en écriture/);
   assert.match(reason({ detail: 'database disk image is malformed' }), /illisible/);
-  assert.match(reason({ detail: 'Réservation du worker expirée.' }), /mise en veille/);
+  assert.match(reason({ detail: 'Réservation du worker expirée.' }), /autre worker a repris/);
   assert.match(reason({ signal: 'SIGABRT' }), /manqué de mémoire/);
   assert.match(reason({ signal: 'SIGKILL' }), /arrêté de force/);
   assert.match(reason({ detail: 'x is not a function', exit: 1 }), /erreur inattendue/);
