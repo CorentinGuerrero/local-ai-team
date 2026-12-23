@@ -394,6 +394,9 @@ async function invokeCli({ agent, prompt, measure, schema, claudeWorkspace, conv
     return await new Promise<string>((resolve, reject) => {
       const env = { ...process.env };
       delete env.CLAUDECODE;
+      // An agent's steps follow each other within seconds: the five-minute cache is enough, and writing to it
+      // costs 1.25 times the input price instead of twice for the one-hour cache. The person's own choice wins.
+      if (agent.cli === 'claude' && !env.ENABLE_PROMPT_CACHING_1H) env.FORCE_PROMPT_CACHING_5M ??= '1';
       const child = spawn(file, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
       let stdout = '';
       let stderr = '';
