@@ -1,9 +1,12 @@
 import type { VNodeChild } from 'vue';
+import type { WorkerDiagnostic as Outage } from '../../packages/core/types';
+export type { Outage };
 import { h, render } from 'vue';
 import Login from './Login.vue';
 import WorkspacePage from './WorkspacePage.vue';
 import Sidebar from './Sidebar.vue';
 import Topbar from './Topbar.vue';
+import WorkerWarning from './WorkerWarning.vue';
 
 type Project = { id: string, name: string, sample?: boolean };
 export interface Navigation {
@@ -26,6 +29,13 @@ export function followChanges(refresh: () => void, connection: (live: boolean) =
   events.onopen = () => connection(true);
   events.onerror = () => connection(false);
   return () => events.close();
+}
+
+/** Explains why the agents' work stopped, above the page and even when no page could be read. */
+export function workerWarning(outage: Outage | null, restart: () => Promise<void>) {
+  const root = document.getElementById('worker-warning')!;
+  root.hidden = !outage;
+  render(outage ? h(WorkerWarning, { outage, restart }) : null, root);
 }
 
 export function navigation(nav?: Navigation) {

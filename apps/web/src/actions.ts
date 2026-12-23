@@ -1,4 +1,4 @@
-import type { Deck } from '../../../packages/core/types.js';
+import type { Deck, WorkerDiagnostic as Outage } from '../../../packages/core/types.js';
 import { errorMessage } from '../../../packages/core/errors.js';
 import { h } from 'vue';
 import type { EditorControl, EditorForm } from './controls.js';
@@ -18,6 +18,7 @@ export interface Interface {
   page(screen: ReturnType<typeof screenFor>): void;
   login(submit: (path: string, payload: unknown) => Promise<unknown>): void;
   loadingError(message: string): void;
+  workerWarning(outage: Outage | null, restart: () => Promise<void>): void;
   followChanges(changed: () => void, status: (live: boolean) => void): () => void;
 }
 
@@ -1000,17 +1001,45 @@ export function start(ui: Interface) {
   window.addEventListener('hashchange', navigate);
   navigate();
   // The event stream opens only once the state could be read, hence with a valid session.
-  refresh().then(() => {
+  const open = () => refresh().then(() => {
     openLinkedProposal();
     follow();
     if (!isPreview && !view.project && !view.state!.projects.length && !localStorage.getItem('lat-welcome')) void welcome();
   }).catch(error => { if (!locked) ui.loadingError(errorMessage(error)); });
+  void open();
+  // The API answers this even when the worker is stopped or frozen, unlike every other read.
+  let outage: Outage | null = null;
+  async function restartWorker() {
+    const response = await fetch('/api/worker/restart', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    // 409: it came back in the meantime, which the next check shows.
+    if (!response.ok && response.status !== 409) throw new Error('Relance impossible. Redémarre le service.');
+  }
+  async function watchWorker() {
+    try {
+      if (!document.hidden && !locked) {
+        const response = await fetch('/api/worker', { signal: AbortSignal.timeout(5000) });
+        const known = response.ok ? (await response.json() as { outage?: Outage }).outage : undefined;
+        const before = outage;
+        // An ordinary restart takes about a second and needs no explanation.
+        outage = known && (before || known.seconds >= 3) ? known : null;
+        ui.workerWarning(outage, restartWorker);
+        if (before && !outage && response.ok) {
+          toast('Le travail des agents peut reprendre.');
+          if (view.state) markStale();
+          else void open();
+        }
+      }
+    } catch { /* The API itself is unreachable: the connection warning says so. */ }
+    setTimeout(watchWorker, outage ? 2000 : 5000);
+  }
+  if (!isPreview) void watchWorker();
   // The service announces each state change on /api/events. A change that arrives while a dialog
   // is open or the tab is hidden is applied as soon as the view can be redrawn.
   let stale = false;
   let refreshing = false;
   async function applyRemoteState() {
-    if (!stale || refreshing || !view.state || dialog.open || view.page === 'memory' || document.hidden) return;
+    // During an outage every read fails; the end of the outage marks the view stale.
+    if (!stale || outage || refreshing || !view.state || dialog.open || view.page === 'memory' || document.hidden) return;
     stale = false;
     refreshing = true;
     const current = generation;

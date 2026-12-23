@@ -146,6 +146,14 @@ export class WorkspaceController {
   @Get('worker')
   worker() { return this.runtime.workerStatus(); }
 
+  // Handled by the API itself, since every other action needs the worker.
+  @Post('worker/restart')
+  @HttpCode(200)
+  restart() {
+    if (!this.runtime.restartWorker()) fail(409, 'Le worker fonctionne déjà.');
+    return { ok: true };
+  }
+
   @Post('action')
   @HttpCode(200)
   async action(@Body() input: Record<string, unknown>, @Res() res: FastifyReply) {

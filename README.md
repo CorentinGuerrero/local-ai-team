@@ -563,6 +563,14 @@ Les CLI transmettent aux fournisseurs configurés le contexte de mission et les 
 
 Une correction repart de la dernière proposition et soumet le diff cumulé aux tests et à la revue. Les copies Git sont supprimées après publication ou lorsqu’une nouvelle proposition les remplace. Les copies orphelines sont nettoyées au redémarrage. Au-delà de 200 analyses terminées par projet, les plus anciennes disparaissent de l’activité. Les diffs des missions publiées les plus anciennes sont tronqués.
 
+### Quand le travail des agents s’arrête
+
+Un processus à part, le worker, exécute les missions. S’il s’arrête, l’interface reste ouverte. Un bandeau apparaît après quelques secondes avec la cause probable, ce que tu peux faire, le nombre d’arrêts de suite et le message technique. Les causes reconnues sont : une autre copie du service sur les mêmes données, un disque plein, un dossier de données protégé, une base illisible, un manque de mémoire et un worker figé, par exemple par une mise en veille.
+
+Le worker redémarre seul. Après des échecs répétés, les essais s’espacent jusqu’à 30 secondes. **Relancer maintenant** n’attend pas le prochain essai et débloque un worker qui ne répond plus. Le bouton n’agit pas sur un worker qui répond. Au redémarrage, une mission en cours reprend à sa dernière étape enregistrée ; une analyse simple est marquée en échec et se relance à la main.
+
+Si le worker échoue dès le tout premier démarrage, le service s’arrête et affiche l’erreur dans le terminal.
+
 ### Suivre une mission dans les logs
 
 Le service écrit une ligne JSON par événement sur sa sortie standard : le terminal de `npm start`, ou `docker compose logs`. Chaque ligne porte l’identifiant de la mission, celui qui figure à la fin de son adresse. Pour suivre une mission, garde les logs dans un fichier puis filtre-les :

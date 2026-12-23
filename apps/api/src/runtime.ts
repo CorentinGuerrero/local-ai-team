@@ -27,6 +27,8 @@ export interface Runtime {
     close(): void;
   };
   workerStatus(): unknown;
+  /** False when the worker answers: work in progress is never interrupted. */
+  restartWorker(): boolean;
   snapshot(scope?: {project: string | null, page: string | null}): Promise<unknown>;
   dispatch(input: Record<string, unknown>): Promise<Result>;
   contextFor(params: URLSearchParams): Promise<Result>;

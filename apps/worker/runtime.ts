@@ -485,6 +485,7 @@ export const apiRuntime = {
     const pending = [...state.tasks, ...state.runs].filter(item => item.status === 'queued');
     return { online: true, at: Date.now(), queued: pending.length, waitingQuota: pending.filter(item => item.waiting).length, busyAgents: reservations.size };
   },
+  restartWorker: () => false,
   host: auth.host, port, reads, auth, streams, responseHeaders, refusal,
   acceptsHost: (host: string | undefined) => acceptsHost(auth, port, host),
   snapshot, contextFor, exportMemory, findPatch, completeGoogle, dispatch,
