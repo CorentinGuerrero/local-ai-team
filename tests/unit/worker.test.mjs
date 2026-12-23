@@ -24,11 +24,18 @@ test('exclusive scheduler, renewal, fencing of stale writes and retry after expi
   time += 20000;
   first.run(job, first.check);
   time += 20000;
+  // Late, but not replaced: its writes and its mission go on, and its heartbeat protects it again.
+  first.run(job, first.check);
+  first.heartbeat();
+  assert.throws(() => acquireWorker(b, () => time), /déjà/);
+  time += 40000;
   const second = acquireWorker(b, () => time);
   const next = second.claim('tasks','t');
   assert.equal(next.attempt, job.attempt + 1);
   first.release(job);
   assert.throws(first.check, /expirée/);
+  assert.throws(first.heartbeat, /expirée/);
+  assert.throws(() => first.run(job, first.check), /expirée/);
   second.run(next, second.check);
   second.release(next);
   assert.throws(() => second.run(next, second.check), /expirée/);

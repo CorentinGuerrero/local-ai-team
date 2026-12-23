@@ -34,13 +34,15 @@ export function acquireWorker(db: import('node:sqlite').DatabaseSync, clock = Da
     SELECT collection,id,?,1,? FROM state_entities WHERE collection=? AND id=? AND status='queued'
     ON CONFLICT(collection,id) DO UPDATE SET owner=excluded.owner,attempt=attempt+1,expires=excluded.expires
     WHERE job_claims.expires=0 RETURNING attempt`);
-  const valid = db.prepare('SELECT 1 FROM job_claims WHERE owner=? AND collection=? AND id=? AND attempt=? AND expires>?');
+  const valid = db.prepare('SELECT 1 FROM job_claims WHERE owner=? AND collection=? AND id=? AND attempt=? AND expires>0');
   const release = db.prepare('UPDATE job_claims SET expires=0 WHERE owner=? AND collection=? AND id=? AND attempt=?');
   function check() {
     const active = current.get();
-    if (active?.owner !== owner || Number(active.expires) <= clock()) throw new Error('Réservation du worker expirée.');
+    // The expiry only lets another worker take over, which replaces the owner and ends every claim. After a sleep of
+    // the machine, a late worker nobody replaced is still the only writer: it goes on and its heartbeat renews.
+    if (active?.owner !== owner) throw new Error('Réservation du worker expirée.');
     const job = scope.getStore();
-    if (job && !valid.get(owner, job.collection, job.id, job.attempt, clock())) throw new Error('Tentative expirée.');
+    if (job && !valid.get(owner, job.collection, job.id, job.attempt)) throw new Error('Tentative expirée.');
   }
   function exclusive<T>(fn: () => T) {
     db.exec('BEGIN IMMEDIATE');

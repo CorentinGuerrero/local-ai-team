@@ -18,18 +18,23 @@ const streams = createStreams();
 const pending = new Map();
 let status = { online: false, at: 0 };
 let outage: Outage | undefined;
-const silence = 30_000;
-const online = () => status.online && Date.now() - status.at < silence;
+// Counted in ticks of this process rather than by the clock: after a sleep of the machine, both services wake
+// together and the worker is not reported as frozen for the time they slept.
+const tick = 5000, silentTicks = 6;
+let ticks = 0;
+setInterval(() => { ticks++; }, tick).unref();
+const online = () => status.online && ticks < silentTicks;
 process.on('message',  (message: { type?: string, at?: number, id?: string, outage?: Outage }) => {
   if (message.type === 'change') return streams.announceChange();
   if (message.type === 'status') {
     status = { ...message, at: message.at ?? Date.now(), online: true };
+    ticks = 0;
     return;
   }
   if (message.type === 'offline' || message.type === 'online') {
     status.online = message.type === 'online';
     // The first status follows within seconds: until then, the age of the previous worker's must not count.
-    if (status.online) status.at = Date.now();
+    ticks = 0;
     outage = message.outage;
     if (!status.online) for (const item of pending.values()) item.finish({ error: 'Worker interrompu.' });
     streams.announceChange();
@@ -71,7 +76,7 @@ const app = await createApi({
   boardAvailable: existsSync(join(root, 'apps/web/dist/missions.html')),
   workerStatus: () => ({ ...status, online: online(),
     // Without any news yet, the worker is starting for the first time.
-    ...(online() || !status.at && !outage ? {} : { outage: diagnose(outage, status.at + silence) }) }),
+    ...(online() || !status.at && !outage ? {} : { outage: diagnose(outage, Date.now() - (ticks - silentTicks) * tick) }) }),
   restartWorker() {
     if (online() || !status.at && !outage) return false;
     process.send!({ type: 'restart' });
