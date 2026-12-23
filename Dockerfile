@@ -14,7 +14,7 @@ COPY apps apps
 COPY packages packages
 RUN npm run build
 
-# Local AI Team en mode serveur (Coolify ou tout hôte Docker). Voir README, « Déployer avec Coolify ».
+# Local AI Team en mode serveur (Coolify ou tout hôte Docker). Voir docs/installation.md, « Déployer avec Coolify ».
 FROM node:22-bookworm-slim
 
 # git, tar et GitHub CLI (dépôt apt officiel de GitHub).
