@@ -4,7 +4,9 @@ import { posix } from 'node:path';
 type Kind = 'notes' | 'leçons' | 'journal';
 type FileRef = string | { path: string; repo?: string };
 type RepoRef = { id: string; name: string };
-interface TextEntry { text: string; repo?: string; files?: string[] }
+interface TextEntry { text: string; repo?: string; files?: string[]; /** Requested files reached through the missions of a lesson. */ linked?: string[] }
+/** Why a lesson was put first: its file, a mission on that file, or the folder. */
+export interface PathLink { relation: 'file' | 'mission' | 'folder'; path: string }
 interface Document extends TextEntry { kind: Kind; position: number; matched?: boolean }
 interface ContextOptions {
   notes: string;
@@ -13,10 +15,13 @@ interface ContextOptions {
   repos?: RepoRef[];
   brief?: string;
   files?: FileRef[];
+  /** Characters of the lessons' share already used by past review remarks. */
+  reserved?: number;
 }
 type Store = ReturnType<typeof import('../database/storage.js').openStateStore>;
 
 const embeddingBatchSize = 16;
+export const lessonBudget = 8_000;
 
 function noteChunks(notes: string) {
   const chunks = [];
@@ -143,13 +148,13 @@ export function createMemory(store: Store, { embedModel = process.env.LOCAL_AI_T
     }
   }
 
-  async function context(project: string, { notes, lessons, journal, repos = [], brief = '', files = [] }: ContextOptions) {
+  async function context(project: string, { notes, lessons, journal, repos = [], brief = '', files = [], reserved = 0 }: ContextOptions) {
     const documents: Document[] = [
       ...noteChunks(notes).map((text, position) => ({ kind: 'notes' as const, position, text })),
-      ...lessons.map((item, position) => ({ kind: 'leçons' as const, position, repo: item.repo, text: item.text, files: item.files })),
+      ...lessons.map((item, position) => ({ kind: 'leçons' as const, position, repo: item.repo, text: item.text, files: item.files, linked: item.linked })),
       ...journal.map((item, position) => ({ kind: 'journal' as const, position, repo: item.repo, text: item.text })),
     ];
-    const snapshot = store.searchMemory ? JSON.stringify(documents) : undefined;
+    const snapshot = store.searchMemory ? JSON.stringify(documents, (key, value) => key === 'linked' ? undefined : value) : undefined;
     if (store.searchMemory && indexed.get(project) !== snapshot) {
       store.replaceMemory(project, documents);
       indexed.set(project, snapshot);
@@ -162,7 +167,7 @@ export function createMemory(store: Store, { embedModel = process.env.LOCAL_AI_T
     const { keywords, query } = searchQuery(brief, repos, files);
     const keywordsSet = new Set(keywords);
     const fallback = documents.filter(item => !item.repo || repoIds.includes(item.repo));
-    const picks: Record<Kind, { position: number; matched: boolean; text: string }[]> = { notes: [], leçons: [], journal: [] };
+    const picks: Record<Kind, { position: number; matched: boolean; text: string; link?: PathLink }[]> = { notes: [], leçons: [], journal: [] };
     // Capture lexical results before awaiting Ollama, since another search can rebuild the index.
     function lexicalRanking(kind: Kind): Document[] {
       return !query ? [] : store.searchMemory ? store.searchMemory(project, repoIds, kind, query)
@@ -188,19 +193,22 @@ export function createMemory(store: Store, { embedModel = process.env.LOCAL_AI_T
         }).filter(item => item.score > 0).sort((a, b) => b.score - a.score || a.position - b.position);
       }
       const candidates = [...ranked.map(item => ({ ...item, matched: true })), ...eligible];
-      const pathRanks = new Map();
+      const pathRanks = new Map<number, PathLink & { rank: number }>();
       if (kind === 'leçons' && targets.length) {
         for (const item of eligible) {
-          if (!item.files?.length) continue;
+          if (!item.files?.length && !item.linked?.length) continue;
           const paths = targets.filter(target => !item.repo || !target.repo || item.repo === target.repo);
-          const exact = paths.some(target => item.files?.includes(target.path));
-          const sameDirectory = !exact && paths.some(target =>
+          const exact = paths.find(target => item.files?.includes(target.path));
+          const mission = item.linked?.[0];
+          const sameDirectory = paths.find(target =>
             // The root is not a meaningful folder: every root file would match every other.
             posix.dirname(target.path) !== '.' && item.files?.some(file => posix.dirname(file) === posix.dirname(target.path)));
-          if (exact || sameDirectory) pathRanks.set(item.position, exact ? 2 : 1);
+          if (exact) pathRanks.set(item.position, { rank: 3, relation: 'file', path: exact.path });
+          else if (mission) pathRanks.set(item.position, { rank: 2, relation: 'mission', path: mission });
+          else if (sameDirectory) pathRanks.set(item.position, { rank: 1, relation: 'folder', path: sameDirectory.path });
         }
         // Keep the existing ranking within each path priority.
-        candidates.sort((a, b) => (pathRanks.get(Number(b.position)) || 0) - (pathRanks.get(Number(a.position)) || 0));
+        candidates.sort((a, b) => (pathRanks.get(Number(b.position))?.rank || 0) - (pathRanks.get(Number(a.position))?.rank || 0));
       }
       const result = [];
       const used = new Set();
@@ -210,14 +218,16 @@ export function createMemory(store: Store, { embedModel = process.env.LOCAL_AI_T
         if (result.length >= count || budget <= 0) break;
         const excerpt = text.length <= budget ? text : text.slice(0, budget - 1) + '…';
         result.push(excerpt);
-        picks[kind].push({ position: Number(position), matched: Boolean(matched || pathRanks.has(Number(position))), text });
+        const link = pathRanks.get(Number(position));
+        picks[kind].push({ position: Number(position), matched: Boolean(matched || link), text,
+          ...(link ? { link: { relation: link.relation, path: link.path } } : {}) });
         budget -= excerpt.length + 2;
       }
       return result;
     }
     const result = {
       notes: select('notes', 40, 16_000).join('\n\n'),
-      leçons: select('leçons', 40, 8_000),
+      leçons: select('leçons', 40, lessonBudget - reserved),
       journal: select('journal', 25, 7_000),
     };
     // What was selected and why, for the mission history. Not enumerable, so prompts never include it.

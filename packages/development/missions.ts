@@ -131,6 +131,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       memoryUsed: previous?.memoryUsed,
       correctionsRequested: previous?.correctionsRequested,
       reviewRemarks: previous?.reviewRemarks,
+      fileRemarks: previous?.fileRemarks,
       fixRounds: previous?.fixRounds || 0,
       correctionRounds: previous?.correctionRounds ?? previous?.fixRounds ?? 0,
       // A new pass lifts the pause: it was either allowed by a person or within the limit.
@@ -265,7 +266,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     if (repos.length !== task.repos.length) throw new Error('Un dépôt en attente est devenu inaccessible aux agents.');
     const brief = { ...task };
     const relatedMemory: MissionRun['relatedMemory'] = async (files, indexByPath = false) => {
-      const context = await memoryContext(project.id, [brief.title, brief.instructions].join(' '), repos, files, indexByPath, [developer!, reviewer]);
+      const context = await memoryContext(project.id, [brief.title, brief.instructions].join(' '), repos, files, indexByPath, [developer!, reviewer], task.id);
       recordMemory(task.id, context);
       return context;
     };
@@ -822,7 +823,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     try {
       const base = await access.checkout(path, repo);
       const brief = { ...task, instructions: task.instructions + '\nCorrige le retour GitHub sur la PR existante.',
-        memory: recordMemory(task.id, await memoryContext(task.project, task.title, [repo], task.patches![0].files, false, [developer, reviewer])) };
+        memory: recordMemory(task.id, await memoryContext(task.project, task.title, [repo], task.patches![0].files, false, [developer, reviewer], task.id)) };
       const correction = { ...resolveDevelopment({ ...developer, model: task.developerModelUsed }, 1), agenticDevelopment: true };
       const plan = await develop(brief, [base], correction, feedback);
       patches = await prepareRevision(task, plan, revisionsDir);

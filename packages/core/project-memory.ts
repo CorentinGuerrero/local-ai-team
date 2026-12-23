@@ -2,9 +2,11 @@ import type { Agent, JournalEntry, Lesson, Repo, CoreServices, State, Task } fro
 import { allowed } from './project-modules.js';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { posix } from 'node:path';
 import { localGit, validPath } from '../development/git.js';
 import { activeLesson, remarkTerms, requestedCorrections, sameRemark, words } from './lesson-analysis.js';
 import { searchQuery } from './memory.js';
+import { createLessonLinks, fileRemarks, pastRemarks, remarkLines, similarRemarks, type PastRemark } from './file-memory.js';
 
 type JournalInput = Pick<JournalEntry, 'kind' | 'title'> & Partial<JournalEntry> & { attention?: boolean; path?: string };
 type Source = Pick<Lesson, 'files' | 'agent' | 'origin' | 'repo' | 'missions'>;
@@ -51,6 +53,8 @@ function storedRemarks(task: Task) {
 export function rememberReview(task: Task, review: NonNullable<Task['review']>) {
   if (task.confidential) return;
   task.correctionsRequested = Boolean(review.verdict === 'changes' || requestedCorrections(task));
+  const located = fileRemarks(task, review.comments);
+  if (located.length) task.fileRemarks = located;
   task.reviewRemarks = [...new Set([...storedRemarks(task), ...reviewRemarks(review)])];
 }
 
@@ -138,6 +142,8 @@ export function parseSharedMemory(text: string) {
     .filter(match => match !== null).map(([, lesson, repo]) => ({ text: lesson.trim().slice(0, 1200), repo: repo?.trim() })).filter(lesson => lesson.text);
   return { notes: between('<!-- notes:start -->', '<!-- notes:end -->'), lessons };
 }
+// Past review remarks take at most this share of the lessons' budget, so the context never grows.
+const remarkBudget = 2_000;
 // A lesson needs revalidation once its files changed this many times, or all disappeared.
 export const staleCommits = 3;
 
@@ -167,8 +173,8 @@ export function createProjectMemory({ getState, commit, belongs, memory, now, lo
     }
     return Object.fromEntries(byPath);
   }
-  // Every lesson linked to a file of the repository, one JSON line per path, without the prompt's limits.
-  function fullLessonIndex(lessons: Lesson[], repo: string) {
+  // Every lesson and past review remark on a file of the repository, one JSON line per path, without the prompt's limits.
+  function fullLessonIndex(lessons: Lesson[], repo: string, remarks: PastRemark[]) {
     const byPath = new Map<string, string[]>();
     for (const lesson of lessons) {
       if (lesson.repo && lesson.repo !== repo) continue;
@@ -176,35 +182,56 @@ export function createProjectMemory({ getState, commit, belongs, memory, now, lo
         if (validPath(path)) byPath.set(path, [...(byPath.get(path) || []), lesson.text]);
       }
     }
-    return [...byPath].map(([path, texts]) => JSON.stringify({ path, leçons: texts }) + '\n').join('');
+    const remarksByPath = new Map<string, PastRemark[]>();
+    for (const item of remarks) if (validPath(item.path)) remarksByPath.set(item.path, [...(remarksByPath.get(item.path) || []), item]);
+    return [...new Set([...byPath.keys(), ...remarksByPath.keys()])].map(path => {
+      const { lines } = remarkLines(remarksByPath.get(path) || [], remarkBudget);
+      return JSON.stringify({ path, leçons: byPath.get(path) || [], ...(lines.length ? { remarquesDeRevue: lines } : {}) }) + '\n';
+    }).join('');
   }
-  async function memoryContext(project: string, brief: string, repos: Repo[], files: (string | { path: string; repo?: string })[] = [], indexByPath = false, readers: (Agent | undefined)[] = []) {
+  async function memoryContext(project: string, brief: string, repos: Repo[], files: (string | { path: string; repo?: string })[] = [], indexByPath = false, readers: (Agent | undefined)[] = [], mission?: string) {
     const can = (key: string) => readers.every(agent => !agent || allowed(agent, key));
+    const { tasks = [], lessons: allLessons } = getState();
+    const repoIds = repos.map(repo => repo.id);
+    // Files the caller names, and those the brief mentions before any file is known.
+    const targets = [...files.map(file => typeof file === 'string' ? { path: file } : file), ...lessonPaths(brief).map(path => ({ path }))]
+      .map(target => ({ ...target, path: posix.normalize(target.path) }));
+    const links = createLessonLinks(tasks, project);
+    const past = (scope?: typeof targets) => !can('memory') ? [] : pastRemarks(tasks, allLessons, { project, repos: repoIds, targets: scope, mission });
+    const direct = past(targets);
+    // A first development does not know its files yet: the wording of the brief brings the closest remarks.
+    const similar = new Set(mission && !files.length ? similarRemarks(past().filter(item => !targets.some(target => target.path === item.path)), brief) : []);
+    const remarks = remarkLines([...direct, ...similar], remarkBudget);
     // Agents see which lessons predate many changes to their files, so they weigh them accordingly.
     const lessons = !can('memory') ? [] : getState().lessons.filter(item => item.project === project && activeLesson(item))
-      .map(item => ({ ...item, text: (item.review?.stale ? '[À revalider : fichiers modifiés depuis] ' : '') + lessonContent(item) }));
+      .map(item => ({ ...item, linked: links.linked(item, targets), text: (item.review?.stale ? '[À revalider : fichiers modifiés depuis] ' : '') + lessonContent(item) }));
     // Archived entries join the candidates when they match the brief.
     const entries = !can('journal') ? [] : [...getState().journal.filter(item => item.project === project && item.kind !== 'lesson'),
       ...searchArchive(project, searchQuery(brief, repos, files).query)];
     const context = await memory.context(project, {
       notes: can('memory') ? projectNotes(project) : '', brief, repos, files, lessons,
+      reserved: remarks.lines.reduce((sum, line) => sum + line.length + 2, 0),
       journal: entries.map(item => ({
         repo: item.repo, text: localStamp(item.date).replace('T', ' ') + ' · ' + item.title +
           (item.detail ? ' — ' + item.detail.slice(0, 300) : ''),
       })),
     });
     const { picks } = context;
+    if (remarks.lines.length) Object.assign(context, { remarquesDeRevue: remarks.lines });
     if (indexByPath && repos.length === 1) {
       const positions = new Set<number>(picks.leçons.map(({ position }) => position));
       const ordered = [...Array.from(positions, position => lessons[position]), ...lessons.filter((_, position) => !positions.has(position))];
       Object.assign(context, { leçonsParChemin: indexLessonsByPath(ordered, repos[0].id) });
       // Not enumerable, so prompts never include it. Native development writes it next to the sources.
-      Object.defineProperty(context, 'lessonIndex', { value: fullLessonIndex(ordered, repos[0].id) });
+      Object.defineProperty(context, 'lessonIndex', { value: fullLessonIndex(ordered, repos[0].id, past()) });
     }
     // The trace records what the agent received, with short snapshots, since lessons and notes change later.
     const trace = {
       date: now(), brief: String(brief ?? '').slice(0, 200), files: files.slice(0, 20).map(file => typeof file === 'string' ? file : file.path),
-      lessons: picks.leçons.map(({ position, matched }) => ({ id: lessons[position]?.id, text: String(lessons[position]?.text ?? '').slice(0, 300), matched })),
+      lessons: picks.leçons.map(({ position, matched, link }) => ({ id: lessons[position]?.id, text: String(lessons[position]?.text ?? '').slice(0, 300), matched,
+        ...(link ? { because: { ...link, mission: links.origin(lessons[position], link.path) } } : {}) })),
+      ...(remarks.sent.length ? { remarks: remarks.sent.map(item => ({ id: JSON.stringify([item.mission.id, item.repo, item.path, item.text]), text: item.text.slice(0, 300), matched: true,
+        because: { relation: similar.has(item) ? 'brief' as const : 'review' as const, path: item.path, mission: item.mission } })) } : {}),
       notes: picks.notes.map(({ text, matched }) => ({ excerpt: text.split('\n').find(line => line.trim())?.replace(/^#+\s*/, '').slice(0, 120) || '', matched })),
       journal: picks.journal.map(({ position, matched }) => ({ id: entries[position]?.id, title: String(entries[position]?.title ?? '').slice(0, 200), matched })),
     };
@@ -220,7 +247,8 @@ export function createProjectMemory({ getState, commit, belongs, memory, now, lo
       lessons: union(previous.lessons, trace.lessons.map(item => ({
         ...item, matched: item.matched || previous.lessons.some(earlier => earlier.id === item.id && earlier.matched),
       })), 'id'), notes: union(previous.notes, trace.notes, 'excerpt'),
-      journal: union(previous.journal, trace.journal, 'id') };
+      journal: union(previous.journal, trace.journal, 'id'),
+      ...(previous.remarks || trace.remarks ? { remarks: union(previous.remarks || [], trace.remarks || [], 'id') } : {}) };
   }
   const journalKinds: Record<string, string> = { analysis: 'Analyse', decision: 'Décision', issue: 'Issue', mission: 'Mission', review: 'Revue', publication: 'Publication', merge: 'Merge', failure: 'Échec', lesson: 'Leçon' };
   // The journal kept in state feeds the UI and the prompts; the Markdown archive keeps every entry.

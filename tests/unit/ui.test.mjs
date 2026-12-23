@@ -379,10 +379,13 @@ test('memory panels and task rows render Vue nodes without HTML interpolation', 
   const { memoryPanel } = await import('../../dist/apps/web/src/ui.js');
   const { taskRows } = await import('../../dist/apps/web/src/missions.js');
   const html = await renderNodes([
-    memoryPanel({ lessons: [{ text: '<em>Leçon</em>', matched: true }], journal: [{ title: 'Journal' }] }),
+    memoryPanel({ lessons: [{ text: '<em>Leçon</em>', matched: true }], remarks: [{ text: 'Dates en UTC', matched: true,
+      because: { relation: 'review', path: 'src/<b>.ts', mission: { id: 'm/1', title: 'Facturation', project: 'p' } } }], journal: [{ title: 'Journal' }] }),
     taskRows(view.state.tasks, true),
   ]);
-  assert.match(html, /2 éléments/);
+  assert.match(html, /3 éléments/);
+  assert.match(html, /demandé en revue sur <code>src\/&lt;b&gt;\.ts<\/code>/);
+  assert.match(html, /href="#mission\/p\/m%2F1"/);
   assert.match(html, /&lt;em&gt;Leçon&lt;\/em&gt;/);
   assert.match(html, /class="rows"/);
   assert.match(html, /Corriger le cache/);
