@@ -12,7 +12,7 @@ const steps = [
 const intents = [['auto', 'Laisser choisir'], ['question', 'Question'], ['objective', 'Objectif']];
 </script>
 <template>
-  <section class="studio-cover">
+  <section class="studio-cover" :class="{compact: home.compact}">
     <div class="studio-copy">
       <h1>{{ home.title }}</h1><p v-if="home.description">{{ home.description }}</p>
       <template v-if="home.first">
@@ -30,6 +30,7 @@ const intents = [['auto', 'Laisser choisir'], ['question', 'Question'], ['object
   <ol v-if="home.first" class="first-steps">
     <li v-for="[glyph, title, hint] of steps" :key="glyph"><span class="step-icon"><Glyph :name="glyph"/></span><h2>{{ title }}</h2><p>{{ hint }}</p></li>
   </ol>
+  <div v-if="home.recap" class="home-recap"><ViewContent :nodes="home.recap"/></div>
   <form v-if="home.ask" id="ask-form" class="panel ask-box">
     <label for="ask-text"><strong>Que veux-tu faire ?</strong></label>
     <textarea id="ask-text" name="text" rows="3" maxlength="6000" required :placeholder="home.ask.placeholder" :value="home.ask.text || ''"></textarea>
@@ -53,18 +54,22 @@ const intents = [['auto', 'Laisser choisir'], ['question', 'Question'], ['object
       <button class="btn secondary" data-action="diagnostics"><Glyph name="check"/>Diagnostic local</button>
     </div>
   </section>
-  <ViewContent v-if="home.portfolio" :nodes="home.portfolio"/>
+  <ViewContent v-if="home.portfolio && !home.lanes" :nodes="home.portfolio"/>
   <template v-if="home.lanes">
-    <div v-for="(lanes, index) in [home.lanes.slice(0, 1), home.lanes.slice(1)]" :key="index" :class="{columns: index}">
+    <template v-for="(lanes, index) in [home.lanes.slice(0, 1), home.lanes.slice(1)]" :key="index">
+    <div v-if="index && home.portfolio" class="home-others"><ViewContent :nodes="home.portfolio"/></div>
+    <div :class="{columns: index}">
       <div v-for="lane in lanes" :key="lane.key" class="lane" :class="'lane-' + lane.key">
         <section class="panel">
           <div class="panel-heading"><div><h2>{{ lane.title }}</h2><p>{{ lane.subtitle }}</p></div><span class="lane-count">{{ lane.total }}</span></div>
           <ViewContent v-if="lane.rows" :nodes="lane.rows"/><p v-else class="quiet">{{ lane.fallback }}</p>
+          <p v-if="lane.more" class="quiet"><a class="text-link" :href="lane.more.href">{{ lane.more.label }}<Glyph name="arrow"/></a></p>
         </section>
       </div>
     </div>
+    </template>
   </template>
-  <ViewContent v-if="home.metrics" :nodes="home.metrics"/>
+  <details v-if="home.metrics" class="home-stats"><summary>Productivité et bilan de la semaine</summary><ViewContent :nodes="home.metrics"/></details>
   <section v-if="home.team?.length" class="team-deck">
     <div class="deck-head"><h2>L’équipe</h2><a class="text-link" href="#agents">Gérer les agents<Glyph name="arrow"/></a></div>
     <div class="team-scroll">

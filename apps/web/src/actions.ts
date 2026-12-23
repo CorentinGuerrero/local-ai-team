@@ -1,3 +1,4 @@
+import { recordVisit } from './recap.js';
 import type { Deck, WorkerDiagnostic as Outage } from '../../../packages/core/types.js';
 import { errorMessage } from '../../../packages/core/errors.js';
 import { h } from 'vue';
@@ -997,6 +998,21 @@ export function start(ui: Interface) {
       openLinkedProposal();
     }
     window.scrollTo(0, 0);
+  }
+  // Real activity, not an open tab, tells a visit: a window left open all night still gets its recap.
+  let activity = 0;
+  function noteActivity() {
+    const now = Date.now();
+    if (now - activity < 30_000) return;
+    activity = now;
+    const since = recordVisit(localStorage, now);
+    if (since === view.since) return;
+    view.since = since;
+    if (view.state && !locked && !dialog.open && view.page === 'overview') render();
+  }
+  if (!isPreview) {
+    noteActivity();
+    for (const event of ['pointermove', 'pointerdown', 'keydown']) document.addEventListener(event, noteActivity, { passive: true });
   }
   window.addEventListener('hashchange', navigate);
   navigate();

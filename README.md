@@ -324,7 +324,11 @@ Dans **Réglages du projet**, **Demandes confiées depuis l’accueil** fixe la 
 
 Renseigne un **critère de réussite** pour suivre un objectif sur plusieurs livraisons. Après la fusion de la PR ou l’application locale du patch, enregistre le résultat observé pour terminer l’objectif ou lancer une nouvelle planification. Si la PR est fermée sans fusion, choisis **Préparer une autre livraison**. L’agence conserve l’historique. Sur GitHub, une **commande de vérification** facultative s’exécute sur le commit fusionné avec le mode de test du dépôt. Un succès clôt l’objectif. Après un échec, tu peux **Relancer la vérification** sur le même commit.
 
-L’accueil rassemble les décisions de tes projets et suit les fusions GitHub. La section **Productivité** compte les missions lancées au cours des 30 derniers jours selon leur état et affiche l’âge du plus ancien blocage ouvert. Elle mesure aussi le délai médian jusqu’au merge, les interventions manuelles et la part des missions fusionnées sur le commit proposé après revue sans reprise manuelle du code. Une relance des tests compte comme une intervention.
+L’accueil commence par ce qui s’est passé **depuis ta dernière visite**, sur tous tes projets de développement : missions à débloquer, missions prêtes à valider et livraisons, chacune comptée une fois dans son état actuel. Clique sur un compteur pour voir les éléments. Une visite se termine après 30 minutes sans activité : recharger la page garde donc le même récapitulatif, propre à chaque navigateur. Les missions confidentielles n’y figurent pas.
+
+Viennent ensuite les décisions, avec la cause de chaque arrêt et **Relancer** quand une nouvelle tentative est possible, puis le travail en cours, avec la raison d’une attente de quota, et les cinq dernières livraisons.
+
+Les chiffres sont repliés en bas de page. L’accueil suit aussi les fusions GitHub. La section **Productivité** compte les missions lancées au cours des 30 derniers jours selon leur état et affiche l’âge du plus ancien blocage ouvert. Elle mesure aussi le délai médian jusqu’au merge, les interventions manuelles et la part des missions fusionnées sur le commit proposé après revue sans reprise manuelle du code. Une relance des tests compte comme une intervention.
 
 ## Équipe et scripts de départ
 
