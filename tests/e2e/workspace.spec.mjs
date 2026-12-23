@@ -15,7 +15,8 @@ test('authenticated workspace, mission filters, direct links and logout on deskt
     for (const id of ['alpha', 'beta']) {
       state.projects.push({ id, name: id, modules: ['dev'] });
       state.tasks.push({ id: 't-' + id, project: id, kind: 'code', title: 'Mission ' + id,
-        date: new Date().toISOString(), status: 'failed', error: 'Test en échec', repos: [], events: [] });
+        date: new Date().toISOString(), status: 'failed', error: 'Test en échec', repos: [],
+        events: [{ label: 'Mise en file', date: new Date().toISOString() }, { label: 'Échec', date: new Date().toISOString() }] });
     }
     store.save(state);
     store.close();

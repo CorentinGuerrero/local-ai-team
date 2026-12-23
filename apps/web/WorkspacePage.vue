@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { ref, shallowRef, watch } from 'vue';
 import type { Mission, Screen } from './navigation';
 import CollectionPage from './CollectionPage.vue';
 import MailPage from './MailPage.vue';
@@ -16,7 +16,8 @@ import HomePage from './HomePage.vue';
 import WorkPage from './WorkPage.vue';
 
 const props = defineProps<{ screen: Screen }>();
-const result = ref<string | Mission>();
+// Not a deep ref: a mission contains rendered nodes, and Vue updating nodes it observes would render forever.
+const result = shallowRef<string | Mission>();
 const error = ref('');
 const retry = ref(0);
 watch([() => props.screen, retry], async ([screen], _, cleanup) => {
