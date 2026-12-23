@@ -573,6 +573,7 @@ Les contrôleurs sont dans `apps/api/src/`. Le superviseur lance l’API et le w
 
 | Commande | Résultat |
 | --- | --- |
+| `npm run dev` | Démarre l’interface, l’API et le worker sur `http://127.0.0.1:4318`, avec rechargement à chaque modification et des données séparées dans `.data-dev/`. |
 | `npm run build` | Compile les modules TypeScript dans `dist/` et construit l’interface Vue. |
 | `npm run test:nest` | Vérifie les contrats HTTP, les accès et les téléchargements. |
 | `npm run check` | Vérifie la syntaxe des fichiers JavaScript. |

@@ -1,5 +1,6 @@
 import type { ChildProcess, Serializable } from 'node:child_process';
 import { fork } from 'node:child_process';
+import { createInterface } from 'node:readline';
 
 export function supervise(env = process.env) {
   let api: ChildProcess | undefined, worker: ChildProcess | undefined, stopping = false, ready = false;
@@ -23,8 +24,11 @@ export function supervise(env = process.env) {
     if (stopping) return;
     const http = role === 'api';
     const child = fork(new URL(http ? '../api/main.js' : './main.js', import.meta.url), [], {
-      env: http ? env : workerEnv, serialization: 'advanced',
+      env: http ? env : workerEnv, serialization: 'advanced', silent: Boolean(env.LOCAL_AI_TEAM_LOG_PREFIX),
     });
+    // In development, each line names its service.
+    if (child.stdout) createInterface({ input: child.stdout }).on('line', line => console.log('[' + role + '] ' + line));
+    if (child.stderr) createInterface({ input: child.stderr }).on('line', line => console.error('[' + role + '] ' + line));
     if (http) api = child;
     else worker = child;
     let started = false;
