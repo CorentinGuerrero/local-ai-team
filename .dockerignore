@@ -2,7 +2,7 @@
 .github
 .data
 node_modules
-test
+tests
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
@@ -14,3 +14,6 @@ Local-AI-Team-apercu.html
 rapport-etonnement.docx
 Dockerfile
 .dockerignore
+apps/web/dist
+**/node_modules
+dist

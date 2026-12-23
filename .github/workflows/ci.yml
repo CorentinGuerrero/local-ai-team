@@ -21,12 +21,29 @@ jobs:
         with:
           node-version: '22.13.0'
       - run: npm ci
+      - run: npm run build
       - run: npm run check
       - run: npm run typecheck
       - run: npm test
+      - run: npm run test:nest
       - run: npm run preview
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: apercu
-          path: Local-AI-Team-apercu.html
+          path: dist/Local-AI-Team-apercu.html
           retention-days: 14
+
+  docker:
+    name: Docker smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.13.0'
+      - run: npm run verify:docker

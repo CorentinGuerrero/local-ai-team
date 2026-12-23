@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['site/**', '.github/workflows/pages.yml']
+    paths: ['apps/site/**', '.github/workflows/pages.yml']
 
 permissions:
   contents: read
@@ -28,15 +28,15 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/vendor" --ignore-scripts --no-audit --no-fund three@0.180.0
           src="$RUNNER_TEMP/vendor/node_modules/three"
-          mkdir -p site/three/build site/three/examples/jsm/geometries
-          cp "$src"/build/three.{core,module}.js site/three/build/
-          cp "$src"/examples/jsm/geometries/RoundedBoxGeometry.js site/three/examples/jsm/geometries/
-          cp "$src/LICENSE" site/three/
-          sed -i 's|https://cdn.jsdelivr.net/npm/three@0.180.0/|./three/|g' site/index.html
-          node --check site/app.js
+          mkdir -p apps/site/three/build apps/site/three/examples/jsm/geometries
+          cp "$src"/build/three.{core,module}.js apps/site/three/build/
+          cp "$src"/examples/jsm/geometries/RoundedBoxGeometry.js apps/site/three/examples/jsm/geometries/
+          cp "$src/LICENSE" apps/site/three/
+          sed -i 's|https://cdn.jsdelivr.net/npm/three@0.180.0/|./three/|g' apps/site/index.html
+          node --check apps/site/app.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: apps/site
       - id: deployment
         uses: actions/deploy-pages@v4

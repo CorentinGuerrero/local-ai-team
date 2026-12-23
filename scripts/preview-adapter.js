@@ -1,3 +1,10 @@
+import { previewSeed } from './preview-seed.mjs';
+import { lessonOutcomes, lessonDuplicates, relateLessons, restoreLesson } from '../packages/core/lesson-analysis.js';
+import { classifyRequest, defaultTeam, requestRepo, requestTitle } from '../apps/worker/src/actions/ask.js';
+
+export const isPreview = true;
+export { api as request };
+
 const previewKey = 'atelier-preview-v4';
 let previewState;
 try { previewState = JSON.parse(localStorage.getItem(previewKey)); } catch {}

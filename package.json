@@ -5,25 +5,43 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "start": "node server.mjs",
-    "test": "node --test",
+    "start": "node dist/apps/worker/server.js",
+    "test": "node --test --test-concurrency=6 tests/unit/*.test.mjs",
     "preview": "node scripts/build-preview.mjs",
+    "db:snapshot": "node scripts/db-snapshot.mjs",
     "doctor": "node scripts/doctor.mjs",
     "video:setup": "node scripts/setup-video.mjs",
     "check": "node scripts/check.mjs",
     "exercise": "node scripts/exercise.mjs",
-    "typecheck": "tsc -p tsconfig.json",
-    "mcp": "node mcp-server.mjs"
+    "typecheck": "tsc --noEmit && tsc -p apps/api && npm run typecheck -w apps/web",
+    "mcp": "node dist/apps/mcp/main.js",
+    "build:web": "vite build apps/web",
+    "prestart": "npm run build",
+    "test:nest": "npm run build && node --test tests/integration/*.spec.mjs",
+    "build": "npm run build:server && npm run build:web",
+    "pretest": "npm run build",
+    "benchmark": "npm run build:server && node scripts/benchmark.mjs",
+    "test:e2e": "npm run build && node --test tests/e2e/*.spec.mjs",
+    "verify:docker": "node scripts/verify-image.mjs",
+    "build:server": "tsc && node scripts/copy-assets.mjs",
+    "predoctor": "npm run build:server",
+    "predb:snapshot": "npm run build:server",
+    "premcp": "npm run build:server"
   },
   "engines": {
     "node": ">=22.13"
   },
   "devDependencies": {
     "@types/node": "22.20.7",
+    "playwright": "1.64.1",
     "typescript": "7.0.2"
   },
   "dependencies": {
     "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
     "quickjs-emscripten-core": "0.32.0"
-  }
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
 }

@@ -4,9 +4,11 @@ Local AI Team coordonne des agents configurables pour analyser tes dépôts Git,
 
 [Contribuer](CONTRIBUTING.md) · [Signaler une vulnérabilité](SECURITY.md) · [Licence MIT](LICENSE)
 
+[Mise à jour, retour arrière et fonctionnement du worker](docs/MIGRATION.md)
+
 ## Vue d’ensemble
 
-Local AI Team est un service Node.js qui tourne sur ta machine. Son interface web, servie sur `127.0.0.1:4317`, envoie ses demandes à `server.mjs`. Le serveur confie les analyses et missions aux agents (Claude Code, Codex, GitHub Copilot ou Ollama), applique leurs propositions dans des copies Git isolées, lance les tests dans un conteneur sans réseau, puis fait relire le résultat avant toute publication sur GitHub.
+Local AI Team est un service Node.js qui tourne sur ta machine. Son interface web, servie sur `127.0.0.1:4317`, envoie ses demandes à l’API NestJS sur Fastify. Le serveur confie les analyses et missions aux agents (Claude Code, Codex, GitHub Copilot ou Ollama), applique leurs propositions dans des copies Git isolées, lance les tests dans un conteneur sans réseau, puis fait relire le résultat avant toute publication sur GitHub.
 
 ### Modules de projet et assistant personnel
 
@@ -46,7 +48,7 @@ Pour exporter vers Google, active les API Docs et Slides, configure le client OA
 
 ### API de capacités
 
-Le service prépare une API interne par projet ou assistant et par agent via `capabilitiesFor(projectId, agentId, module?)`. Le module explicite doit être actif sur le projet. Par défaut, le service choisit Dev lorsqu’il est actif, Communication pour les projets Communication seuls, et le contexte personnel pour l’assistant. Le contrat est défini dans [capabilities/capabilities.d.ts](capabilities/capabilities.d.ts) et vérifié par `npm run typecheck`.
+Le service prépare une API interne par projet ou assistant et par agent via `capabilitiesFor(projectId, agentId, module?)`. Le module explicite doit être actif sur le projet. Par défaut, le service choisit Dev lorsqu’il est actif, Communication pour les projets Communication seuls, et le contexte personnel pour l’assistant. Le contrat est défini dans [packages/capabilities/capabilities.d.ts](packages/capabilities/capabilities.d.ts) et vérifié par `npm run typecheck`.
 
 | Module de l’API | Disponible dans | Opérations |
 | --- | --- | --- |
@@ -120,7 +122,7 @@ Dans l’assistant et le module Communication, un agent peut activer **Code mode
 
 Dans une **discussion**, l’agent en code mode écrit un script à chaque message avant de répondre : pour une question sur un fil de mails, il cherche les mails concernés, puis répond à partir du résultat. Les demandes de création d’événement passent par `calendar.proposeEvent` et attendent une validation dans la boîte de réception. Le module `github` reste réservé à Dev. Le script ne peut ni étiqueter, ni préparer de brouillon, ni créer d’autre proposition. Les mails confidentiels restent exclus, et le script s’affiche sous la réponse. S’il échoue, l’agent le dit au lieu de répondre sans les mails.
 
-Le script s’exécute dans un bac à sable ([agents/sandbox.mjs](agents/sandbox.mjs)) :
+Le script s’exécute dans un bac à sable ([packages/agents/sandbox.ts](packages/agents/sandbox.ts)) :
 
 - **QuickJS** par défaut : un moteur JavaScript compilé en WebAssembly, lancé dans un worker thread du service. Le script n’y trouve que le langage et les fonctions de l’API : pas de réseau, de fichiers, de processus, de modules ni de minuteries. Rien à installer en dehors de `npm ci`, en local comme dans l’image Docker du mode serveur.
 - **Conteneur** avec `LOCAL_AI_TEAM_SANDBOX=container` : Node dans Docker ou Podman, avec `--network=none`, système de fichiers en lecture seule, utilisateur sans droits, limites de mémoire et de processus. L’image par défaut est `node:22-alpine`, à charger avec `docker pull node:22-alpine`. `LOCAL_AI_TEAM_SANDBOX_IMAGE` en choisit une autre.
@@ -131,56 +133,51 @@ Le script ne parle qu’à l’API, par des messages JSON, et ne reçoit aucun s
 
 ```mermaid
 flowchart LR
-  U["Toi · navigateur"] -->|"HTTP 127.0.0.1:4317"| UI["Interface · public/"]
-  UI -->|"API et /api/events"| S["server.mjs"]
-  S --> ST["core/storage.mjs"]
-  ST --> DB[(".data/local-ai-team.sqlite")]
-  S -->|"développement et revue"| D["dev/development.mjs"]
-  S -->|"analyses"| R["agents/runner.mjs"]
-  D --> R
-  R -->|"CLI"| AI["Claude Code · Codex · Copilot"]
-  R -->|"HTTP 127.0.0.1:11434"| OL["Ollama"]
-  D --> G["dev/git.mjs"]
-  D --> C["dev/containers.mjs"]
-  S --> H["dev/github.mjs"]
-  G -->|"git"| REPO["Dépôts locaux"]
-  C -->|"conteneur sans réseau"| T["Docker ou Podman"]
-  H -->|"gh"| GH["GitHub"]
+  U["Interface Vue"] -->|"HTTP et SSE"| S["NestJS et Fastify"]
+  S <-->|"IPC"| W["Worker"]
+  W --> DB[("SQLite et Drizzle")]
+  W --> R["Agents et modèles"]
+  W --> G["Git, GitHub et tests"]
 ```
 
 ### Fichiers
 
 | Fichier | Rôle |
 | --- | --- |
-| `server.mjs` et `routes/` | Serveur local et actions de l’API, regroupées par domaine. |
-| `dev/automation.mjs` et `dev/delivery.mjs` | Suivi des étapes, contrôles de publication et métriques de livraison. |
-| `core/memory.mjs` | Sélection du contexte de mission à partir de la mémoire du projet. |
-| `dev/missions.mjs` | Exécution des missions, de la préparation à la publication. |
-| `dev/development.mjs` | Développement (sélection de fichiers, boucle agentique, mode Codex), revue et discussions. |
-| `dev/evidence.mjs` | Sélection et lecture bornée des fichiers pour les analyses et les discussions. |
-| `dev/review-context.mjs` | Lecture seule du dépôt par le relecteur, au commit relu. |
-| `dev/git.mjs` | Révisions de départ, copies Git isolées, chemins autorisés et révisions proposées. |
-| `dev/containers.mjs` | Choix de Docker ou Podman et exécution des tests, en conteneur ou sur la machine. |
-| `dev/github.mjs` | Appels à GitHub CLI : issues, PR, checks, merge et retours de correction. |
-| `core/process.mjs` | Lancement des commandes externes avec délai et taille de sortie bornés. |
-| `core/project-memory.mjs` | Notes, journal et leçons du projet, et contexte de mémoire envoyé aux agents. |
-| `agents/analysis-runs.mjs` | Exécution des analyses, planifications et discussions, et brouillons d’issues. |
-| `dev/objectives.mjs` | Objectifs, envoi des issues, suivi des PR fusionnées et commandes de vérification. |
-| `dev/security-updates.mjs` | Corrections Dependabot planifiées et conditions de leur publication. |
-| `assistant/` | Assistant personnel : connexion Google, mails, agenda et graphe des contacts (`assistant.sqlite`). |
-| `communication/` | Brouillons, campagnes, charte, plan des slides, et lecture des sources Git et Web. |
-| `capabilities/` | API de capacités exposée aux agents, et son contrat de types. |
-| `agents/project-context.mjs` | Fiche de contexte du projet, rédigée à partir du site, du dépôt et des explications. |
-| `agents/code-mode.mjs` et `agents/sandbox.mjs` | Code mode : scripts des agents et bac à sable QuickJS ou conteneur. |
-| `core/types.d.mts` | Types de l’état partagés par les modules via JSDoc. |
-| `core/notify.mjs` | Notifications macOS et webhook quand une décision attend la personne. |
-| `core/auth.mjs` | Mode serveur : configuration, mot de passe, sessions et limite de tentatives. |
-| `mcp-server.mjs` | Serveur MCP (stdio) qui expose la mémoire du projet aux sessions Claude Code ou Codex. |
-| `agents/runner.mjs` | Appels aux CLI d’agents et à Ollama, prompts d’analyse, extraction des propositions et des leçons. |
-| `core/storage.mjs` | Persistance SQLite dans `.data/local-ai-team.sqlite` et migration depuis l’ancien `atelier.json`. |
-| `public/` | Interface et modules pour les vues, les missions et les formulaires. `public/deck.js` met en page les slides, pour l’interface comme pour Google. `public/vendor/manrope.woff2` est la police des visuels (licence OFL). `public/vendor/idiomorph.js` (0BSD, copié sans modification) met à jour la page sans perdre les sections ouvertes, le focus ni la saisie. |
+| `apps/api/src/` | Contrôleurs HTTP, contrôle d’accès et démarrage de Fastify. |
+| `apps/worker/` | Supervision, file des missions et planification. |
+| `apps/worker/src/actions/` | Actions métier exécutées par le worker. |
+| `packages/development/automation.ts` et `packages/development/delivery.ts` | Suivi des étapes, contrôles de publication et métriques de livraison. |
+| `packages/core/memory.ts` | Sélection du contexte de mission à partir de la mémoire du projet. |
+| `packages/development/missions.ts` | Exécution des missions, de la préparation à la publication. |
+| `packages/development/development.ts` | Développement (sélection de fichiers, boucle agentique, mode Codex), revue et discussions. |
+| `packages/development/evidence.ts` | Sélection et lecture bornée des fichiers pour les analyses et les discussions. |
+| `packages/development/review-context.ts` | Lecture seule du dépôt par le relecteur, au commit relu. |
+| `packages/development/git.ts` | Révisions de départ, copies Git isolées, chemins autorisés et révisions proposées. |
+| `packages/development/containers.ts` | Choix de Docker ou Podman et exécution des tests, en conteneur ou sur la machine. |
+| `packages/development/github.ts` | Appels à GitHub CLI : issues, PR, checks, merge et retours de correction. |
+| `packages/core/process.ts` | Lancement des commandes externes avec délai et taille de sortie bornés. |
+| `packages/core/project-memory.ts` | Notes, journal et leçons du projet, et contexte de mémoire envoyé aux agents. |
+| `packages/agents/analysis-runs.ts` | Exécution des analyses, planifications et discussions, et brouillons d’issues. |
+| `packages/development/objectives.ts` | Objectifs, envoi des issues, suivi des PR fusionnées et commandes de vérification. |
+| `packages/development/security-updates.ts` | Corrections Dependabot planifiées et conditions de leur publication. |
+| `packages/assistant/` | Assistant personnel : connexion Google, mails, agenda et graphe des contacts (`assistant.sqlite`). |
+| `packages/communication/` | Brouillons, campagnes, charte, plan des slides, et lecture des sources Git et Web. |
+| `packages/capabilities/` | API de capacités exposée aux agents, et son contrat de types. |
+| `packages/agents/project-context.ts` | Fiche de contexte du projet, rédigée à partir du site, du dépôt et des explications. |
+| `packages/agents/code-mode.ts` et `packages/agents/sandbox.ts` | Code mode : scripts des agents et bac à sable QuickJS ou conteneur. |
+| `packages/core/types.d.ts` | Types de l’état partagés par les modules en TypeScript. |
+| `packages/core/notify.ts` | Notifications macOS et webhook quand une décision attend la personne. |
+| `packages/core/auth.ts` | Mode serveur : configuration, mot de passe, sessions et limite de tentatives. |
+| `apps/mcp/main.ts` | Serveur MCP (stdio) qui expose la mémoire du projet aux sessions Claude Code ou Codex. |
+| `packages/agents/runner.ts` | Appels aux CLI d’agents et à Ollama, prompts d’analyse, extraction des propositions et des leçons. |
+| `packages/database/` | Persistance SQLite, schéma Drizzle, migrations SQL et import de l’ancien `atelier.json`. |
+| `apps/web/` | Interface Vue 3 et Vite, y compris le tableau des missions et l’aperçu autonome. |
+| `packages/visuals/` | Mise en page des slides, illustrations et exports PowerPoint. |
+| `tests/` | Tests unitaires, contrats HTTP, scénarios Playwright et utilitaires partagés. |
+| `apps/site/` | Site public déployé par GitHub Pages. |
 | `scripts/` | `doctor.mjs` (diagnostic), `exercise.mjs` (dépôt d’exercice), `build-preview.mjs` (aperçu hors ligne), `preview-seed.mjs` (données de l’aperçu) et `preview-adapter.js` (adaptateur de l’aperçu). |
-| `Local-AI-Team-apercu.html` | Aperçu hors ligne généré par `npm run preview`, non versionné. La CI le publie en artefact. |
+| `dist/Local-AI-Team-apercu.html` | Aperçu hors ligne généré par `npm run preview`, non versionné. La CI le publie en artefact. |
 | `.github/workflows/ci.yml` | CI GitHub : `npm run check`, `npm run typecheck`, `npm test` et `npm run preview` (aperçu publié en artefact). |
 | `CONTRIBUTING.md` | Guide pour vérifier les changements et reconstruire l’aperçu. |
 | `package.json` | Scripts npm et version minimale de Node.js (22.13). |
@@ -189,13 +186,13 @@ flowchart LR
 
 1. Création d’un projet : le dépôt est sélectionné localement ou cloné depuis GitHub, puis enregistré dans la base SQLite `.data/local-ai-team.sqlite`.
 2. Pour une analyse ou une mission, le serveur assemble le contexte : notes partagées, leçons validées, journal récent et extraits Git (documents, fichiers choisis par l’agent, derniers commits, liste des fichiers).
-3. `agents/runner.mjs` envoie ce prompt au CLI choisi sur son entrée standard, ou à Ollama en local. Les réponses des CLI sont limitées à 200 Ko, et les analyses sont tronquées à 30 000 caractères.
+3. `packages/agents/runner.ts` envoie ce prompt au CLI choisi sur son entrée standard, ou à Ollama en local. Les réponses des CLI sont limitées à 200 Ko, et les analyses sont tronquées à 30 000 caractères.
 4. Une mission de code applique les fichiers proposés dans des copies Git isolées, lance les tests dans un conteneur sans réseau sur la révision concernée, puis fait relire le diff et les résultats.
 5. La publication passe par GitHub CLI (`gh`) : PR en brouillon, ou PR prête puis squash merge, selon le niveau d’autonomie choisi.
 
 ## Démarrer en local
 
-Node.js 22.13 ou ultérieur et Git sont nécessaires. La seule dépendance npm à l’exécution est QuickJS, pour le bac à sable du code mode. TypeScript sert uniquement à la vérification des types en développement.
+Node.js 22.13 ou ultérieur et Git sont nécessaires. Le dépôt utilise les workspaces npm. QuickJS isole les scripts et Zod valide les données du suivi des missions.
 
 ```sh
 npm ci
@@ -204,6 +201,10 @@ npm start
 ```
 
 Ouvre [Local AI Team](http://127.0.0.1:4317) et choisis **Créer un projet**. Sélectionne un dossier Git déjà cloné, clone une URL GitHub dans un dossier parent ou ajoute un dépôt plus tard. Sur macOS, le bouton de sélection ouvre un dialogue. Ailleurs, saisis un chemin absolu. Le clone crée un sous-dossier portant le nom du dépôt et refuse d’écraser un dossier existant.
+
+Dans **Travaux → Suivi en direct**, filtre les missions par état ou cherche un titre, un agent ou une étape. Clique sur une mission pour ouvrir sa fiche. Le tableau Vue reste synchronisé avec le service via `/api/events`.
+
+`npm start` compile le serveur TypeScript, le worker, MCP et l’interface Vue, puis démarre le serveur. Pour lancer directement `node dist/apps/worker/server.js`, exécute d’abord `npm run build`. Docker compile ces deux composants à la construction de l’image.
 
 Pour partir de zéro, choisis **Créer un nouveau dépôt**, à la création du projet ou plus tard dans **Dépôts → Ajouter un dépôt**. Local AI Team crée le dossier, initialise Git sur la branche `main` et enregistre un premier commit avec un README tiré de la description et un `.gitignore`. Le dépôt va dans `~/LocalAITeam`, ou dans `LOCAL_AI_TEAM_PROJECTS_DIR`, sauf si tu choisis un autre dossier parent. Son nom reprend celui du projet, en minuscules et sans accent. Tu n’as pas à choisir de langage : décris ce que tu veux construire dans un premier objectif. Tant que le dépôt ne contient que son README, le PM choisit la stack la plus simple adaptée à la description et la justifie dans son plan, que tu valides. Le développeur crée ensuite la structure minimale avec un premier test. Un dossier existant n’est jamais réutilisé.
 
@@ -215,7 +216,33 @@ Pour partir de zéro, choisis **Créer un nouveau dépôt**, à la création du 
 - **GitHub**. Pour accéder aux issues et aux PR, le remote `origin` du dépôt doit pointer sur `github.com`. Connecte GitHub CLI avec `gh auth login`. Pour cloner un dépôt privé en HTTPS, configure aussi l’authentification de Git, par exemple avec `gh auth setup-git`.
 - **Tests en conteneur**. Le moteur Docker ou Podman doit fonctionner et l’image choisie doit être disponible localement. `npm run doctor` vérifie la disponibilité des outils, l’authentification de GitHub CLI et l’accès au moteur.
 
-Le service démarre sans projet d’exemple. `npm run preview` génère `Local-AI-Team-apercu.html`, un aperçu simulé hors ligne utilisable sans compte. Chaque exécution de la CI le publie aussi en artefact. Pour exécuter des missions réelles, utilise le service local et crée un projet.
+Le service démarre sans projet d’exemple. `npm run preview` génère `dist/Local-AI-Team-apercu.html`, un aperçu simulé hors ligne utilisable sans compte. Chaque exécution de la CI le publie aussi en artefact. Pour exécuter des missions réelles, utilise le service local et crée un projet.
+
+## Sauvegarder la base avant une mise à jour
+
+Arrête le serveur et conserve une copie du répertoire de données complet. La commande suivante crée en plus une copie SQLite cohérente de la base principale et vérifie son intégrité. Elle refuse un dossier de destination existant. Adapte le chemin si le serveur utilise encore `atelier.sqlite` ou un répertoire personnalisé.
+
+```sh
+npm run db:snapshot -- .data/local-ai-team.sqlite .data/avant-migration
+```
+
+Au démarrage, le serveur applique les migrations SQL dans une transaction. Il enregistre les versions dans `schema_migrations` et refuse une version inconnue. Drizzle décrit les tables et construit les lectures des métadonnées, des entités et des embeddings. La connexion `node:sqlite` exécute les requêtes. Les index FTS5 restent facultatifs.
+
+Pour tester une restauration sans écraser les données courantes, crée un autre dossier à partir de la sauvegarde. La commande de copie ne démarre aucun agent.
+
+```sh
+npm run db:snapshot -- .data/avant-migration/local-ai-team.sqlite .data/restauration
+```
+
+Pour revenir à la version précédente, arrête le service, rétablis le code précédent et restaure le répertoire complet sauvegardé dans un emplacement neuf. Pointe `LOCAL_AI_TEAM_DATA_DIR` sur cet emplacement avant de redémarrer. Une copie de la seule base principale ne contient ni la base de l’assistant, ni les révisions Git, ni les médias. Ne mélange pas les fichiers SQLite restaurés avec les journaux WAL d’une autre base.
+
+## API NestJS et Fastify
+
+NestJS et Fastify servent toutes les routes en local et dans Docker. Lance une seule instance par répertoire de données. Le worker ouvre la base SQLite existante. Les dépendances de l’API et de l’interface sont verrouillées dans le `package-lock.json` racine.
+
+Les contrôleurs sont protégés par défaut. Les ressources publiques, la session, la connexion, la déconnexion et le retour OAuth sont déclarés explicitement. Les actions passent par `POST /api/action`. Les flux SSE et vidéo gardent une réponse HTTP ouverte pour envoyer les données au fil de l’eau.
+
+`npm run test:nest` vérifie les contrats HTTP sur une base temporaire avec Fastify en mémoire. `npm test` couvre les parcours métier avec les mêmes contrôleurs.
 
 ## Déployer sur un serveur
 
@@ -490,11 +517,11 @@ Sur macOS, Local AI Team affiche une notification quand une décision t’attend
 
 ### Mémoire dans tes sessions Claude Code ou Codex
 
-`mcp-server.mjs` expose la mémoire du projet en MCP (stdio) aux agents que tu lances toi-même dans un terminal. Il interroge le service local, qui doit tourner (`npm start`), et retrouve le projet à partir du dossier courant de la session.
+`dist/apps/mcp/main.js` expose la mémoire du projet en MCP (stdio) aux agents que tu lances toi-même dans un terminal. Il interroge le service local, qui doit tourner (`npm start`), et retrouve le projet à partir du dossier courant de la session.
 
 ```sh
-claude mcp add --scope user local-ai-team -- node /chemin/vers/local-ai-team/mcp-server.mjs
-codex mcp add local-ai-team -- node /chemin/vers/local-ai-team/mcp-server.mjs
+claude mcp add --scope user local-ai-team -- node /chemin/vers/local-ai-team/dist/apps/mcp/main.js
+codex mcp add local-ai-team -- node /chemin/vers/local-ai-team/dist/apps/mcp/main.js
 ```
 
 | Outil | Effet |
@@ -542,16 +569,21 @@ Une correction repart de la dernière proposition et soumet le diff cumulé aux 
 
 ## Contribuer
 
-Le service Node.js (`server.mjs`) sert l’interface et orchestre les missions. L’interface est dans `public/`, la préparation et l’exécution des appels aux modèles dans `agents/runner.mjs`, le développement et la revue dans `dev/development.mjs`, les opérations Git dans `dev/git.mjs`, GitHub dans `dev/github.mjs`, les tests dans `dev/containers.mjs`, et la persistance SQLite dans `core/storage.mjs`.
+Les contrôleurs sont dans `apps/api/src/`. Le superviseur lance l’API et le worker dans deux processus. Le worker assemble les services dans `apps/worker/runtime.ts`. Les composants Vue, les actions et les formulaires sont dans `apps/web/`. Le stockage se trouve dans `packages/database/`. Les règles communes des missions et les contrats de l’API sont dans `packages/missions/` et `packages/contracts/`.
 
 | Commande | Résultat |
 | --- | --- |
+| `npm run build` | Compile les modules TypeScript dans `dist/` et construit l’interface Vue. |
+| `npm run test:nest` | Vérifie les contrats HTTP, les accès et les téléchargements. |
 | `npm run check` | Vérifie la syntaxe des fichiers JavaScript. |
-| `npm run typecheck` | Vérifie les types JSDoc avec TypeScript, installé par `npm ci` comme dépendance de développement. Les types partagés de l’état sont dans `core/types.d.mts`. |
+| `npm run typecheck` | Vérifie le projet complet en mode strict, composants Vue compris. Les types partagés de l’état sont dans `packages/core/types.d.ts`. |
 | `npm test` | Exécute les tests avec de vrais dépôts Git temporaires et des doublures pour GitHub, les moteurs de conteneurs et les CLI. |
-| `npm run preview` | Génère `Local-AI-Team-apercu.html`, ignoré par Git. |
+| `npm run test:e2e` | Vérifie la session, les filtres et les liens directs avec Chromium installé par Playwright. |
+| `npm run verify:docker` | Construit l’image et vérifie la connexion et la persistance dans un volume temporaire. |
+| `npm run benchmark` | Mesure les lectures et la réservation sur mille missions synthétiques. |
+| `npm run preview` | Génère `dist/Local-AI-Team-apercu.html`, ignoré par Git. |
 
-Le job GitHub Actions `tests` exécute ces commandes sur les PR et sur les pushes vers `main`. Le projet est distribué sous licence MIT. [Guide de contribution](CONTRIBUTING.md)
+La CI exécute les contrôles hors benchmark sur les PR et sur les pushes vers `main`. Le projet est distribué sous licence MIT. [Guide de contribution](CONTRIBUTING.md)
 
 ### Analyses planifiées et audit Sécurité
 

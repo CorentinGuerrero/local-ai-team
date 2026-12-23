@@ -1,0 +1,8 @@
+{
+  "name": "@local-ai-team/missions",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "xstate": "5.33.5"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "module": "ESNext", "moduleResolution": "bundler",
+    "strict": true, "noEmit": true, "skipLibCheck": true
+  },
+  "include": ["*.ts", "*.vue", "../../packages/contracts/*.ts"],
+  "references": [{ "path": "./tsconfig.presenters.json" }]
+}
