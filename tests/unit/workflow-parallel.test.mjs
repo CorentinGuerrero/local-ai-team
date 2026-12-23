@@ -145,8 +145,10 @@ else console.log('{}');
     assert.ok(workflow(done).every(task => !task.awaitingReview));
 
     const log = (await readFile(events, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-    const at = (cli, step) => log.find(item => item.cli === cli && item.step === step).at;
-    // Both developments were running at the same time.
+    // Both developments were running at the same time: each start is logged before either end.
+    // The order of the lines says so; two steps can share the same millisecond.
+    const at = (cli, step) => log.findIndex(item => item.cli === cli && item.step === step);
+    assert.ok(at('claude', 'develop:start') >= 0 && at('codex', 'develop:start') >= 0, JSON.stringify(log));
     assert.ok(at('claude', 'develop:start') < at('codex', 'develop:end') && at('codex', 'develop:start') < at('claude', 'develop:end'), JSON.stringify(log));
     // The tech lead reviewed both, one after the other.
     const reviews = log.filter(item => item.cli === 'copilot');
