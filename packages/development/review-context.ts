@@ -3,6 +3,8 @@ import type { Agent, Patch } from '../core/types.js';
 import { errorMessage } from '../core/errors.js';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join, posix } from 'node:path';
+import { codeIndex, type CodeIndex } from './code-index.js';
+import { changedLines, codeImpact, symbolUsages } from './code-impact.js';
 import { localGit, namePattern, repoBase, revisionPattern, validPath } from './git.js';
 
 /** The commit of an open pull request to read. */
@@ -101,6 +103,7 @@ async function widened(patch: ReviewedPatch, from: string) {
 export async function reviewContext(reviewer: Agent, patches: ReviewedPatch[], previous: { id: string, sha: string, base: string }[] | null = null) {
   const limit = reviewer.cli === 'ollama' ? limits.ollama : limits.default;
   const bases: RepoBase[] = [];
+  const indexes = new Map<RepoBase, CodeIndex>();
   const overview = [];
   const changes = [];
   // Only files whose content the reviewer received in full or in part, besides the diff.
@@ -140,13 +143,23 @@ export async function reviewContext(reviewer: Agent, patches: ReviewedPatch[], p
       setup.push({ path, contenu: content });
       consulted.add(label(base, path));
     }
+    // Without an index (other languages, repository too large, failure), the text search still names the files.
+    const index = await codeIndex(base).catch(() => null);
+    if (index) indexes.set(base, index);
+    const valid = files.filter(validPath).slice(0, 40);
+    const impact = index && from ? codeImpact(index, valid, await changedLines(patch.path!, from, patch.sha).catch(() => new Map()), limit.references) : null;
     const users: Record<string, string[]> = {};
-    for (const path of files.filter(validPath).slice(0, 40)) {
-      const found = await references(base, path);
+    for (const path of valid) {
+      let found = await references(base, path);
+      // The exact uses replace the names of the files they come from.
+      if (impact?.usages[path]) found = found.filter(name => !index!.covers(name));
       if (found.length) users[path] = found.length > limit.references ? [...found.slice(0, limit.references), '+' + (found.length - limit.references)] : found;
     }
     overview.push({ dépôt: patch.name, commit: patch.sha, nombreDeFichiers: base.files.size, arborescence: [...base.files.keys()].slice(0, limit.paths),
-      configuration: setup, fichiersQuiCitentLesModifiés: users });
+      configuration: setup, fichiersQuiCitentLesModifiés: users,
+      ...(impact && Object.keys(impact.usages).length ? { utilisationsDesSymbolesModifiés: impact.usages } : {}),
+      ...(impact && Object.keys(impact.tests).length ? { testsLiés: impact.tests } : {}),
+      ...(impact?.broken.length ? { importsCassés: impact.broken } : {}) });
   }
   const size = changes.reduce((sum, change) => sum + change.diff!.length, 0);
   if (reviewer.cli === 'ollama' && size > maxOllamaDiff) throw new Error('Le diff est trop gros pour une revue avec Ollama (' + size + ' caractères, limite ' + maxOllamaDiff + '). Découpe la mission ou change de relecteur.');
@@ -164,6 +177,14 @@ export async function reviewContext(reviewer: Agent, patches: ReviewedPatch[], p
       if (!query.trim() || query.includes('\n')) throw new Error('Recherche vide ou sur plusieurs lignes.');
       const found = await search(base, query);
       return { total: found.length, occurrences: found.slice(0, 40) };
+    }
+    if (request.tool === 'usages') {
+      const index = indexes.get(base);
+      if (!index) throw new Error('Index du code indisponible pour ce dépôt : utilise search.');
+      if (!query.trim()) throw new Error('Indique le nom du symbole dans query.');
+      const found = await symbolUsages(index, base, query.trim(), String(request.path || '').replace(/^\.\//, ''));
+      if (!found.définitions.length) throw new Error('Aucune définition de ce nom au niveau d’un module : utilise search.');
+      return found;
     }
     if (request.tool !== 'read') throw new Error('Outil inconnu.');
     const path = String(request.path || '').replace(/^\.\//, '');
@@ -193,7 +214,7 @@ export async function reviewContext(reviewer: Agent, patches: ReviewedPatch[], p
           const size = JSON.stringify(result).length;
           if (size > budget) throw new Error('Budget de lecture épuisé.');
           budget -= size;
-          if (result.path) consulted.add(result.path);
+          if ('path' in result) consulted.add(result.path);
         } catch (error) {
           result = { erreur: errorMessage(error).slice(0, 200) };
         }
