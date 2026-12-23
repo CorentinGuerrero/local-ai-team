@@ -210,7 +210,7 @@ textarea { resize: vertical; }
 .form-actions.wrap { flex-wrap: wrap; }
 .form-error { color: #a43b5a; font-size: 13px; margin-top: 10px; }
 .result { white-space: pre-wrap; overflow-wrap: anywhere; background: #f8f6fc; padding: 13px; border-radius: 10px; max-height: 49vh; overflow: auto; }
-/* Markdown written by agents (public/markdown.js). */
+/* Markdown written by agents (src/markdown.ts). */
 .prose { font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; color: var(--ink); }
 .prose > :first-child { margin-top: 0; }
 .prose > :last-child { margin-bottom: 0; }

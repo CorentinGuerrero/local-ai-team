@@ -1,3 +1,5 @@
+import type { Patch, TestConfig } from '../core/types.js';
+import { asError, errorMessage } from '../core/errors.js';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, rename, rm, stat, utimes } from 'node:fs/promises';
@@ -11,7 +13,7 @@ const installedFolders = ['node_modules', '.venv', toolCache];
 const keptInstalls = 8;
 // Total size of the kept installations, in megabytes: node_modules alone can weigh hundreds.
 const cacheLimit = () => Math.max(0, Number(process.env.LOCAL_AI_TEAM_DEPS_CACHE_MB) || 2048);
-const sizeOf = path => command('du', ['-sk', path], { timeout: 60_000 }).then(text => Number(text.split(/\s/)[0]) / 1024 || 0, () => 0);
+const sizeOf = (path: string) => command('du', ['-sk', path], { timeout: 60_000 }).then(text => Number(text.split(/\s/)[0]) / 1024 || 0, () => 0);
 
 // In a container, Maven, Gradle, Go and Cargo keep their downloads in the checkout, so they are cached with it,
 // and the tests read them without network.
@@ -22,13 +24,13 @@ const toolEnvironment = 'mkdir -p ' + toolHome + ' && export MAVEN_OPTS="-Dmaven
 const offlineEnvironment = 'export GOPROXY=off GOSUMDB=off CARGO_NET_OFFLINE=true; ';
 
 // The tool a test command starts with: npm, mvn, go…; ./gradlew needs Java.
-const toolOf = script => {
+const toolOf = (script: string) => {
   const first = String(script).trim().split(/\s+/)[0] || '';
   return first === './gradlew' ? 'java' : first;
 };
 
 /** What to say when a tool is missing: installing it here is better than its image. */
-function missingTool(tool) {
+function missingTool(tool: string) {
   // ./gradlew only needs Java: its image is Gradle's.
 
   const image: [string, { tool: string, label: string, size: string, brew: string }] | undefined = tool === 'java' ? ['gradle:8-jdk21', { ...officialImages['gradle:8-jdk21'], label: 'Java', brew: 'brew install openjdk' }]
@@ -39,7 +41,7 @@ function missingTool(tool) {
 }
 
 // Copy-on-write where the file system allows it, so restoring node_modules stays cheap.
-async function copyTree(source, target) {
+async function copyTree(source: string, target: string) {
   if (process.platform === 'darwin') {
     try {
       return await command('cp', ['-cR', source, target], { timeout: 300_000 });
@@ -50,7 +52,7 @@ async function copyTree(source, target) {
   await command('cp', process.platform === 'linux' ? ['-R', '--reflink=auto', source, target] : ['-R', source, target], { timeout: 300_000 });
 }
 
-async function restoreInstall(cache, checkout) {
+async function restoreInstall(cache: string, checkout: string) {
   if (!existsSync(cache)) return false;
   for (const folder of await readdir(cache)) await copyTree(join(cache, folder), join(checkout, folder));
   const now = new Date();
@@ -59,7 +61,7 @@ async function restoreInstall(cache, checkout) {
 }
 
 // Saved under a temporary name then renamed, so a run never reads a half-written copy; the oldest copies go.
-async function saveInstall(cache, checkout) {
+async function saveInstall(cache: string, checkout: string) {
   const folders = installedFolders.filter(folder => existsSync(join(checkout, folder)));
   if (!folders.length) return;
   const temporary = cache + '.tmp-' + process.pid + '-' + Date.now();
@@ -83,7 +85,7 @@ async function saveInstall(cache, checkout) {
 }
 
 /** The installation to run before the tests: `auto` reads it from the commit, an empty value installs nothing. */
-async function installStep(patch, config, mode) {
+async function installStep(patch: Pick<Patch, 'path' | 'sha'>, config: TestConfig | undefined, mode: string) {
   const setting = String(config?.install || '').trim();
   if (!setting) return { command: '', key: '' };
   if (setting === 'auto') return detectInstall(patch.path, patch.sha, { mode }).catch(() => ({ command: '', key: '' }));
@@ -101,7 +103,7 @@ export async function containerEngine() {
       await command(engine, ['version', '--format', '{{.Server.Version}}'], { timeout: 5000 });
       return engine;
     } catch (error) {
-      errors.push(engine + ' : ' + error.message);
+      errors.push(engine + ' : ' + errorMessage(error));
     }
   }
   throw new Error('Aucun moteur de conteneur disponible. Vérifie que Docker ou Podman fonctionne.\n' + errors.join('\n'));
@@ -115,27 +117,27 @@ export async function verifyPatch(patch: Pick<import('../core/types.js').Patch, 
   const settings = { mode, command: config.command, ...(mode === 'container' ? { image: config.image } : {}), ...(install.command ? { install: install.command } : {}) };
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const work = await mkdtemp(join(directory, 'test-'));
-  const name = 'local-ai-team-' + work.split('/').at(-1).toLowerCase();
+  const name = 'local-ai-team-' + work.split('/').at(-1)!.toLowerCase();
   const checkout = join(work, 'code');
   await mkdir(checkout, { mode: 0o755 });
-  let engine;
+  let engine: string | undefined;
   let runningTests = false;
   try {
     if (mode === 'container') {
       engine = await containerEngine();
       try {
-        await command(engine, ['image', 'inspect', config.image], { timeout: 10_000 });
+        await command(engine, ['image', 'inspect', config.image!], { timeout: 10_000 });
       } catch (error) {
         // Only an official image of the list, and only once the person allowed it, is downloaded here.
-        const official = officialImages[config.image];
+        const official = officialImages[config.image!];
         const pulled = official && config.pull
-          ? await command(engine, ['pull', '--quiet', config.image], { timeout: 1_800_000 }).then(() => true, () => false) : false;
+          ? await command(engine, ['pull', '--quiet', config.image!], { timeout: 1_800_000 }).then(() => true, () => false) : false;
         if (!pulled) {
           return { ...settings, state: 'failed', infrastructure: true,
             note: config.missing ? missingTool(config.missing)
               : official && !config.pull ? 'L’image ' + config.image + ' (' + official.size + ') n’est pas téléchargée. Autorise son téléchargement dans Dépôts → Tests et CI, ou charge-la avec ' + engine + ' pull ' + config.image + '.'
                 : 'Image ' + config.image + ' indisponible dans ' + engine + '. Vérifie le moteur, puis charge l’image avec ' + engine + ' pull ' + config.image + '.',
-            output: error.message.slice(-15000) };
+            output: errorMessage(error).slice(-15000) };
         }
       }
     }
@@ -145,13 +147,13 @@ export async function verifyPatch(patch: Pick<import('../core/types.js').Patch, 
     runningTests = true;
     const limits = { timeout: 600_000, maxBytes: 700_000, includeOutputOnError: true };
     // The installation is the only step with network access, in the container too; the tests never have it.
-    const run = (script, container, network) => mode === 'local'
+    const run = (script: string, container: string, network: boolean) => mode === 'local'
       ? command('/bin/sh', ['-c', script], { ...limits, cwd: checkout, processGroup: true })
-      : command(engine, ['run', '--rm', '--name', container, '--pull=never', ...(network ? [] : ['--network=none']),
+      : command(engine!, ['run', '--rm', '--name', container, '--pull=never', ...(network ? [] : ['--network=none']),
         '--cap-drop=ALL', '--security-opt=no-new-privileges', '--pids-limit=192', '--memory=2g', '--cpus=2',
         '--mount', 'type=bind,source=' + checkout + ',target=/workspace', '--workdir=/workspace',
         // Not a login shell: /etc/profile would replace the PATH of the image, which locates go or cargo.
-        '--entrypoint=/bin/sh', config.image, '-c', script], limits);
+        '--entrypoint=/bin/sh', config.image!, '-c', script], limits);
     let prepared = '';
     if (install.command) {
       const cache = join(directory, 'dependencies', createHash('sha256').update([install.key, mode, config.image || '', install.command].join('\n')).digest('hex').slice(0, 32));
@@ -159,7 +161,8 @@ export async function verifyPatch(patch: Pick<import('../core/types.js').Patch, 
       else {
         try {
           await run(('tools' in install && install.tools && mode === 'container' ? toolEnvironment : '') + install.command, name + '-install', true);
-        } catch (error) {
+        } catch (caught) {
+          const error = asError(caught);
           if (mode === 'local' && error.exitCode === 127) return { ...settings, state: 'failed', infrastructure: true, note: missingTool(config.missing || ''), output: error.message.slice(-15000) };
           return { ...settings, state: 'failed', note: 'L’installation des dépendances a échoué. Vérifie les noms des paquets, ou la connexion réseau.',
             output: error.message.slice(-15000) };
@@ -173,7 +176,8 @@ export async function verifyPatch(patch: Pick<import('../core/types.js').Patch, 
       ('tools' in install && install.tools && mode === 'container' ? toolEnvironment + offlineEnvironment : '') + config.command;
     const output = await run(script, name, false);
     return { ...settings, state: 'passed', output: (prepared + output).slice(-15000) };
-  } catch (error) {
+  } catch (caught) {
+    const error = asError(caught);
     // « command not found » is a tool missing on this machine, not a fault in the code: the mission does not retry it.
     if (runningTests && mode === 'local' && error.exitCode === 127) {
       return { ...settings, state: 'failed', infrastructure: true, note: missingTool(toolOf(config.command)), output: error.message.slice(-15000) };
@@ -185,7 +189,7 @@ export async function verifyPatch(patch: Pick<import('../core/types.js').Patch, 
   }
 }
 
-export async function verifyMergedCriterion(origin, sha, config, directory): Promise<import('../core/types.js').TestResult> {
+export async function verifyMergedCriterion(origin: string, sha: string, config: TestConfig | undefined, directory: string): Promise<import('../core/types.js').TestResult> {
   if (!namePattern.test(origin) || !revisionPattern.test(sha)) throw new Error('Le commit fusionné est indisponible.');
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const path = await mkdtemp(join(directory, 'test-'));

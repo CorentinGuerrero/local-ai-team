@@ -2,7 +2,7 @@ import { hasDev } from '../../packages/core/project-modules.js';
 import { boardSchema } from '../../packages/contracts/missions.js';
 import { missionPhase } from '../../packages/missions/board.js';
 
-export function missionBoard(state, projectId, reply) {
+export function missionBoard<T>(state: import('../../packages/core/types.js').State, projectId: string, reply: (status: number, body: unknown) => T) {
   if (!projectId) return reply(400, { error: 'Projet requis.' });
   const project = state.projects.find(item => item.id === projectId);
   if (!project || !hasDev(project)) return reply(404, { error: 'Projet introuvable.' });
@@ -12,7 +12,7 @@ export function missionBoard(state, projectId, reply) {
     const reviewer = task.kind === 'pull' || task.status === 'reviewing';
     return {
       id: task.id, title: task.confidential ? 'Mission confidentielle' : task.title || 'Sans titre',
-      phase, label, agent: agents.get(reviewer ? task.reviewer : task.developer) || '',
+      phase, label, agent: agents.get(reviewer ? task.reviewer : task.developer ?? '') || '',
       corrections: task.fixRounds ?? task.loops ?? 0, date: task.events?.at(-1)?.date ?? task.date ?? null,
     };
   });

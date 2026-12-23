@@ -1,5 +1,23 @@
 // Read-only access to repository files at a given commit, shared by analyses and discussions.
+import type { RepoBase, Repository } from './git.js';
+import type { Repo } from '../core/types.js';
+import { asError } from '../core/errors.js';
 import { localGit, repoBase, validPath } from './git.js';
+
+/** What is already known of a repository before its files are read (runner.ts). */
+export interface RepoContext {
+  sha?: string;
+  revision?: string;
+  previous?: string | null;
+  changed?: string[];
+  files?: string[];
+  fileCount?: number;
+  [key: string]: any;
+}
+interface FileChoice {
+  repo: string;
+  path: string;
+}
 
 export const contentBudget = 120_000;
 export const listingBudget = 40_000;
@@ -13,7 +31,7 @@ const replacement = String.fromCharCode(0xfffd);
 
 // Models often wrap the JSON answer in a fence or a sentence. Accept the first
 // parsable object instead of failing the whole mission on cosmetic noise.
-export function modelJson(text) {
+export function modelJson(text: string) {
   const trimmed = String(text ?? '').trim();
   const candidates = [trimmed];
   const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed);
@@ -32,12 +50,12 @@ export function modelJson(text) {
   throw new Error('Le CLI a renvoyé un JSON invalide. Relance la mission ou précise ses consignes.');
 }
 
-export const safeAnalysisPath = path => !/(^|\/)(?:[.]git(?:\/|$)|[.]env(?:[./]|$)|secrets?(?:[./]|$)|credentials?(?:[./]|$))|\.(?:key|pem|pfx|p12)$/i.test(path);
+export const safeAnalysisPath = (path: string) => !/(^|\/)(?:[.]git(?:\/|$)|[.]env(?:[./]|$)|secrets?(?:[./]|$)|credentials?(?:[./]|$))|\.(?:key|pem|pfx|p12)$/i.test(path);
 
-export const readablePaths = base => [...base.files.keys()].filter(safeAnalysisPath);
+export const readablePaths = (base: RepoBase) => [...base.files.keys()].filter(safeAnalysisPath);
 
 // Keeps whole paths, in order, within a character budget.
-export function boundedPaths(paths, budget, limit = 900) {
+export function boundedPaths(paths: string[], budget: number, limit = 900) {
   const kept = [];
   let used = 0;
   for (const path of paths) {
@@ -48,18 +66,18 @@ export function boundedPaths(paths, budget, limit = 900) {
   return kept;
 }
 
-const rootFirst = path => path.split('/').length;
+const rootFirst = (path: string) => path.split('/').length;
 const documentRanks = [/^readme[^/]*\.md$/i, /^package\.json$/i, /^contributing\.md$/i, /(^|\/)(readme[^/]*\.md|package\.json|contributing\.md)$/i,
   /(^|\/)(docs|architecture)\/[^/]+\.md$/i, /^\.github\/workflows\/[^/]+\.ya?ml$/i];
 
-export function baseDocuments(base) {
-  const rank = path => documentRanks.findIndex(pattern => pattern.test(path));
+export function baseDocuments(base: RepoBase) {
+  const rank = (path: string) => documentRanks.findIndex(pattern => pattern.test(path));
   return readablePaths(base).filter(path => rank(path) >= 0)
     .sort((a, b) => rank(a) - rank(b) || rootFirst(a) - rootFirst(b) || a.localeCompare(b));
 }
 
 // The beginning and the end of a file usually say the most about it.
-function extract(content, size) {
+function extract(content: string, size: number) {
   if (content.length <= size) return content;
   const marker = '\n[… extrait tronqué : ' + content.length + ' caractères au total …]\n';
   const room = Math.max(0, size - marker.length);
@@ -70,7 +88,7 @@ function extract(content, size) {
 /**
  * Reads listed files within a character budget. Small files leave their unused share to larger ones.
  */
-export async function readFiles(base, paths, budget): Promise<{ files: { path: string, content: string, truncated?: boolean }[], excluded: { path: string, reason: string }[], used: number }> {
+export async function readFiles(base: RepoBase, paths: string[], budget: number): Promise<{ files: { path: string, content: string, truncated?: boolean }[], excluded: { path: string, reason: string }[], used: number }> {
   const excluded = [];
   const loaded = [];
   const slots = Math.max(0, Math.floor(budget / minExtract));
@@ -100,11 +118,11 @@ export async function readFiles(base, paths, budget): Promise<{ files: { path: s
 }
 
 const text = { type: 'string' };
-const object = properties => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
+const object = (properties: Record<string, object>) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
 export const selectionSchema = object({ files: { type: 'array', items: object({ repo: text, path: text }) } });
 
 // Reads the "files" list of a selection answer, or null when the answer is unusable.
-export function selectedFiles(answer) {
+export function selectedFiles(answer: string) {
   try {
     const { files } = modelJson(answer);
     return Array.isArray(files) ? files : null;
@@ -113,10 +131,10 @@ export function selectedFiles(answer) {
   }
 }
 
-export async function discussionFiles(repo, ask) {
+export async function discussionFiles(repo: Repo, ask: (available: string[]) => Promise<string>) {
   const base = await repoBase(repo);
   const available = new Set(boundedPaths(readablePaths(base), listingBudget));
-  const evidence = { dépôt: repo.name, commit: base.sha, fichiers: [] };
+  const evidence = { dépôt: repo.name, commit: base.sha, fichiers: [] as { path: string; content: string; truncated?: boolean }[] };
   if (!available.size) return evidence;
   const selection = selectedFiles(await ask([...available]));
   if (!selection) return evidence;
@@ -125,14 +143,14 @@ export async function discussionFiles(repo, ask) {
   return evidence;
 }
 
-const normalized = path => String(path).replace(/^\.\//, '');
+const normalized = (path: string) => String(path).replace(/^\.\//, '');
 
 /**
  * Adds to each repository context its documents and the files the agent chose, within one shared budget.
  * `ask` sends the selection request to the engine. A failed selection keeps the base context; quota errors propagate.
  */
-export async function analysisFiles({ repos, contexts, ask, mission }): Promise<{ context: object[], coverage: object[] }> {
-  const bases = [];
+export async function analysisFiles({ repos, contexts, ask, mission }: { repos: Repository[]; contexts: RepoContext[]; ask: (request: string) => Promise<string>; mission: Record<string, unknown> }): Promise<{ context: RepoContext[], coverage: object[] }> {
+  const bases: RepoBase[] = [];
   for (const [index, repo] of repos.entries()) {
     const sha = contexts[index].sha || contexts[index].revision;
     bases.push(await repoBase(sha ? { ...repo, revision: { ...repo.revision, sha } } : repo));
@@ -144,7 +162,7 @@ export async function analysisFiles({ repos, contexts, ask, mission }): Promise<
     const files = boundedPaths(paths, Math.floor(listingBudget / count));
     return { repo: base.id, repository: base.name, files, omitted: paths.length - files.length };
   });
-  let selection = [];
+  let selection: FileChoice[] | null = [];
   let failed = false;
   if (listings.some(listing => listing.files.length)) {
     try {
@@ -154,7 +172,8 @@ export async function analysisFiles({ repos, contexts, ask, mission }): Promise<
         JSON.stringify({ mission, repositories: listings }),
       ].join('\n\n')));
       failed = !selection;
-    } catch (error) {
+    } catch (caught) {
+      const error = asError(caught);
       if (error.quota || error.daily) throw error;
       failed = true;
     }
@@ -171,7 +190,7 @@ export async function analysisFiles({ repos, contexts, ask, mission }): Promise<
     const all = contexts[index].previous ? [] : baseDocuments(base).filter(path => !chosen.includes(path));
     const documents = all.slice(0, maxBaseDocuments);
     // Documents keep up to a third of the share when selected files would otherwise take it all.
-    const reserved = Math.min(Math.floor(share / 3), documents.reduce((total, path) => total + base.files.get(path).size, 0));
+    const reserved = Math.min(Math.floor(share / 3), documents.reduce((total, path) => total + base.files.get(path)!.size, 0));
     const selected = await readFiles(base, chosen, share - reserved);
     const docs = await readFiles(base, documents, share - selected.used);
     const files = [...selected.files, ...docs.files];

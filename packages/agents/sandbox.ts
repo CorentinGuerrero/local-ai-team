@@ -3,11 +3,20 @@
 // it has no network, file, process or module, only the API functions. A container without network can
 // be chosen instead. In both, the script reaches the API only through JSON messages.
 // Writes exposed by the API create proposals in the inbox; nothing leaves without validation.
+import { errorMessage } from '../core/errors.js';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 import { containerEngine } from '../development/containers.js';
 import { command } from '../core/process.js';
+
+export type Limits = { [limit in keyof typeof sandboxLimits]: number };
+interface ContainerBackend {
+  kind: 'container';
+  engine: string;
+  image: string;
+  networkIsolated: boolean;
+}
 
 export const sandboxLimits = Object.freeze({ timeoutMs: 30_000, memoryMb: 256, maxCalls: 200, maxOutput: 400_000, maxResult: 20_000, maxLogs: 4_000 });
 export const defaultSandboxImage = 'node:22-alpine';
@@ -66,12 +75,12 @@ function start({ code, methods }) {
     error => finish({ done: true, error: String(error && error.message || error).slice(0, 1000) }));
 }`;
 
-let cachedBackend;
+let cachedBackend: { key: string; date: number; backend: ContainerBackend } | undefined;
 /**
  * Chooses where scripts run. LOCAL_AI_TEAM_SANDBOX: auto (default) or quickjs, container, or off.
  * The former process mode, whose network could not be cut, now runs in QuickJS.
  */
-export async function sandboxBackend(env = process.env) {
+export async function sandboxBackend(env = process.env): Promise<ContainerBackend | { kind: 'quickjs'; networkIsolated: boolean }> {
   const mode = env.LOCAL_AI_TEAM_SANDBOX || 'auto';
   if (!['auto', 'quickjs', 'process', 'container', 'off'].includes(mode)) throw new Error('LOCAL_AI_TEAM_SANDBOX accepte auto, quickjs, container ou off.');
   if (mode === 'off') throw new Error('Le code mode est désactivé (LOCAL_AI_TEAM_SANDBOX=off).');
@@ -84,27 +93,27 @@ export async function sandboxBackend(env = process.env) {
     await command(engine, ['image', 'inspect', image], { timeout: 10_000 }).catch(() => {
       throw new Error('Image ' + image + ' absente. Charge-la avec ' + engine + ' pull ' + image + ', définis LOCAL_AI_TEAM_SANDBOX_IMAGE ou retire LOCAL_AI_TEAM_SANDBOX=container.');
     });
-    const backend = { kind: 'container', engine, image, networkIsolated: true };
+    const backend: ContainerBackend = { kind: 'container', engine, image, networkIsolated: true };
     cachedBackend = { key, date: Date.now(), backend };
     return backend;
   } catch (error) {
-    throw new Error('Code mode indisponible : ' + error.message.split('\n')[0]);
+    throw new Error('Code mode indisponible : ' + errorMessage(error).split('\n')[0]);
   }
 }
 
 /** Lists the callable methods of a capabilities object as module.method paths. */
-export function capabilityMethods(capabilities) {
+export function capabilityMethods(capabilities: object | null | undefined) {
   return Object.entries(capabilities || {}).flatMap(([module, methods]) => methods && typeof methods === 'object'
     ? Object.entries(methods).filter(([, value]) => typeof value === 'function').map(([name]) => module + '.' + name) : []);
 }
 
-const clip = (text, max) => text.length > max ? text.slice(0, max) + '\n… tronqué (' + text.length + ' caractères).' : text;
+const clip = (text: string, max: number) => text.length > max ? text.slice(0, max) + '\n… tronqué (' + text.length + ' caractères).' : text;
 
 /**
  * Runs a script and returns its result, logs and measures. Throws with the script error, which the
  * caller can hand back to the agent.
  */
-export async function runScript(code, capabilities, { env = process.env, limits = {} } = {}): Promise<{ result: unknown, text: string, logs: string[], calls: number, readChars: number, durationMs: number, backend: string, networkIsolated: boolean }> {
+export async function runScript(code: string, capabilities: object, { env = process.env, limits = {} }: { env?: NodeJS.ProcessEnv, limits?: Partial<Limits> } = {}): Promise<{ result: unknown, text: string, logs: string[], calls: number, readChars: number, durationMs: number, backend: 'quickjs' | 'container', networkIsolated: boolean }> {
   const limit = { ...sandboxLimits, ...limits };
   const backend = await sandboxBackend(env);
   const methods = capabilityMethods(capabilities);
@@ -116,7 +125,7 @@ export async function runScript(code, capabilities, { env = process.env, limits 
     let calls = 0;
     let readChars = 0;
     let settled = false;
-    const stop = message => {
+    const stop = (message: string) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -125,18 +134,18 @@ export async function runScript(code, capabilities, { env = process.env, limits 
     };
     const timer = setTimeout(() => stop('Délai dépassé : le script a été arrêté après ' + Math.round(limit.timeoutMs / 1000) + ' s.'), limit.timeoutMs);
     timer.unref?.();
-    const write = message => { if (!settled) sandbox.send(message); };
-    async function answer({ call, path, args: params }) {
+    const write = (message: object) => { if (!settled) sandbox.send(message); };
+    async function answer({ call, path, args: params }: { call: number; path: string; args: unknown }) {
       if (++calls > limit.maxCalls) return stop('Trop d’appels à l’API : la limite est de ' + limit.maxCalls + ' par script.');
       if (!allowed.has(path)) return write({ id: call, error: 'Fonction inconnue ou non autorisée : ' + path + '.' });
       const [module, method] = path.split('.');
       try {
-        const value = await capabilities[module][method](...(Array.isArray(params) ? params : []));
+        const value = await (capabilities as Record<string, Record<string, (...args: unknown[]) => unknown>>)[module][method](...(Array.isArray(params) ? params : []));
         const serialized = JSON.stringify(value ?? null);
         readChars += serialized.length;
         write({ id: call, result: value ?? null });
       } catch (error) {
-        write({ id: call, error: String(error?.message || error).slice(0, 1000) });
+        write({ id: call, error: errorMessage(error).slice(0, 1000) });
       }
     }
     sandbox.onLine(line => {
@@ -163,7 +172,7 @@ export async function runScript(code, capabilities, { env = process.env, limits 
   });
 }
 
-const memoryError = limit => 'Mémoire dépassée : le script a été arrêté (' + limit.memoryMb + ' Mo).';
+const memoryError = (limit: Limits) => 'Mémoire dépassée : le script a été arrêté (' + limit.memoryMb + ' Mo).';
 
 /**
  * Each sandbox sends the script messages as JSON strings to `onLine`, receives the API answers with
@@ -172,7 +181,7 @@ const memoryError = limit => 'Mémoire dépassée : le script a été arrêté (
 
 type SandboxChannel = { send(message: object): void, onLine(handler: (line: string) => void): void,
   onEnd(handler: (message: string) => void): void, kill(): void };
-function startQuickJS(code, methods, limit): SandboxChannel {
+function startQuickJS(code: string, methods: string[], limit: Limits): SandboxChannel {
   const worker = new Worker(new URL('./sandbox-worker.js', import.meta.url), {
     workerData: { code, methods, memoryMb: limit.memoryMb, timeoutMs: limit.timeoutMs },
     // The worker itself only holds the API messages: QuickJS memory is bounded inside, by memoryMb.
@@ -192,7 +201,7 @@ function startQuickJS(code, methods, limit): SandboxChannel {
   };
 }
 
-function startContainer(backend, limit, env): SandboxChannel {
+function startContainer(backend: ContainerBackend, limit: Limits, env: NodeJS.ProcessEnv): SandboxChannel {
   const name = 'local-ai-team-script-' + randomUUID().slice(0, 12);
   // Node also runs under its permission model: no file, child process, worker or addon.
   const child = spawn(backend.engine, ['run', '--rm', '-i', '--name', name, '--pull=never', '--network=none', '--read-only', '--cap-drop=ALL',

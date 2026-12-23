@@ -142,3 +142,6 @@ export type Capabilities<S extends WorkContext = WorkContext> = SharedCapabiliti
   (S extends 'dev' ? { github: GitHubCapability } : { github?: never }) &
   (S extends 'assistant' ? Partial<AssistantCapabilities> : {}) &
   (S extends 'communication' ? { posts?: PostsCapability } : {});
+
+/** The capabilities of any space, for code that checks which ones an agent holds. */
+export type AnyCapabilities = Partial<SharedCapabilities & AssistantCapabilities & { github: GitHubCapability; posts: PostsCapability }>;

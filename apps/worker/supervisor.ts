@@ -1,15 +1,16 @@
+import type { ChildProcess, Serializable } from 'node:child_process';
 import { fork } from 'node:child_process';
 
 export function supervise(env = process.env) {
-  let api, worker, stopping = false, ready = false;
-  let lastStatus;
+  let api: ChildProcess | undefined, worker: ChildProcess | undefined, stopping = false, ready = false;
+  let lastStatus: Serializable | undefined;
   const workerEnv = { ...env };
   delete workerEnv.LOCAL_AI_TEAM_PASSWORD;
   delete workerEnv.LOCAL_AI_TEAM_TOKEN;
-  const send = (child, data) => {
+  const send = (child: ChildProcess | undefined, data: Serializable) => {
     if (child?.connected) child.send(data, () => {});
   };
-  function stop(code) {
+  function stop(code: number) {
     if (stopping) return;
     stopping = true;
     if (code) process.exitCode = code;
@@ -18,7 +19,7 @@ export function supervise(env = process.env) {
       for (const child of [api, worker]) if (child?.exitCode === null) child.kill('SIGKILL');
     }, 5000).unref();
   }
-  function launch(role) {
+  function launch(role: string) {
     if (stopping) return;
     const http = role === 'api';
     const child = fork(new URL(http ? '../api/main.js' : './main.js', import.meta.url), [], {

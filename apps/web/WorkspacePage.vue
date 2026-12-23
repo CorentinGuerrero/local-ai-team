@@ -41,20 +41,20 @@ watch([() => props.screen, retry], async ([screen], _, cleanup) => {
 }, { immediate: true });
 </script>
 <template>
-  <HomePage v-if="screen.home" :home="screen.home" :icon="screen.icon"/>
-  <AccountsPage v-else-if="screen.accounts" :model="screen.accounts" :icon="screen.icon"/>
-  <WorkflowPage v-else-if="screen.workflow" :model="screen.workflow" :icon="screen.icon"/>
-  <DiscussionPage v-else-if="screen.thread" :thread="screen.thread" :icon="screen.icon"/>
+  <HomePage v-if="screen.home" :home="screen.home"/>
+  <AccountsPage v-else-if="screen.accounts" :model="screen.accounts"/>
+  <WorkflowPage v-else-if="screen.workflow" :model="screen.workflow"/>
+  <DiscussionPage v-else-if="screen.thread" :thread="screen.thread"/>
   <WorkPage v-else-if="screen.work" :work="screen.work"/>
-  <CollectionPage v-else-if="screen.collections" :list="collection(screen.page, screen.collections)" :icon="screen.icon"/>
-  <MailPage v-else-if="screen.mailbox" :mailbox="screen.mailbox" :icon="screen.icon"/>
+  <CollectionPage v-else-if="screen.collections" :list="collection(screen.page, screen.collections)"/>
+  <MailPage v-else-if="screen.mailbox" :mailbox="screen.mailbox"/>
   <p v-else-if="error" class="loading" role="alert">{{ error }} <button class="btn secondary" @click="retry++">Réessayer</button></p>
   <p v-else-if="screen.resource && result === undefined" class="loading">Chargement…</p>
-  <MemoryPage v-else-if="screen.memory" :memory="screen.memory" :icon="screen.icon" :notes="typeof result === 'string' ? result : screen.notes ?? ''"/>
+  <MemoryPage v-else-if="screen.memory" :memory="screen.memory" :notes="typeof result === 'string' ? result : screen.notes ?? ''"/>
   <CommunicationPage v-else-if="screen.communication" :content="screen.communication" :screen="screen"/>
-  <DecisionsPage v-else-if="screen.inbox" :inbox="screen.inbox" :icon="screen.icon"/>
-  <ObjectivePage v-else-if="screen.objective" :goal="screen.objective" :icon="screen.icon"/>
-  <MissionPage v-else-if="screen.mission" :task="screen.mission" :icon="screen.icon"/>
-  <MissionPage v-else-if="result && typeof result !== 'string'" :task="result" :icon="screen.icon"/>
+  <DecisionsPage v-else-if="screen.inbox" :inbox="screen.inbox"/>
+  <ObjectivePage v-else-if="screen.objective" :goal="screen.objective"/>
+  <MissionPage v-else-if="screen.mission" :task="screen.mission"/>
+  <MissionPage v-else-if="result && typeof result !== 'string'" :task="result"/>
   <div v-else class="page-heading"><div><h1>Élément introuvable</h1><p>Vérifie le projet et le lien.</p></div></div>
 </template>

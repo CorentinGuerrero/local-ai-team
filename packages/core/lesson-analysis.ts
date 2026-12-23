@@ -6,33 +6,35 @@ export const words = (text: string) => new Set(text.toLowerCase().normalize('NFD
 const negations = ['ne', 'n', 'pas', 'jamais', 'not', 'never'];
 const fillers = new Set(('le la les l un une des de du d au aux et ou en dans sur pour par avec sans que qui quand lorsque si ce cet cette ces il elle on est sont etre y '
   + 'faut falloir doit devrait ajouter ajoute ajoutez manque manquent prevoir the an of to in on for and or is are when add missing should').split(' '));
-export function remarkTerms(text) {
+export function remarkTerms(text: string) {
   const tokens = words(text);
   const content = new Set([...tokens].filter(word => !fillers.has(word)).map(word => word.length > 4 ? word.replace(/(?:ements?|ations?|ees?|ent|er|es|e|s)$/, '') : word));
   return { normalized: text.trim().toLowerCase(), tokens, content, negative: negations.some(word => tokens.has(word)) };
 }
-function share(left, right) {
+type Terms = ReturnType<typeof remarkTerms>;
+function share(left: Set<string>, right: Set<string>) {
   let shared = 0;
   for (const word of left) if (right.has(word)) shared++;
   return 2 * shared / (left.size + right.size);
 }
-export function similar(a, b) {
+export function similar(a: Terms, b: Terms) {
   if (a.normalized === b.normalized) return true;
   return a.negative === b.negative && Math.min(a.tokens.size, b.tokens.size) >= 4 && share(a.tokens, b.tokens) >= 0.8;
 }
 // Reviewers rarely repeat their words: remarks are compared on content words only, without their endings.
-export function sameRemark(a, b) {
+export function sameRemark(a: Terms, b: Terms) {
   return similar(a, b) || (a.negative === b.negative && Math.min(a.content.size, b.content.size) >= 3 && share(a.content, b.content) >= 0.7);
 }
 
 const duplicateCache = new Map();
 
 export function lessonDuplicates(lessons: import('./types.js').Lesson[]) {
-  const projects = new Map();
+  const projects = new Map<string, typeof lessons>();
   for (const lesson of lessons) {
     if (lesson.status === 'dismissed' || lesson.replacedBy) continue;
-    if (!projects.has(lesson.project)) projects.set(lesson.project, []);
-    projects.get(lesson.project).push(lesson);
+    const group = projects.get(lesson.project) ?? [];
+    group.push(lesson);
+    projects.set(lesson.project, group);
   }
   for (const project of duplicateCache.keys()) {
     if (!projects.has(project)) duplicateCache.delete(project);
@@ -84,10 +86,10 @@ const outcomeCounts = () => ({ transmissions: 0, firstPass: 0, corrections: 0 })
 export function requestedCorrections(task: import('./types.js').Task) {
   return task.correctionsRequested ?? (task.review?.verdict === 'changes' || task.feedback?.verdict === 'changes' ||
     // Failed tests log the same event, even when the review approved the change.
-    (task.review?.verdict !== 'ready' && task.events?.some(event => event.label === 'Corrections demandées')));
+    (task.review?.verdict !== 'ready' && task.events?.some((event: { label: string }) => event.label === 'Corrections demandées')));
 }
 
-export function relateLessons(lessons: import('./types.js').Lesson[], keeper: import('./types.js').Lesson | undefined, other: import('./types.js').Lesson | undefined, relation, date) {
+export function relateLessons(lessons: import('./types.js').Lesson[], keeper: import('./types.js').Lesson | undefined, other: import('./types.js').Lesson | undefined, relation: string, date: string) {
   if (!['replace', 'contradict', 'merge'].includes(relation)) throw new Error('Relation invalide.');
   if (!keeper || !other || keeper.id === other.id || keeper.replacedBy || other.replacedBy || keeper.project !== other.project) {
     throw new Error('Choisis deux leçons distinctes et encore actives.');
@@ -134,7 +136,7 @@ export function relateLessons(lessons: import('./types.js').Lesson[], keeper: im
 }
 
 // Undoes a merge or a replacement. The lesson waits for validation again before reaching the agents.
-export function restoreLesson(lesson) {
+export function restoreLesson(lesson: import('./types.js').Lesson) {
   if (!lesson?.replacedBy) throw new Error('Cette leçon n’est ni fusionnée ni remplacée.');
   delete lesson.replacedBy;
   delete lesson.review;

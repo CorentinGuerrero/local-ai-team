@@ -19,7 +19,7 @@ export function awakeTimeout(action: () => void, delay: number, clock = Date.now
 }
 
 let working = 0;
-let awake = null;
+let awake: import('node:child_process').ChildProcess | null = null;
 /**
  * Keeps a Mac from going to idle sleep while agents work: a sleeping machine stops their calls until they time out.
  * It cannot stop a closed lid, or a Mac already asleep with its display off, from suspending the machine.
@@ -55,13 +55,13 @@ export function command(file: string, args: string[], { input, timeout = 30_000,
     let output = '';
     let bytes = 0;
     let errors = '';
-    let failure;
+    let failure: string | undefined;
     const stop = () => {
       if (!processGroup || !child.pid) return child.kill('SIGKILL');
       try {
         process.kill(-child.pid, 'SIGKILL');
       } catch (error) {
-        if (error.code !== 'ESRCH') child.kill('SIGKILL');
+        if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) child.kill('SIGKILL');
       }
     };
     const cancelTimeout = awakeTimeout(() => {

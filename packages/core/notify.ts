@@ -6,8 +6,8 @@ import { command } from './process.js';
 export function createNotifier({ env = process.env, platform = process.platform, run = command, post = fetch, baseUrl = '' } = {}) {
   const enabled = env.LOCAL_AI_TEAM_NOTIFY !== 'off' && !env.NODE_TEST_CONTEXT;
   const webhook = env.LOCAL_AI_TEAM_WEBHOOK_URL || '';
-  const recent = new Map();
-  return function notify({ project = '', title, detail = '', path = '' }) {
+  const recent = new Map<string, number>();
+  return function notify({ project = '', title, detail = '', path = '' }: { project?: string; title: string; detail?: string; path?: string }) {
     if (!title) return;
     const key = project + '\0' + title;
     // The same event within a minute (a retried step, a repeated poll) notifies once.

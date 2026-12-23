@@ -1,30 +1,36 @@
+import type { Shape, deckScenes } from './deck.js';
+
+type LaidOutSlide = ReturnType<typeof deckScenes>[number];
+interface Logo { bytes: Uint8Array<ArrayBuffer>; type: string; width: number; height: number }
+interface PptxOptions { title?: string; font?: string; logo?: Logo }
+
 // PowerPoint export: the laid out slides become native shapes and texts, in an Office Open XML file written here.
 // Keynote, LibreOffice and Google Slides open it too.
 const EMU = 6350; // One layout pixel: 1920 pixels are the 13.33 inches of a wide slide.
-const emu = value => Math.round(value * EMU);
-const xml = value => String(value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/[<>&"]/g, char => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[char]);
+const emu = (value: number) => Math.round(value * EMU);
+const xml = (value: unknown) => String(value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/[<>&"]/g, char => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[char]!);
 const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const spaces = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
 const office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/';
-const links = list => head + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+const links = (list: string[][]) => head + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
   list.map(([type, target], i) => '<Relationship Id="rId' + (i + 1) + '" Type="' + office + type + '" Target="' + target + '"/>').join('') + '</Relationships>';
-const solid = color => '<a:solidFill><a:srgbClr val="' + color.slice(1).toUpperCase() + '"/></a:solidFill>';
+const solid = (color: string) => '<a:solidFill><a:srgbClr val="' + color.slice(1).toUpperCase() + '"/></a:solidFill>';
 const groupRoot = '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>';
 
 const crcTable = Array.from({ length: 256 }, (_, n) => {
   for (let bit = 0; bit < 8; bit++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
   return n >>> 0;
 });
-function crc32(bytes) {
+function crc32(bytes: Uint8Array) {
   let crc = 0xffffffff;
   for (const byte of bytes) crc = crcTable[(crc ^ byte) & 255] ^ (crc >>> 8);
   return (crc ^ 0xffffffff) >>> 0;
 }
 /** A ZIP archive without compression: the parts of a presentation are small. */
-function zip(files) {
+function zip(files: [string, string | Uint8Array<ArrayBuffer>][]) {
   const parts = [], directory = [];
   let offset = 0;
-  const record = (signature, fields) => {
+  const record = (signature: number, fields: number[][]) => {
     const bytes = new Uint8Array(4 + fields.reduce((sum, [size]) => sum + size, 0));
     const data = new DataView(bytes.buffer);
     data.setUint32(0, signature, true);
@@ -49,8 +55,8 @@ function zip(files) {
   return [...parts, ...directory, record(0x06054b50, [[2, 0], [2, 0], [2, files.length], [2, files.length], [4, size], [4, offset], [2, 0]])];
 }
 
-function shapeXml(shape, id, font, logo) {
-  const box = (x, y, w, h) => '<a:xfrm><a:off x="' + emu(x) + '" y="' + emu(y) + '"/><a:ext cx="' + emu(w) + '" cy="' + emu(h) + '"/></a:xfrm>';
+function shapeXml(shape: Shape, id: number, font: string, logo?: Logo) {
+  const box = (x: number, y: number, w: number, h: number) => '<a:xfrm><a:off x="' + emu(x) + '" y="' + emu(y) + '"/><a:ext cx="' + emu(w) + '" cy="' + emu(h) + '"/></a:xfrm>';
   const { x, y, w, h } = shape;
   if (shape.kind === 'logo') {
     if (!logo) return '';
@@ -84,21 +90,21 @@ function shapeXml(shape, id, font, logo) {
   // A balanced title keeps its line breaks through the width of its box; the margin absorbs small font differences.
   const width = shape.align === 'left' ? Math.min(w, (shape.fitWidth || w) * 1.015 + 6) : w;
   return open + box(x, y, width, h) + '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>' +
-    '<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"><a:noAutofit/></a:bodyPr><a:lstStyle/><a:p><a:pPr algn="' + { left: 'l', center: 'ctr', right: 'r' }[shape.align] +
+    '<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"><a:noAutofit/></a:bodyPr><a:lstStyle/><a:p><a:pPr algn="' + { left: 'l', center: 'ctr', right: 'r' }[shape.align as 'left'] +
     '"><a:lnSpc><a:spcPts val="' + Math.round(shape.size * shape.leading * 50) + '"/></a:lnSpc></a:pPr>' +
     runs.filter(([text]) => text).map(([text, color]) => '<a:r><a:rPr lang="fr-FR" sz="' + Math.round(shape.size * 50) + '" b="' + (shape.weight >= 700 ? 1 : 0) + '" dirty="0">' + solid(color) +
       '<a:latin typeface="' + xml(font) + '"/><a:cs typeface="' + xml(font) + '"/></a:rPr><a:t>' + xml(text) + '</a:t></a:r>').join('') + '</a:p></p:txBody></p:sp>';
 }
 
-function presentationParts(scenes: any[], { title = '', font = 'Arial', logo }: { title?: string, font?: string, logo?: { bytes: Uint8Array, type: string, width: number, height: number } } = {}) {
+function presentationParts(scenes: LaidOutSlide[], { title = '', font = 'Arial', logo }: PptxOptions = {}): [string, string | Uint8Array<ArrayBuffer>][] {
   const [{ width, height }] = scenes;
   const extension = logo?.type === 'image/jpeg' ? 'jpeg' : 'png';
   const clrs = [['dk1', '000000'], ['lt1', 'FFFFFF'], ['dk2', '222222'], ['lt2', 'EEEEEE'], ['accent1', '4472C4'], ['accent2', 'ED7D31'], ['accent3', 'A5A5A5'], ['accent4', 'FFC000'], ['accent5', '5B9BD5'], ['accent6', '70AD47'], ['hlink', '0563C1'], ['folHlink', '954F72']];
   const fill = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>';
   const line = '<a:ln w="6350">' + fill + '</a:ln>';
   const effect = '<a:effectStyle><a:effectLst/></a:effectStyle>';
-  const face = key => '<a:' + key + '><a:latin typeface="' + xml(font) + '"/><a:ea typeface=""/><a:cs typeface=""/></a:' + key + '>';
-  const type = (part, kind) => '<Override PartName="' + part + '" ContentType="application/vnd.openxmlformats-' + kind + '+xml"/>';
+  const face = (key: string) => '<a:' + key + '><a:latin typeface="' + xml(font) + '"/><a:ea typeface=""/><a:cs typeface=""/></a:' + key + '>';
+  const type = (part: string, kind: string) => '<Override PartName="' + part + '" ContentType="application/vnd.openxmlformats-' + kind + '+xml"/>';
   const deck = 'officedocument.presentationml.';
   return [
     ['[Content_Types].xml', head + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
@@ -120,14 +126,14 @@ function presentationParts(scenes: any[], { title = '', font = 'Arial', logo }: 
     ['ppt/theme/theme1.xml', head + '<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Charte"><a:themeElements><a:clrScheme name="Charte">' +
       clrs.map(([key, value]) => '<a:' + key + '><a:srgbClr val="' + value + '"/></a:' + key + '>').join('') + '</a:clrScheme><a:fontScheme name="Charte">' + face('majorFont') + face('minorFont') + '</a:fontScheme>' +
       '<a:fmtScheme name="Charte"><a:fillStyleLst>' + fill.repeat(3) + '</a:fillStyleLst><a:lnStyleLst>' + line.repeat(3) + '</a:lnStyleLst><a:effectStyleLst>' + effect.repeat(3) + '</a:effectStyleLst><a:bgFillStyleLst>' + fill.repeat(3) + '</a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>'],
-    ...(logo ? [['ppt/media/logo.' + extension, logo.bytes]] : []),
-    ...scenes.flatMap((scene, i) => [
+    ...(logo ? [['ppt/media/logo.' + extension, logo.bytes] as [string, Uint8Array<ArrayBuffer>]] : []),
+    ...scenes.flatMap((scene, i): [string, string][] => [
       ['ppt/slides/slide' + (i + 1) + '.xml', head + '<p:sld ' + spaces + '><p:cSld><p:bg><p:bgPr>' + solid(scene.background) + '<a:effectLst/></p:bgPr></p:bg><p:spTree>' + groupRoot +
         scene.shapes.map((shape, n) => shapeXml(shape, n + 2, font, logo)).join('') + '</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>'],
       ['ppt/slides/_rels/slide' + (i + 1) + '.xml.rels', links([['slideLayout', '../slideLayouts/slideLayout1.xml'], ...(logo ? [['image', '../media/logo.' + extension]] : [])])],
     ]),
   ];
 }
-const pptx = (scenes, options) => new Blob(zip(presentationParts(scenes, options)), { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
+const pptx = (scenes: LaidOutSlide[], options?: PptxOptions) => new Blob(zip(presentationParts(scenes, options)), { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
 
 export { pptx };

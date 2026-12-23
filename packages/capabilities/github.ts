@@ -1,7 +1,8 @@
+import type { Enqueue, Repo, Services } from '../core/types.js';
 import { randomUUID } from 'node:crypto';
 import { readIssue, remoteGithub } from '../development/github.js';
 
-export function githubCapability({ repoFor, enqueue, now }): import('./capabilities.js').GitHubCapability {
+export function githubCapability({ repoFor, enqueue, now }: { now: Services['now']; repoFor: (id: string) => Repo; enqueue: Enqueue }): import('./capabilities.js').GitHubCapability {
   return {
     async readIssue(repoId, number) {
       if (!Number.isSafeInteger(number) || number < 1) throw new Error('Numéro d’issue invalide.');

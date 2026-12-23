@@ -1,3 +1,5 @@
+import type { ActionContext, ActionInput, Agent, Services } from '../../../../packages/core/types.js';
+import { errorMessage } from '../../../../packages/core/errors.js';
 import { chosenSkills } from '../../../../packages/agents/skills.js';
 import { catalog, hasDev, workContext, isAssistant } from '../../../../packages/core/project-modules.js';
 import { randomUUID } from 'node:crypto';
@@ -5,7 +7,7 @@ import { runPrompt } from '../../../../packages/agents/runner.js';
 import { developmentModes } from '../../../../packages/development/development.js';
 
 // The form sends a development mode; older clients and scripts still send the two flags.
-function developmentChoice(input) {
+function developmentChoice(input: ActionInput) {
   if (input.developmentMode === undefined) return { agenticDevelopment: input.agenticDevelopment === 'on',
     workspaceDevelopment: ['codex', 'claude'].includes(input.cli) && input.workspaceDevelopment === 'on' };
   if (!developmentModes.includes(input.developmentMode)) throw new Error('Mode de développement inconnu.');
@@ -13,16 +15,16 @@ function developmentChoice(input) {
   return { developmentMode: input.developmentMode };
 }
 
-export function agentsActions({ clean, required, commit, belongs, getState, drainQueue, now, activeTask, agentModels, modelName, tick, launch }) {
+export function agentsActions({ clean, required, commit, belongs, getState, drainQueue, now, activeTask, agentModels, modelName, tick, launch }: Pick<Services, 'clean' | 'required' | 'commit' | 'belongs' | 'getState' | 'drainQueue' | 'now' | 'activeTask' | 'agentModels' | 'modelName' | 'tick' | 'launch'>) {
   return {
-    async ollamaModels({ reply }) {
+    async ollamaModels({ reply }: ActionContext) {
       const response = await fetch('http://127.0.0.1:11434/api/tags', { redirect: 'error', signal: AbortSignal.timeout(4000) })
         .catch(() => { throw new Error('Démarre Ollama sur cette machine puis recharge les modèles.'); });
       if (!response.ok) throw new Error('Ollama ne répond pas. Relance le serveur puis recharge les modèles.');
       const { models } =  ((await response.json()) as { models: { name: unknown }[] });
       return reply(200, { models: models.map(item => item.name).filter(name => typeof name === 'string') });
     },
-    async prepareTeam({ input, reply, projectId }) {
+    async prepareTeam({ input, reply, projectId }: ActionContext) {
       if (!Object.hasOwn(agentModels, input.cli)) throw new Error('Sélectionne un moteur.');
       const model = modelName(input.model);
       if (input.cli === 'ollama' && !model) throw new Error('Sélectionne un modèle installé.');
@@ -30,10 +32,10 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
         { role: 'Développeur', name: 'Camille', instructions: 'Implémente les critères, préserve les données et documente les tests exécutés.' },
         { role: 'Tech Lead', name: 'Sam', instructions: 'Relis les changements et les tests. Signale les régressions et justifie ton verdict.' }
       ];
-      const missing = (agents, role) => !agents.some(a => a.project === projectId && a.role.toLowerCase() === role.toLowerCase());
+      const missing = (agents: Agent[], role: string) => !agents.some(a => a.project === projectId && a.role!.toLowerCase() === role.toLowerCase());
       if (!roles.some(item => missing(getState().agents, item.role))) return reply(200, { added: 0 });
       try { await runPrompt({ cli: input.cli, model, timeoutMinutes: 1 }, 'Réponds simplement OK.'); }
-      catch (error) { throw new Error('Vérifie le modèle et la connexion au moteur, puis réessaie. ' + error.message); }
+      catch (error) { throw new Error('Vérifie le modèle et la connexion au moteur, puis réessaie. ' + errorMessage(error)); }
       let added = 0;
       commit(next => {
         if (!next.projects.some(item => item.id === projectId)) throw new Error('Projet introuvable.');
@@ -44,7 +46,7 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
       });
       return reply(200, { added });
     },
-    agent({ input, project, projectId, id }) {
+    agent({ input, project, projectId, id }: ActionContext) {
       const dev = hasDev(project);
       const name = required(input.name, 'Le nom de l’agent');
       // The assistant form only asks for a name, an engine and instructions: the rest is fixed here.
@@ -75,10 +77,10 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
         const existing = belongs(next.agents, id, projectId);
         if (existing && dev && input.developmentMode !== undefined) { delete existing.agenticDevelopment; delete existing.workspaceDevelopment; }
         if (existing) Object.assign(existing, value);
-        else next.agents.push({ id: randomUUID(), ...value });
+        else next.agents.push({ id: randomUUID(), ...value } as Agent);
       });
     },
-    agentRemove({ project, projectId, id }) {
+    agentRemove({ project, projectId, id }: ActionContext) {
       if (!belongs(getState().agents, id, projectId)) throw new Error('Agent introuvable.');
       if (getState().runs.some(run => run.project === projectId && run.agent === id && ['queued', 'running'].includes(run.status)) ||
         getState().tasks.some(task => task.project === projectId && activeTask(task) && [task.developer, task.reviewer].includes(id))) {
@@ -97,11 +99,11 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
         next.agents = next.agents.filter(item => item.project !== projectId || item.id !== id);
       });
     },
-    schedule({ input, project, projectId, id, agent }) {
+    schedule({ input, project, projectId, id, agent }: ActionContext) {
       if (!agent) throw new Error('Sélectionne un agent.');
       const hourly = input.day === 'hourly';
       if (input.day !== 'available' && !hourly && (!/^(daily|[0-6])$/.test(input.day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time))) throw new Error('Horaire invalide.');
-      const limit = (value, fallback, maximum) => {
+      const limit = (value: unknown, fallback: number, maximum: number) => {
         const number = value == null || value === '' ? fallback : Number(value);
         if (!Number.isInteger(number) || number < 1 || number > maximum) throw new Error('Renseigne des limites entre 1 et ' + maximum + '.');
         return number;
@@ -139,7 +141,7 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
       });
       tick();
     },
-    scheduleNow({ reply, project, projectId, id }) {
+    scheduleNow({ reply, project, projectId, id }: ActionContext) {
       const schedule = belongs(getState().schedules, id, projectId);
       if (!schedule) throw new Error('Planification introuvable.');
       workContext(project, schedule.module ?? 'dev');
@@ -147,18 +149,18 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
       if (!scheduledAgent) throw new Error('Agent de la planification introuvable.');
       const pending = getState().runs.find(run => run.scheduleId === id && run.status === 'queued');
       if (pending && (schedule.active || schedule.day === 'available')) {
-        if (!schedule.active) commit(next => { belongs(next.schedules, id, projectId).active = true; });
+        if (!schedule.active) commit(next => { belongs(next.schedules, id, projectId)!.active = true; });
         drainQueue();
         return reply(200, { id: pending.id });
       }
       if (schedule.day === 'available' && schedule.lastSlot !== 'available') {
-        if (!schedule.active) commit(next => { belongs(next.schedules, id, projectId).active = true; });
+        if (!schedule.active) commit(next => { belongs(next.schedules, id, projectId)!.active = true; });
         tick();
         return reply(200, { id: getState().runs.find(run => run.scheduleId === id)?.id });
       }
       return reply(200, { id: launch(project, scheduledAgent, schedule.title, schedule.instructions, schedule, undefined, null, schedule.model) });
     },
-    scheduleRemove({ projectId, id }) {
+    scheduleRemove({ projectId, id }: ActionContext) {
       if (!belongs(getState().schedules, id, projectId)) throw new Error('Planification introuvable.');
       commit(next => {
         for (const run of next.runs.filter(run => run.scheduleId === id && run.status === 'queued')) {
@@ -171,7 +173,7 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
         next.schedules = next.schedules.filter(item => item.project !== projectId || item.id !== id);
       });
     },
-    toggle({ projectId, id }) {
+    toggle({ projectId, id }: ActionContext) {
       commit(next => {
         const item = belongs(next.schedules, id, projectId);
         if (!item) throw new Error('Planification introuvable.');
@@ -180,7 +182,7 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
       });
       tick();
     },
-    run({ input, reply, project, projectId, agent }) {
+    run({ input, reply, project, projectId, agent }: ActionContext) {
       if (!agent) throw new Error('Sélectionne un agent.');
       return reply(200, { id: launch(project, agent, required(input.title, 'Le titre'), clean(input.instructions, 6000), null, null, belongs(getState().inbox, input.source, projectId), modelName(input.model), null, null, null, input.module) });
     },

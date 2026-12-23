@@ -141,3 +141,14 @@ test('the MCP server finds the project from the working directory, serves its me
     assert.deepEqual(await closed, [0, null]);
   });
 });
+
+test('MCP rejects malformed JSON-RPC requests before contacting the service', async () => {
+  for (const input of [null, [], 42, { jsonrpc: '2.0', method: false }]) {
+    const response = await handle(input);
+    assert.equal(response.error.code, -32600);
+  }
+  const response = await handle({ jsonrpc: '2.0', id: 0, method: 'tools/call',
+    params: { name: 'propose_lesson', arguments: { files: 'README.md' } } });
+  assert.equal(response.id, 0);
+  assert.equal(response.error.code, -32602);
+});

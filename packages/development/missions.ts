@@ -1,3 +1,5 @@
+import type { ActionInput, Agent, IssueRef, ObjectiveLaunch, Patch, Project, Repo, ReviewResult, Services, State, Task, TestResult } from '../core/types.js';
+import { asError, errorMessage } from '../core/errors.js';
 import { executeSteps, reviewDecision } from '../missions/lifecycle.js';
 import { canPublishUpdate } from './security-updates.js';
 import { deliverLocally } from './local-repo.js';
@@ -15,24 +17,71 @@ import { correctionLimit, trackBlockers } from './review-loop.js';
 import { checkoutBranch, diffBytes, maxDiffBytes, prepareRevision, repoBase, revisionPattern } from './git.js';
 import { checkoutIssue, commentOnPull, commitChecks, fetchPullRequest, markPullReady, matchesWorkflowIssue, postPullReview, publishDraft, pullHeadAfter, publishReview, pullBranch, requirePrivateGithubRepo, readIssue, updatePullBranch } from './github.js';
 
+type MemoryContext = Awaited<ReturnType<Services['memoryContext']>>;
+type TestReport = NonNullable<Task['tests']>[number];
+type Development = Awaited<ReturnType<typeof develop>>;
+
+/** One automatic return to the developer, kept in the history of the mission. */
+interface Correction {
+  loop: number;
+  revision?: string;
+  summary?: string;
+}
+
+/** State of a mission while its steps run: each step completes it for the following ones. */
+interface MissionRun {
+  task: Task;
+  temporaryBases: string[];
+  seed?: { path: string; sha: string; origin?: string; branch?: string };
+  from: string | null;
+  reached: string | null;
+  currentTask(): Task | undefined;
+  canceled(): boolean;
+  // Set by setUp.
+  project: Project;
+  reviewer: Agent;
+  developer: Agent | null;
+  repos: Repo[];
+  brief: Task;
+  lead: Agent;
+  dev: Agent;
+  relatedMemory(files?: (string | { path: string; repo?: string })[], indexByPath?: boolean): Promise<MemoryContext>;
+  // Set by prepareStep.
+  previousPatches: Patch[];
+  resumeReview: boolean;
+  restored: boolean;
+  checkpoint: boolean;
+  bases: Repo[];
+  // Set by developStep.
+  plan: Pick<Development, 'summary' | 'lessons'> & Partial<Development>;
+  patches: Patch[];
+  containerOnly: boolean;
+  // Set by testStep and reviewStep.
+  tests: TestReport[];
+  pullFirst: boolean;
+  opened: { url?: string; blocked?: boolean } | null;
+  previousApproval: Task['review'] | null;
+  result: ReviewResult;
+}
+
 const maxCheckWait = 20 * 60_000;
 
 export function createMissions({ getState, commit, belongs, now, clean, required, modelName, scopedRepos, activeTask,
   issueVersion, nextQueueOrder, drainQueue, taskUpdate, memoryContext, mergeTrace, addJournal, addLessons, journalEntry, releaseRevisions,
-  missionDir, revisionsDir, intakeDir, testDir, reserveReviewer = async () => true, releaseReviewer = () => {} }: import('../core/types.js').ServiceContext) {
+  missionDir, revisionsDir, intakeDir, testDir, reserveReviewer = async () => true, releaseReviewer = () => {} }: Pick<Services, 'getState' | 'commit' | 'belongs' | 'now' | 'clean' | 'required' | 'modelName' | 'scopedRepos' | 'activeTask' | 'issueVersion' | 'nextQueueOrder' | 'drainQueue' | 'taskUpdate' | 'memoryContext' | 'mergeTrace' | 'addJournal' | 'addLessons' | 'journalEntry' | 'releaseRevisions' | 'missionDir' | 'revisionsDir' | 'intakeDir' | 'testDir'> & Partial<Pick<Services, 'reserveReviewer' | 'releaseReviewer'>>) {
   // Work branch chosen in the workflow for a repository of the mission's project ('' when none).
-  function workBranchOf(task, repoId) {
+  function workBranchOf(task: Task, repoId: string) {
     return getState().projects.find(item => item.id === task.project)?.autonomy?.branches?.[repoId] || '';
   }
   // Keeps on the task what memory its agents received, across development steps and review.
-  function recordMemory(id, context) {
+  function recordMemory(id: string, context: MemoryContext) {
     commit(next => {
       const current = next.tasks.find(item => item.id === id);
       if (current) current.memoryUsed = mergeTrace(current.memoryUsed, context.trace);
     });
     return context;
   }
-  function compareTask(project, original, input) {
+  function compareTask(project: Project, original: Task, input: ActionInput) {
     if (!canCompareTask(original)) throw new Error('Cette mission ne peut pas être comparée.');
     if (input.developer === original.developer || input.reviewer === original.reviewer) {
       throw new Error('Choisis un autre développeur et un autre relecteur.');
@@ -41,7 +90,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       undefined, undefined, undefined, undefined, undefined, original);
   }
 
-  function startTask(project, input, previous?, sourceIssue?, automatic?, objective?, draftRef?, original = null, securityUpdate = undefined) {
+  function startTask(project: Project, input: ActionInput, previous?: Task | null, sourceIssue?: IssueRef | null, automatic?: Record<string, any> | null, objective?: ObjectiveLaunch | null, draftRef?: { id: string; draft: string } | null, original?: Task | null, securityUpdate?: Record<string, any>) {
     // A pull request opened first stays open for corrections until it is merged.
     const openPull = previous?.publication?.early && !isMerged(previous);
     if (previous && (previous.status === 'canceled' || activeTask(previous) || (previous.publication && !openPull))) throw new Error('Cette mission ne peut plus être relancée.');
@@ -54,7 +103,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     const devModel = previous?.devModel ?? modelName(input.devModel);
     const lead = { ...reviewer, model: reviewModel || reviewer.model || '' };
     const dev = developer && { ...developer, model: devModel || developer.model || '' };
-    const allowed = scopedRepos(project, reviewer).filter(repo => kind === 'pull' || scopedRepos(project, developer).some(other => other.id === repo.id));
+    const allowed = scopedRepos(project, reviewer).filter(repo => kind === 'pull' || scopedRepos(project, developer!).some(other => other.id === repo.id));
     const requested = previous?.repos || original?.repos || Object.keys(input).filter(key => key.startsWith('repo:') && input[key] === 'on').map(key => key.slice(5));
     const repos = kind === 'pull' ? allowed.filter(repo => repo.id === (previous?.repos[0] || input.repo)) : allowed.filter(repo => requested.includes(repo.id));
     if (!repos.length || (kind === 'code' && (repos.length !== requested.length || repos.length > 6))) throw new Error('Sélectionne jusqu’à six dépôts auxquels tous les agents de la mission ont accès.');
@@ -63,7 +112,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     const source = belongs(getState().inbox, input.source, project.id);
     const confidential = Boolean(securityUpdate || previous?.confidential || original?.confidential || source?.confidential);
     const externalSecurity = confidential && (previous || original || securityUpdate || source)?.externalSecurity === true;
-    if (confidential && (kind !== 'code' || (!externalSecurity && (developer.cli !== 'ollama' || reviewer.cli !== 'ollama')))) {
+    if (confidential && (kind !== 'code' || (!externalSecurity && (developer!.cli !== 'ollama' || reviewer.cli !== 'ollama')))) {
       throw new Error('Choisis deux agents Ollama pour traiter le constat confidentiel.');
     }
 
@@ -76,7 +125,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       reviewModel, devModel, reviewerModelUsed: lead.model, developerModelUsed: dev?.model,
       autoFix: previous?.autoFix ?? original?.autoFix ?? autoFixEnabled(input),
       blockers: previous?.blockers,
-      fixHistory: previous?.fixRounds > 1 ? previous.fixHistory : undefined,
+      fixHistory: previous?.fixRounds! > 1 ? previous!.fixHistory : undefined,
       correctionPause: null,
       autoFixUsed: previous?.autoFixUsed || false,
       memoryUsed: previous?.memoryUsed,
@@ -99,8 +148,8 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       events: [...(previous?.events || []), { label: 'Mise en file', date: now() }],
       status: 'queued', date: now(), attempt: (previous?.attempt || 0) + 1,
       step: null, resumeFrom: null, pendingReview: null,
-      requestedAt: previous?.requestedAt || (objective ? getState().runs.find(run => run.id === objective.id).objective.cycleStartedAt ||
-        getState().runs.find(run => run.id === objective.id).date : previous?.date || now()),
+      requestedAt: previous?.requestedAt || (objective ? getState().runs.find(run => run.id === objective.id)!.objective.cycleStartedAt ||
+        getState().runs.find(run => run.id === objective.id)!.date : previous?.date || now()),
       interventions: (previous?.interventions || 0) + Number(!!objective?.manual),
       blockedSince: null,
       manualRetries: previous?.manualRetries || 0,
@@ -111,11 +160,11 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       feedback: previous?.patches?.length || previous?.review ? { ...(previous.review ? { verdict: previous.review.verdict, review: previous.review.comment,
         remarksByLine: previous.review.comments, suggestions: previous.review.suggestions } : { verdict: previous.feedback?.verdict, review: previous.feedback?.review,
         remarksByLine: previous.feedback?.remarksByLine, suggestions: previous.feedback?.suggestions }), tests: previous.tests?.length ? previous.tests : previous.feedback?.tests || [],
-        diffs: (previous.patches || []).map(patch => patch.diff.slice(0, 3500)) } : previous?.feedback,
+        diffs: (previous.patches || []).map(patch => patch.diff!.slice(0, 3500)) } : previous?.feedback,
     };
     commit(next => {
       if (objective) {
-        const goal = next.runs.find(run => run.id === objective.id).objective;
+        const goal = next.runs.find(run => run.id === objective.id)!.objective;
         Object.assign(goal, { task: task.id, plan: objective.plan, answer: objective.decision });
         if (objective.remember && objective.decision) {
           addJournal(next, project.id, { kind: 'decision', title: task.title, detail: objective.decision });
@@ -128,16 +177,16 @@ export function createMissions({ getState, commit, belongs, now, clean, required
         if (goal.criterion) task.instructions += '\n\nCritère de réussite de l’objectif : ' + goal.criterion;
       }
       task.order = nextQueueOrder(next);
-      if (previous) Object.assign(next.tasks.find(item => item.id === task.id), { ...task, error: null, review: task.retryTests ? previous.review : null,
+      if (previous) Object.assign(next.tasks.find(item => item.id === task.id)!, { ...task, error: null, review: task.retryTests ? previous.review : null,
         patches: previous.patches || [], pull: null, tests: [], candidate: null });
       else next.tasks.unshift(task);
       if (original) {
-        const patch = original.patches[0];
+        const patch = original.patches![0];
         const seed = { path: patch.path, sha: patch.base, origin: patch.origin, branch: patch.branch };
         task.comparison = { peer: original.id, original: original.id, base: patch.base, seed };
-        belongs(next.tasks, original.id, project.id).comparison = { peer: task.id, original: original.id, base: patch.base };
+        belongs(next.tasks, original.id, project.id)!.comparison = { peer: task.id, original: original.id, base: patch.base };
       }
-      if (draftRef) Object.assign(belongs(next.inbox, draftRef.id, project.id).issueDrafts.find(item => item.id === draftRef.draft),
+      if (draftRef) Object.assign(belongs(next.inbox, draftRef.id, project.id)!.issueDrafts!.find(item => item.id === draftRef.draft)!,
         { task: task.id, status: 'accepted', error: null });
     });
     drainQueue();
@@ -146,11 +195,11 @@ export function createMissions({ getState, commit, belongs, now, clean, required
 
   // A mission goes through five steps: prepare, develop, test, review and publish. `task.step` records
   // the current one; after a restart, `task.resumeFrom` makes the mission resume there.
-  async function executeTask(task) {
+  async function executeTask(task: Task) {
 
-    const run: any = { task, temporaryBases: [], seed: task.comparison?.seed, from: task.resumeFrom || null,
+    const run = { task, temporaryBases: [], seed: task.comparison?.seed, from: task.resumeFrom || null,
       // Furthest step reached in this attempt, so a pause resumes there instead of from scratch.
-      reached: null };
+      reached: null } as unknown as MissionRun;
     const currentTask = () => belongs(getState().tasks, task.id, task.project);
     const canceled = () => {
       const current = currentTask();
@@ -163,7 +212,8 @@ export function createMissions({ getState, commit, belongs, now, clean, required
         sample: runSample, pull: reviewExistingPull, prepare: prepareStep, develop: developStep,
         test: testStep, review: reviewStep, publish: publishStep,
       });
-    } catch (error) {
+    } catch (caught) {
+      const error = asError(caught);
       if (canceled()) return;
       const waiting = error.quota || error.daily;
       if (waiting) {
@@ -194,14 +244,14 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       if (canceled()) {
         const current = currentTask();
         if (current?.comparison?.seed) taskUpdate(task.id, { comparison: { ...current.comparison, seed: undefined } });
-        releaseRevisions([...(current?.patches || []), run.seed].filter(Boolean));
+        releaseRevisions([...(current?.patches || []), run.seed].filter(item => item !== undefined));
       }
       await Promise.all(run.temporaryBases.map(path => rm(path, { recursive: true, force: true }).catch(() => {})));
     }
   }
 
   // Checks the team and its access, then marks the mission as started.
-  function setUp(run) {
+  function setUp(run: MissionRun) {
     const { task, from } = run;
     const project = getState().projects.find(item => item.id === task.project);
     const reviewer = belongs(getState().agents, task.reviewer, task.project);
@@ -214,21 +264,21 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     const repos = allowed.filter(repo => task.repos.includes(repo.id));
     if (repos.length !== task.repos.length) throw new Error('Un dépôt en attente est devenu inaccessible aux agents.');
     const brief = { ...task };
-    const relatedMemory = async (files, indexByPath = false) => {
-      const context = await memoryContext(project.id, [brief.title, brief.instructions].join(' '), repos, files, indexByPath, [developer, reviewer]);
+    const relatedMemory: MissionRun['relatedMemory'] = async (files, indexByPath = false) => {
+      const context = await memoryContext(project.id, [brief.title, brief.instructions].join(' '), repos, files, indexByPath, [developer!, reviewer]);
       recordMemory(task.id, context);
       return context;
     };
     Object.assign(run, { project, reviewer, developer, repos, brief, relatedMemory,
       lead: { ...reviewer, model: task.reviewerModelUsed },
       dev: developer && escalatedTimeout(resolveDevelopment({ ...developer, model: task.developerModelUsed }, repos.length), task.timeoutBoost) });
-    const tested = ['test', 'review', 'publish'].includes(from);
+    const tested = ['test', 'review', 'publish'].includes(from!);
     taskUpdate(task.id, { status: task.kind === 'pull' ? 'reviewing' : tested || task.retryTests || task.resumeReview ? 'testing' : 'building',
       step: from || (task.resumeReview ? 'review' : task.retryTests ? 'test' : 'prepare'), resumeFrom: null,
       waiting: null, resumeReview: false, developmentProgress: null, startedAt: now() });
   }
 
-  async function runSample({ task, repos }) {
+  async function runSample({ task, repos }: { task: Task; repos: Repo[] }) {
     await new Promise(done => setTimeout(done, 550));
     const diff = 'diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n # Running Coach\n+Afficher la prochaine séance depuis le tableau de bord.\n';
     taskUpdate(task.id, {
@@ -238,7 +288,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
   }
 
   // Review of a pull request someone else opened: nothing is developed or published here.
-  async function reviewExistingPull({ task, from, project, reviewer, repos, brief, lead, relatedMemory, temporaryBases }) {
+  async function reviewExistingPull({ task, from, project, reviewer, repos, brief, lead, relatedMemory, temporaryBases }: { task: Task; from: string | null; project: Project; reviewer: Agent; repos: Repo[]; brief: Task; lead: Agent; relatedMemory: MissionRun['relatedMemory']; temporaryBases: string[] }) {
     const { number } = task;
     const repo = repos[0];
     const pull = await fetchPullRequest(repo, number);
@@ -253,7 +303,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     taskUpdate(task.id, { pull, tests: evidence, title: '#' + number + ' · ' + pull.title, step: saved ? 'publish' : 'review' });
     let result = saved;
     if (!result) {
-      // Without its sources (network, rights), the pull request is still reviewed on its diff.
+      // Without its sources (network, rights), the pull request is still reviewed on its diff: its path is null.
       const path = await checkoutPull(pull, intakeDir).catch(() => null);
       if (path) temporaryBases.push(path);
       result = await review({ ...brief, pull, tests: evidence, memory: await relatedMemory(pull.files) }, lead, [{ ...pull, path }]);
@@ -265,15 +315,15 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       result.lessons, { agent: reviewer.id, origin: task.title, repo: repo.id, missions: [task.id] });
   }
 
-  const changedFiles = patches => patches.flatMap(patch => (patch.files || []).map(path => ({ repo: patch.id, path })));
+  const changedFiles = (patches: Patch[]) => patches.flatMap(patch => (patch.files || []).map((path: string) => ({ repo: patch.id, path })));
 
   // Decides what can be reused from earlier passes, reads the issue and checks out the bases.
-  async function prepareStep(run) {
+  async function prepareStep(run: MissionRun) {
     const { task, from, seed, repos, brief, canceled, currentTask, temporaryBases } = run;
     let previousPatches = task.patches || [];
     // Tests and review of an interrupted mission apply to the revision it had already saved.
-    let restored = ['test', 'review', 'publish'].includes(from) && previousPatches.length > 0;
-    let resumeReview = Boolean((task.resumeReview || ['review', 'publish'].includes(from)) && previousPatches.length &&
+    let restored = ['test', 'review', 'publish'].includes(from!) && previousPatches.length > 0;
+    let resumeReview = Boolean((task.resumeReview || ['review', 'publish'].includes(from!)) && previousPatches.length &&
       previousPatches.every(patch => task.tests?.some(test => test.sha === patch.sha && test.repo === patch.name)));
     // Someone may have pushed on the open PR since (e.g. « Update branch » on GitHub): the correction
     // then starts from that head, otherwise it could not be pushed without discarding their commits.
@@ -283,12 +333,12 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       if (canceled()) return false;
       if (pullHead && restored && pullHead.sha === previousPatches[0].sha) {
         // The service stopped between pushing this revision and recording it.
-        taskUpdate(task.id, { publication: { ...currentTask().publication, sha: pullHead.sha, answering: pullHead.sha } });
+        taskUpdate(task.id, { publication: { ...currentTask()!.publication, sha: pullHead.sha, answering: pullHead.sha } });
         pullHead = null;
       } else if (pullHead) {
         restored = false;
         resumeReview = false;
-        taskUpdate(task.id, { publication: { ...currentTask().publication, sha: pullHead.sha } });
+        taskUpdate(task.id, { publication: { ...currentTask()!.publication, sha: pullHead.sha } });
       }
     }
     let checkpoint = Boolean(!pullHead && (restored || (!task.retryDevelopment && (task.objectiveId || task.retryTests || resumeReview))) && previousPatches.length);
@@ -351,13 +401,13 @@ export function createMissions({ getState, commit, belongs, now, clean, required
   }
 
   // Produces the revision to test, or reuses the saved one.
-  async function developStep(run) {
+  async function developStep(run: MissionRun) {
     const { task, seed, brief, dev, repos, bases, checkpoint, previousPatches, relatedMemory, canceled, currentTask } = run;
     if (canceled()) return false;
     const previousFiles = changedFiles(previousPatches);
     const developmentMemory = (files = previousFiles, indexByPath = false) => relatedMemory(files, indexByPath);
     // A revision that cannot be tested yet is kept, so a retry continues it instead of starting over.
-    const keep = (patches, summary, flags = {}) => {
+    const keep = (patches: Patch[], summary: string, flags = {}) => {
       if (seed || canceled()) return releaseRevisions(patches);
       taskUpdate(task.id, { patches: patches.map(patch => ({ ...patch, ...flags })), summary, tests: [], candidate: null, retryDevelopment: true });
       releaseRevisions(previousPatches);
@@ -380,11 +430,11 @@ export function createMissions({ getState, commit, belongs, now, clean, required
         throw error;
       });
     if (canceled()) return false;
-    const patches = checkpoint ? task.patches : await prepareRevision(task, plan, revisionsDir).catch(error => {
+    const patches = 'bases' in plan ? await prepareRevision(task, plan, revisionsDir).catch(error => {
       if (!error.oversized) throw error;
       keep(error.oversized, plan.summary);
       throw error;
-    });
+    }) : task.patches;
     if (canceled()) {
       if (!checkpoint) releaseRevisions(patches);
       return false;
@@ -396,7 +446,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     taskUpdate(task.id, { status: 'testing', step: run.resumeReview ? resumedAt : 'test', error: null, patches, summary: plan.summary,
       developmentLessons: plan.lessons, retryDevelopment: false, containerOnlyTests: containerOnly });
     if (seed) {
-      taskUpdate(task.id, { comparison: { ...currentTask().comparison, seed: undefined } });
+      taskUpdate(task.id, { comparison: { ...currentTask()!.comparison, seed: undefined } });
       releaseRevisions([seed]);
     }
     if (!checkpoint) releaseRevisions(previousPatches);
@@ -405,7 +455,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
 
   // A repository without test command gets the one its files reveal, saved for the next missions
   // and editable in « Tests et CI ». Nothing is overwritten if a person configured the tests meanwhile.
-  async function detectedTests(project, repo, patch) {
+  async function detectedTests(project: Project, repo: Repo, patch: Patch) {
     if (!repo) return undefined;
     const detected = await detectTests(patch.path, patch.sha, { trusted: Boolean(repo.created) }).catch(() => null);
     if (!detected) return repo.test;
@@ -423,12 +473,12 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     return saved ? detected : belongs(getState().repos, repo.id, project.id)?.test;
   }
 
-  async function testStep(run) {
+  async function testStep(run: MissionRun) {
     const { task, project, repos, patches, containerOnly, resumeReview, canceled } = run;
-    const tests = resumeReview ? [...task.tests] : [];
+    const tests = resumeReview ? [...task.tests!] : [];
     for (const patch of resumeReview ? [] : patches) {
       const configuredRepo = repos.find(repo => repo.id === patch.id);
-      const config = configuredRepo?.test?.command ? configuredRepo.test : await detectedTests(project, configuredRepo, patch);
+      const config = configuredRepo?.test?.command ? configuredRepo.test : await detectedTests(project, configuredRepo!, patch);
       tests.push({ repo: patch.name, sha: patch.sha, ...await verifyPatch(patch, config, testDir, { containerOnly }) });
       if (canceled()) return false;
       taskUpdate(task.id, { tests: [...tests] });
@@ -438,7 +488,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     run.tests = tests;
   }
 
-  async function reviewStep(run) {
+  async function reviewStep(run: MissionRun) {
     const { task, project, brief, lead, plan, patches, tests, checkpoint, resumeReview, relatedMemory, canceled, repos } = run;
     // In the draft workflow the developer opens the pull request as soon as the tests pass, and the
     // tech lead reviews it there, like in a team. CI changes still go through manual validation.
@@ -476,7 +526,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
   }
 
   // Publishes the review on the pull request if any, records the outcome and chains what follows.
-  async function publishStep(run) {
+  async function publishStep(run: MissionRun) {
     const { task, project, reviewer, developer, repos, plan, patches, tests, checkpoint, resumeReview, restored,
       pullFirst, opened, previousApproval, result, currentTask } = run;
     const pullUrl = opened?.url || null;
@@ -499,12 +549,12 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     const correcting = decision === 'correct';
     const paused = decision === 'human';
     // What each loop of the current series corrected. A review asked again replaces its entry.
-    const previousCorrections = (task.fixHistory || []).filter(entry => entry.loop <= rounds);
+    const previousCorrections = (task.fixHistory || []).filter((entry: Correction) => entry.loop <= rounds);
     const revision = patches.map(patch => patch.sha).join(',');
-    const sameCorrection = previousCorrections.find(entry => entry.loop === rounds && entry.revision === revision);
+    const sameCorrection = previousCorrections.find((entry: Correction) => entry.loop === rounds && entry.revision === revision);
     const { loopLog } = recordCorrection({ loops: rounds, loopLog: [], loopLogged: sameCorrection?.revision }, plan.summary, revision);
     const fixHistory = rounds && !task.resumeReview && loopLog.length
-      ? [...previousCorrections.filter(entry => entry.loop !== rounds), { loop: rounds, summary: loopLog[0], revision }]
+      ? [...previousCorrections.filter((entry: Correction) => entry.loop !== rounds), { loop: rounds, summary: loopLog[0], revision }]
       : previousCorrections;
     const correctionPause = paused ? { date: now(), loops: rounds, corrections: fixHistory,
       remaining: [...failedTests.map(test => 'Tests en échec : ' + test.repo),
@@ -514,13 +564,13 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     // The mission may have been stopped while the review was being posted.
     if (run.canceled()) return false;
     taskUpdate(task.id, { review: result, status, retryTests, unverified, fixHistory, correctionPause, candidate: randomUUID(), step: null, pendingReview: null,
-      loop: paused ? { state: 'paused', date: correctionPause.date, rounds, limit: maxLoops } : null,
+      loop: paused ? { state: 'paused', date: correctionPause!.date, rounds, limit: maxLoops } : null,
       ...(previousApproval ? {} : { blockers: trackBlockers(task.blockers, result, failedTests.filter(test => !test.infrastructure)) }),
       ...(previousApproval ? {} : { reviewed: patches.map(({ id, sha, base }) => ({ id, sha, base })) }) });
     if (opened?.blocked) {
       commit(next => {
         const current = belongs(next.tasks, task.id, task.project);
-        if (current?.automatic?.policy === task.automatic.policy) Object.assign(current.automatic, { stage: 'blocked',
+        if (current?.automatic?.policy === task.automatic.policy) Object.assign(current!.automatic, { stage: 'blocked',
           detail: 'L’issue a été modifiée ou ne remplit plus les conditions de prise en charge : la PR n’a pas été ouverte.' });
       });
     }
@@ -535,57 +585,57 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       commit(next => {
         const current = belongs(next.tasks, task.id, task.project);
         if (current?.automatic?.policy !== task.automatic.policy) return;
-        Object.assign(current.automatic, { stage: correcting ? 'started' : 'draft', detail });
+        Object.assign(current!.automatic, { stage: correcting ? 'started' : 'draft', detail });
         if (!correcting && !task.confidential) addJournal(next, project.id, { kind: 'review', agent: reviewer.id, repo: patches[0].id, attention: true,
           path: 'mission/' + project.id + '/' + task.id, title: (status === 'ready' ? (unverified ? 'PR validée sans test · ' : 'PR prête pour ta revue · ') : 'PR en attente de ton intervention · ') + task.title,
           links: [pullUrl] });
       });
     }
     commit(next => {
-      if (!task.confidential) addJournal(next, project.id, { kind: 'mission', agent: developer.id, title: '« ' + task.title + ' » ' +
+      if (!task.confidential) addJournal(next, project.id, { kind: 'mission', agent: developer!.id, title: '« ' + task.title + ' » ' +
         (status === 'ready' ? (unverified ? 'validée sans test' : 'prête à valider') : retryTests ? 'en attente des tests' : paused ? 'en pause après ' + rounds + ' boucles' : 'renvoyée en correction') +
-        (previousApproval ? '' : ' (' + developer.name + ' → ' + reviewer.name + ')'), detail: plan.summary.slice(0, 400), repo: repos.length === 1 ? repos[0].id : undefined,
+        (previousApproval ? '' : ' (' + developer!.name + ' → ' + reviewer.name + ')'), detail: plan.summary.slice(0, 400), repo: repos.length === 1 ? repos[0].id : undefined,
         attention: paused || (status === 'ready' && !task.automatic), path: 'mission/' + project.id + '/' + task.id });
       const source = { origin: task.title, repo: repos.length === 1 ? repos[0].id : undefined, files: patches.flatMap(patch => patch.files || []), missions: [task.id] };
       // Lessons already recorded are not added twice.
-      if (!task.confidential && (!checkpoint || resumeReview || restored)) addLessons(next, project.id, plan.lessons, { ...source, agent: developer.id });
+      if (!task.confidential && (!checkpoint || resumeReview || restored)) addLessons(next, project.id, plan.lessons, { ...source, agent: developer!.id });
       if (!task.confidential && !previousApproval) addLessons(next, project.id, result.lessons, { ...source, agent: reviewer.id });
     });
     const goal = getState().runs.find(item => item.id === task.objectiveId)?.objective;
-    if (status === 'ready' && task.securityUpdate && !currentTask().comparison) {
-      const current = currentTask();
+    if (status === 'ready' && task.securityUpdate && !currentTask()!.comparison) {
+      const current = currentTask()!;
       const mayWrite = () => {
         const latest = currentTask();
         return latest?.status === 'ready' && latest.candidate === current.candidate && !latest.comparison &&
-          latest.patches.length === 1 && canPublishUpdate(getState(), latest, latest.patches[0]);
+          latest.patches!.length === 1 && canPublishUpdate(getState(), latest, latest.patches![0]);
       };
       try {
         if (unverified || !mayWrite()) throw new Error('Validation manuelle requise. Vérifie les tests, les fichiers de dépendances et la planification.');
         await sendTask(project, current, { approved: 'on', revision: current.candidate,
           text: 'Mise à jour des dépendances après analyse Dependabot. Vérifier la compatibilité et la CI avant fusion.' }, { mayWrite });
       } catch (error) {
-        taskUpdate(task.id, { error: error.message });
+        taskUpdate(task.id, { error: errorMessage(error) });
       }
     }
-    if (status === 'ready' && goal?.mode === 'draft' && !currentTask().comparison) {
-      const current = getState().tasks.find(item => item.id === task.id);
+    if (status === 'ready' && goal?.mode === 'draft' && !currentTask()!.comparison) {
+      const current = getState().tasks.find(item => item.id === task.id)!;
       try {
         if (patches.some(patch => patch.files.some(modifiesCI))) throw new Error('Valide manuellement la modification de la CI.');
         if (unverified) throw new Error('Aucun test n’a vérifié cette proposition : valide-la manuellement.');
         await sendTask(project, current, { approved: 'on', revision: current.candidate, text: plan.summary + '\n\n' + result.comment });
       } catch (error) {
-        taskUpdate(task.id, { error: error.message });
+        taskUpdate(task.id, { error: errorMessage(error) });
       }
     }
     if (correcting) {
-      const current = getState().tasks.find(item => item.id === task.id);
+      const current = getState().tasks.find(item => item.id === task.id)!;
       startTask(project, {}, { ...current, autoFixUsed: true, fixRounds: rounds + 1, correctionRounds: (current.correctionRounds || 0) + 1, suggestionsRound: current.suggestionsRound || polishing });
     }
   }
 
   // Opens the draft pull request for the first tested revision, or pushes a correction onto it.
-  async function openPullFirst(project, taskId, patch, summary, tests) {
-    const task = getState().tasks.find(item => item.id === taskId);
+  async function openPullFirst(project: Project, taskId: string, patch: Patch, summary: string, tests: NonNullable<Task['tests']>) {
+    const task = getState().tasks.find(item => item.id === taskId)!;
     // GitHub writes stop if the workflow is paused or changed, or the mission was canceled or restarted.
     // A pass you asked for on an open PR (manualPull) only stops if the mission was canceled or restarted.
     const mayWrite = () => {
@@ -613,7 +663,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       if (publication.sha !== patch.sha || publication.answering === patch.sha) {
         await commentOnPull(publication.links[patch.id], '**Réponse du développeur · ' + patch.sha.slice(0, 7) + '**\n\n' + summary,
           '<!-- local-ai-team-answer:' + taskId + ':' + patch.sha + ' -->').catch(() => {});
-        const { answering, ...answered } = getState().tasks.find(item => item.id === taskId).publication;
+        const { answering, ...answered } = getState().tasks.find(item => item.id === taskId)!.publication;
         taskUpdate(taskId, { publication: answered });
       }
       return { url: publication.links[patch.id] };
@@ -633,24 +683,24 @@ export function createMissions({ getState, commit, belongs, now, clean, required
   }
 
   // Polls the configured checks of the pushed commit. Sleep does not count: the delay runs between polls.
-  async function pullChecks(patch, names, canceled) {
+  async function pullChecks(patch: Patch, names: string[], canceled: () => boolean): Promise<TestResult> {
     const poll = Number(process.env.LOCAL_AI_TEAM_CHECK_POLL_MS) || 20_000;
     for (let waited = 0; ; waited += poll) {
       let checks;
       try {
-        checks = await commitChecks(patch.origin, patch.sha, names);
+        checks = await commitChecks(patch.origin!, patch.sha, names);
       } catch (error) {
-        return { state: 'skipped', note: 'Contrôles GitHub illisibles : ' + String(error.message).slice(0, 200) };
+        return { state: 'skipped', note: 'Contrôles GitHub illisibles : ' + String(errorMessage(error)).slice(0, 200) };
       }
       if (checks.state === 'passed') return { state: 'passed', note: 'Contrôles GitHub réussis : ' + names.join(', ') + '.' };
-      if (checks.state === 'failed') return { state: 'failed', note: 'Contrôle GitHub en échec : ' + checks.names.join(', ') + '.', output: checks.output };
+      if (checks.state === 'failed') return { state: 'failed', note: 'Contrôle GitHub en échec : ' + checks.names!.join(', ') + '.', output: checks.output };
       if (waited >= maxCheckWait || canceled()) return { state: 'skipped', note: 'Contrôles GitHub non terminés après ' + maxCheckWait / 60_000 + ' min.' };
       await new Promise(done => setTimeout(done, poll));
     }
   }
 
   // Posts the tech lead's review on the pull request and takes it out of draft when approved.
-  async function reviewOnPull(task, url, patch, result, approved, reviewer, unverified = false) {
+  async function reviewOnPull(task: Task, url: string, patch: Patch, result: ReviewResult, approved: boolean, reviewer: Agent, unverified = false) {
     try {
       const verdict = approved && unverified ? 'Validée sans test, à vérifier avant de fusionner'
         : approved ? 'Validée, prête pour ta revue' : result.verdict === 'ready' ? 'Validée avec suggestions, le développeur les traite' : 'Corrections demandées';
@@ -660,23 +710,23 @@ export function createMissions({ getState, commit, belongs, now, clean, required
         '<!-- local-ai-team-review:' + task.id + ':' + patch.sha + ':' + (task.reviewRequests || 0) + ' -->', result.comments || [], patch.diff);
       if (approved && !unverified) {
         await markPullReady(url);
-        const current = getState().tasks.find(item => item.id === task.id);
+        const current = getState().tasks.find(item => item.id === task.id)!;
         taskUpdate(task.id, { publication: { ...current.publication, draft: false } });
       }
       return {};
     } catch (error) {
-      return { error: error.message.slice(0, 300) };
+      return { error: errorMessage(error).slice(0, 300) };
     }
   }
 
-  function saveHandoff(task, summary, result) {
+  function saveHandoff(task: Task, summary: string, result: ReviewResult) {
     writeFileSync(join(missionDir, task.id + '-' + task.attempt + '.md'), [
       '# ' + task.title, summary, '## Revue', result.comment,
     ].filter(Boolean).join('\n\n') + '\n', { mode: 0o600 });
   }
 
-  async function sendTask(project, task, input,  { mayWrite, human = false }: { mayWrite?: () => boolean, human?: boolean } = {}) {
-    task = belongs(getState().tasks, task.id, project.id);
+  async function sendTask(project: Project, task: Task, input: ActionInput,  { mayWrite, human = false }: { mayWrite?: () => boolean, human?: boolean } = {}) {
+    task = belongs(getState().tasks, task.id, project.id)!;
     const peer = belongs(getState().tasks, task?.comparison?.peer, project.id);
     if (!task) throw new Error('Mission introuvable.');
     if (task.comparison && (!peer || peer.publication || !human)) throw new Error('La comparaison exige une validation manuelle d’une seule variante.');
@@ -687,14 +737,14 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     if (task.status !== 'ready' || !revision || input.revision !== revision || input.approved !== 'on') throw new Error('Ouvre la dernière revue et confirme la publication.');
     if (task.publication?.state === 'done') throw new Error('La publication est déjà terminée.');
     const text = required(input.text, 'Le texte à publier', 16000);
-    const draft = task.publication?.draft ?? !(automatic && task.automatic?.mode === 'merge' && project.autonomy.mode === 'merge');
+    const draft = task.publication?.draft ?? !(automatic && task.automatic?.mode === 'merge' && project.autonomy!.mode === 'merge');
     const publication = task.publication || { text, links: {}, draft };
     // A repository without GitHub receives the validated commit directly on its branch, and only by a person.
-    const localRepo = patch => !patch.origin && Boolean(belongs(getState().repos, patch.id, project.id)?.path);
-    if (task.kind === 'code' && task.patches.some(patch => !patch.branch || (!patch.origin && !localRepo(patch)))) {
+    const localRepo = (patch: Patch) => !patch.origin && Boolean(belongs(getState().repos, patch.id, project.id)?.path);
+    if (task.kind === 'code' && task.patches!.some(patch => !patch.branch || (!patch.origin && !localRepo(patch)))) {
       throw new Error('Chaque dépôt modifié doit avoir un remote origin GitHub et une branche locale active.');
     }
-    if (task.kind === 'code' && task.patches.some(localRepo) && !human) throw new Error('Valide toi-même l’intégration dans un dépôt local.');
+    if (task.kind === 'code' && task.patches!.some(localRepo) && !human) throw new Error('Valide toi-même l’intégration dans un dépôt local.');
     if (task.confidential && !draft) throw new Error('Une correction confidentielle se publie en brouillon.');
     if (publication.text !== text) throw new Error('La reprise doit utiliser le texte déjà validé.');
     taskUpdate(task.id, { publication: { ...publication, state: 'sending' }, error: null,
@@ -704,29 +754,29 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       if (task.kind === 'pull') {
         links.review = await publishReview(task, text);
       } else {
-        for (const patch of task.patches) {
+        for (const patch of task.patches!) {
           if (links[patch.id]) continue;
           if (localRepo(patch)) {
-            const outcome = await deliverLocally(belongs(getState().repos, patch.id, project.id).path, patch);
+            const outcome = await deliverLocally(belongs(getState().repos, patch.id, project.id)!.path, patch);
             commit(next => {
-              const current = belongs(next.tasks, task.id, project.id);
+              const current = belongs(next.tasks, task.id, project.id)!;
               (current.outcomes ||= {})[patch.id] = { ...outcome, date: now(), checkedAt: now() };
             });
             continue;
           }
           if (mayWrite && !mayWrite()) throw new Error('Le workflow ou la configuration des tests a changé.');
-          if (task.confidential) await requirePrivateGithubRepo(patch.origin);
+          if (task.confidential) await requirePrivateGithubRepo(patch.origin!);
           links[patch.id] = await publishDraft(task, patch, text, { draft, mayWrite, workBranch: workBranchOf(task, patch.id) });
           taskUpdate(task.id, { publication: { ...publication, links: { ...links }, state: 'sending' } });
         }
       }
       if (peer) {
-        const other = belongs(getState().tasks, peer.id, project.id);
+        const other = belongs(getState().tasks, peer.id, project.id)!;
         const running = activeTask(other) && other.status !== 'queued';
         const date = now();
         commit(next => {
-          const winner = belongs(next.tasks, task.id, project.id);
-          const loser = belongs(next.tasks, peer.id, project.id);
+          const winner = belongs(next.tasks, task.id, project.id)!;
+          const loser = belongs(next.tasks, peer.id, project.id)!;
           winner.publication = { ...publication, links, state: 'done' };
           winner.blockedSince = null;
           (winner.events ||= []).push({ date, label: 'Publié' });
@@ -734,7 +784,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
             (loser.events ||= []).push({ date, label: 'Annulée' });
             Object.assign(loser, { status: 'canceled', blockedSince: null, candidate: null, waiting: null });
           }
-          if (!running) delete loser.comparison.seed;
+          if (!running) delete loser.comparison!.seed;
           const goal = belongs(next.runs, loser.objectiveId, project.id)?.objective;
           if (goal?.task === loser.id) {
             goal.task = winner.id;
@@ -745,23 +795,23 @@ export function createMissions({ getState, commit, belongs, now, clean, required
             detail: 'Variante retenue ' + winner.id + ' · ' + winner.developer + ' → ' + winner.reviewer,
             path: 'mission/' + project.id + '/' + winner.id, links: Object.values(links) });
         });
-        if (!running) releaseRevisions([...(other.patches || []), other.comparison.seed].filter(Boolean));
+        if (!running) releaseRevisions([...(other.patches || []), other.comparison!.seed].filter(item => item !== undefined));
         drainQueue();
       } else {
         taskUpdate(task.id, { publication: { ...publication, links, state: 'done' } });
       }
-      const delivered = task.kind === 'code' && task.patches.every(localRepo);
+      const delivered = task.kind === 'code' && task.patches!.every(localRepo);
       if (!task.confidential) journalEntry(project.id, { kind: 'publication', title: (task.kind === 'pull' ? 'Revue publiée pour ' : delivered ? 'Intégrée en local : ' : 'PR publiée pour ') + '« ' + task.title + ' »' +
         (automatic ? ' par le workflow' : ''), links: Object.values(links) });
       if (task.kind === 'code') releaseRevisions(task.patches);
     } catch (error) {
-      taskUpdate(task.id, { publication: { ...publication, links, state: 'failed' }, error: error.message.slice(0, 900) });
+      taskUpdate(task.id, { publication: { ...publication, links, state: 'failed' }, error: errorMessage(error).slice(0, 900) });
       throw error;
     }
   }
 
-  async function prepareGithubCorrection(task, repo, access, feedback) {
-    const project = getState().projects.find(item => item.id === task.project);
+  async function prepareGithubCorrection(task: Task, repo: Repo, access: Parameters<Services['runCorrection']>[2], feedback: Parameters<Services['runCorrection']>[3]) {
+    const project = getState().projects.find(item => item.id === task.project)!;
     const developer = belongs(getState().agents, task.developer, task.project);
     const reviewer = belongs(getState().agents, task.reviewer, task.project);
     if (!developer || !reviewer || !scopedRepos(project, developer).some(item => item.id === repo.id) ||
@@ -772,7 +822,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     try {
       const base = await access.checkout(path, repo);
       const brief = { ...task, instructions: task.instructions + '\nCorrige le retour GitHub sur la PR existante.',
-        memory: recordMemory(task.id, await memoryContext(task.project, task.title, [repo], task.patches[0].files, false, [developer, reviewer])) };
+        memory: recordMemory(task.id, await memoryContext(task.project, task.title, [repo], task.patches![0].files, false, [developer, reviewer])) };
       const correction = { ...resolveDevelopment({ ...developer, model: task.developerModelUsed }, 1), agenticDevelopment: true };
       const plan = await develop(brief, [base], correction, feedback);
       patches = await prepareRevision(task, plan, revisionsDir);
@@ -794,14 +844,14 @@ export function createMissions({ getState, commit, belongs, now, clean, required
   }
 
   // Actions on a PR the team opened first and that is not merged yet.
-  function openPullTask(task) {
+  function openPullTask(task: Task) {
     if (!task || task.kind !== 'code' || !task.publication?.early || isMerged(task) || task.status === 'canceled' || activeTask(task)) {
       throw new Error('Cette action concerne une PR ouverte par l’équipe, quand aucune étape n’est en cours.');
     }
   }
   // The last review and tests of an open PR. A pass that was restarted or interrupted has cleared them
   // from the mission, but the feedback handed to the developer keeps them.
-  function lastReview(task) {
+  function lastReview(task: Task): { review: Task['review'], tests: TestReport[] } {
     if (task.review) return { review: task.review, tests: task.tests || [] };
     const feedback = task.feedback;
     if (!feedback?.verdict) return { review: null, tests: feedback?.tests || [] };
@@ -809,7 +859,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       tests: feedback.tests || [] };
   }
   // Sends the tech lead's last review back to the developer, who pushes a correction on the PR.
-  function addressReview(project, task) {
+  function addressReview(project: Project, task: Task) {
     openPullTask(task);
     const { review, tests } = lastReview(task);
     if (!review) throw new Error('Aucune revue du tech lead à traiter. Redemande une revue.');
@@ -817,12 +867,12 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     return startTask(project, {}, { ...task, review, tests, manualPull: true, fixRounds: task.autoFix ? 1 : 0, correctionRounds: (task.correctionRounds || 0) + 1,
       interventions: (task.interventions || 0) + 1 });
   }
-  function continueCorrections(project, task) {
+  function continueCorrections(project: Project, task: Task) {
     if (!task?.correctionPause || task.loop?.state === 'stopped') throw new Error('Cette mission n’est pas en pause.');
     return newCycle(project, task);
   }
   // A person allows a paused or stopped mission one more cycle, with a fresh budget and optional instructions.
-  function newCycle(project, task, guidance = '') {
+  function newCycle(project: Project, task: Task, guidance = '') {
     if ((!task?.loop && !task?.correctionPause) || task.status !== 'changes' || isMerged(task)) throw new Error('Cette mission n’attend pas de nouveau cycle.');
     const instructions = [task.instructions, guidance && 'Consignes complémentaires\n' + guidance].filter(Boolean).join('\n\n');
     const { review, tests } = lastReview(task);
@@ -830,10 +880,10 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       manualPull: task.publication?.early ? true : task.manualPull, interventions: (task.interventions || 0) + 1 });
   }
   // Stops the back and forth for good: the proposal, its diff and the tech lead's points are kept.
-  function stopLoop(project, task) {
+  function stopLoop(project: Project, task: Task) {
     if (task?.loop?.state !== 'paused') throw new Error('Cette mission n’est pas en pause.');
     commit(next => {
-      const current = belongs(next.tasks, task.id, project.id);
+      const current = belongs(next.tasks, task.id, project.id)!;
       current.loop = { ...current.loop, state: 'stopped' };
       (current.events ||= []).push({ date: now(), label: 'Arrêtée, travail conservé' });
       if (current.automatic) current.automatic.detail = 'Mission arrêtée à ta demande. Le travail réalisé est conservé.';
@@ -841,7 +891,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     });
   }
   // Has the tech lead review the commit currently on the PR again, without a new development pass.
-  function requestReview(project, task) {
+  function requestReview(project: Project, task: Task) {
     openPullTask(task);
     const patch = task.patches?.[0];
     const tests = lastReview(task).tests.filter(test => test.sha === patch?.sha && test.repo === patch?.name);
@@ -849,7 +899,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       throw new Error('Les tests du dernier commit manquent : utilise « Traiter les remarques du TL ».');
     }
     commit(next => {
-      const current = belongs(next.tasks, task.id, task.project);
+      const current = belongs(next.tasks, task.id, task.project)!;
       Object.assign(current, { status: 'queued', loop: null, step: null, resumeFrom: null, pendingReview: null, resumeReview: true, tests, retryTests: false, retryDevelopment: false, review: null, error: null, waiting: null, correctionPause: null,
         manualPull: true, suggestionsRound: false, reviewRequests: (current.reviewRequests || 0) + 1, order: nextQueueOrder(next),
         interventions: (current.interventions || 0) + 1, events: [...(current.events || []), { label: 'Revue redemandée', date: now() }] });
@@ -862,14 +912,14 @@ export function createMissions({ getState, commit, belongs, now, clean, required
   return { startTask, compareTask, executeTask, sendTask, prepareGithubCorrection, addressReview, requestReview, continueCorrections, newCycle, stopLoop };
 }
 
-export function canCompareTask(task) {
+export function canCompareTask(task: Task) {
   return Boolean(task?.kind === 'code' && ['ready', 'changes'].includes(task.status) &&
     !task.publication && !task.comparison && task.repos.length === 1 && task.patches?.length === 1 &&
     task.patches[0].id === task.repos[0] && task.patches[0].path && revisionPattern.test(task.patches[0].base));
 }
 
 // Sum execution intervals across attempts, excluding time spent in the queue.
-function duration(events, status) {
+function duration(events: { label: string; date: string }[] | undefined, status: string) {
   let total = 0;
   let started = null;
   for (const { label, date } of events || []) {
@@ -882,10 +932,10 @@ function duration(events, status) {
   return total + (started !== null && ['building', 'testing', 'reviewing'].includes(status) ? Date.now() - started : 0);
 }
 
-export function comparisonResults(task, state) {
+export function comparisonResults(task: Task, state: State) {
   if (!task.comparison) return undefined;
-  const variants = state.tasks.filter(item => item.project === task.project && [task.id, task.comparison.peer].includes(item.id));
-  return variants.sort((a, b) => Number(b.id === task.comparison.original) - Number(a.id === task.comparison.original)).map(variant => {
+  const variants = state.tasks.filter(item => item.project === task.project && [task.id, task.comparison!.peer].includes(item.id));
+  return variants.sort((a, b) => Number(b.id === task.comparison!.original) - Number(a.id === task.comparison!.original)).map(variant => {
     const diff = variant.comparison?.diff || comparisonDiff(variant.patches);
     return { id: variant.id, developer: variant.developer, reviewer: variant.reviewer,
       developerModel: variant.developerModelUsed, reviewerModel: variant.reviewerModelUsed,
@@ -897,7 +947,7 @@ export function comparisonResults(task, state) {
   });
 }
 
-export function comparisonDiff(patches = []) {
+export function comparisonDiff(patches: Patch[] = []) {
   const diff = { files: 0, added: 0, removed: 0 };
   for (const patch of patches) {
     diff.files += patch.files?.length || 0;

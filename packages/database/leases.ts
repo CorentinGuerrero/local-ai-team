@@ -1,22 +1,26 @@
 import { randomUUID } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+export interface Job { collection: string; id: string; attempt: number }
+
+export type Leases = ReturnType<typeof acquireWorker>;
+
 const ttl = 30_000;
-function alive(pid) {
+function alive(pid: number) {
   try { process.kill(pid, 0); return true; }
-  catch (error) { return error.code !== 'ESRCH'; }
+  catch (error) { return !(error instanceof Error && 'code' in error && error.code === 'ESRCH'); }
 }
 
 // The API never writes application state. Ownership is checked inside the
 // transaction of every write, including callbacks arriving after a restart.
-export function acquireWorker(db, clock = Date.now) {
+export function acquireWorker(db: import('node:sqlite').DatabaseSync, clock = Date.now) {
   const owner = randomUUID();
-  const scope = new AsyncLocalStorage<{ collection: string, id: string, attempt: string }>();
+  const scope = new AsyncLocalStorage<Job>();
   const current = db.prepare('SELECT * FROM worker_owner WHERE singleton=1');
   db.exec('BEGIN IMMEDIATE');
   try {
     const previous = current.get();
-    if (previous && previous.expires > clock() && alive(previous.pid)) {
+    if (previous && Number(previous.expires) > clock() && alive(Number(previous.pid))) {
       throw new Error('Un worker utilise déjà ce répertoire de données.');
     }
     db.prepare('INSERT OR REPLACE INTO worker_owner VALUES (1,?,?,?)').run(owner, process.pid, clock() + ttl);
@@ -34,11 +38,11 @@ export function acquireWorker(db, clock = Date.now) {
   const release = db.prepare('UPDATE job_claims SET expires=0 WHERE owner=? AND collection=? AND id=? AND attempt=?');
   function check() {
     const active = current.get();
-    if (active?.owner !== owner || active.expires <= clock()) throw new Error('Réservation du worker expirée.');
+    if (active?.owner !== owner || Number(active.expires) <= clock()) throw new Error('Réservation du worker expirée.');
     const job = scope.getStore();
     if (job && !valid.get(owner, job.collection, job.id, job.attempt, clock())) throw new Error('Tentative expirée.');
   }
-  function exclusive(fn) {
+  function exclusive<T>(fn: () => T) {
     db.exec('BEGIN IMMEDIATE');
     try {
       check();
@@ -57,13 +61,13 @@ export function acquireWorker(db, clock = Date.now) {
       db.prepare('UPDATE worker_owner SET expires=? WHERE owner=?').run(expires, owner);
       db.prepare('UPDATE job_claims SET expires=? WHERE owner=? AND expires>0').run(expires, owner);
     }),
-    claim: (collection, id) => exclusive(() => {
+    claim: (collection: string, id: string) => exclusive(() => {
       const row = take.get(owner, clock() + ttl, collection, id);
-      return row && { collection, id, attempt: row.attempt };
+      return row && { collection, id, attempt: Number(row.attempt) };
     }),
-    run: (job, fn) => scope.run(job, fn),
-    outside: fn => scope.exit(fn),
-    release: job => release.run(owner, job.collection, job.id, job.attempt),
+    run: <T>(job: Job, fn: () => T) => scope.run(job, fn),
+    outside: <T>(fn: () => T) => scope.exit(fn),
+    release: (job: Job) => release.run(owner, job.collection, job.id, job.attempt),
     close: () => db.prepare('DELETE FROM worker_owner WHERE owner=?').run(owner),
   };
 }

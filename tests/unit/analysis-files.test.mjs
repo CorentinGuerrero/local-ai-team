@@ -1,3 +1,4 @@
+import { renderNodes } from '../support/web.mjs';
 import { localRequest } from '../support/http.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -144,7 +145,7 @@ test('the content budget holds across twelve repositories', async t => {
 });
 
 test('the analysis page lists read, truncated and excluded files', async () => {
-  const html = filesPanel([
-    { repository: 'web', read: ['lu.js'], truncated: ['coupe.js'], excluded: [{ path: 'non.js', reason: 'budget atteint' }] }]);
+  const html = await renderNodes(filesPanel([
+    { repository: 'web', read: ['lu.js'], truncated: ['coupe.js'], excluded: [{ path: 'non.js', reason: 'budget atteint' }] }]));
   assert.match(html, /Lus[\s\S]*lu\.js[\s\S]*Tronqués[\s\S]*coupe\.js[\s\S]*Écartés[\s\S]*non\.js · budget atteint/);
 });

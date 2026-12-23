@@ -2,27 +2,45 @@ import { mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { command } from '../core/process.js';
 
+/** A file of a commit, as listed by git. */
+export interface BlobInfo { mode: string; hash: string; size: number }
+/** A repository at the commit a mission starts from. */
+export type RepoBase = Awaited<ReturnType<typeof repoBase>>;
+export type Repository = Pick<import('../core/types.js').Repo, 'id' | 'name' | 'path'> & {
+  revision?: { sha: string; branch?: string; origin?: string };
+  test?: import('../core/types.js').TestConfig;
+};
+interface Revision {
+  bases: (Repository & {
+    sha: string; branch?: string; origin?: string;
+    originalBase?: string; commitParent?: string;
+    files: ReadonlyMap<string, { mode?: string }>;
+  })[];
+  changes: { repo: string; path: string; content: string | null; mode?: string }[];
+}
+
+
 export const revisionPattern = /^[a-f0-9]{40,64}$/;
 export const namePattern = /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 export const maxFiles = 16;
 export const maxFileBytes = 18_000;
 export const maxDiffBytes = 200_000;
 
-export const diffBytes = patches => patches.reduce((sum, patch) => sum + (patch.oversized || Buffer.byteLength(patch.diff || '')), 0);
+export const diffBytes = (patches: { oversized?: number; diff?: string }[]) => patches.reduce((sum, patch) => sum + (patch.oversized || Buffer.byteLength(patch.diff || '')), 0);
 
-export function localGit(path, args, options: import('../core/types.js').CommandOptions = {}) {
+export function localGit(path: string, args: string[], options: import('../core/types.js').CommandOptions = {}) {
   return command('git', ['-C', path, '-c', 'core.hooksPath=/dev/null', ...args], {
     ...options, env: { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', ...options.env },
   });
 }
 
-export function githubOrigin(url) {
+export function githubOrigin(url: string) {
   const match = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([^/\s]+\/[^/\s]+)\/?$/i.exec(url.trim());
   const repo = match?.[1].replace(/\.git$/i, '');
   return repo && namePattern.test(repo) ? repo : '';
 }
 
-async function repoRevision(repo) {
+async function repoRevision(repo: Repository) {
   const headRef = await localGit(repo.path, ['symbolic-ref', 'HEAD']).then(text => text.trim()).catch(() => '');
   const branch = headRef.startsWith('refs/heads/') ? headRef.slice('refs/heads/'.length) : '';
   const [sha, origin] = await Promise.all([
@@ -33,11 +51,11 @@ async function repoRevision(repo) {
   return { sha, branch, origin };
 }
 
-export async function repoBase(repo) {
+export async function repoBase(repo: Repository) {
   const { sha, branch, origin } = repo.revision || await repoRevision(repo);
   const list = await localGit(repo.path, ['ls-tree', '-rlz', sha], { maxBytes: 64_000_000 });
-  const files = new Map();
-  const blocked = new Set();
+  const files = new Map<string, BlobInfo>();
+  const blocked = new Set<string>();
   for (const entry of list.split('\0')) {
     if (!entry) continue;
     const name = entry.slice(entry.indexOf('\t') + 1);
@@ -48,7 +66,7 @@ export async function repoBase(repo) {
   return { ...repo, sha, branch, origin, files, blocked };
 }
 
-export function validPath(path) {
+export function validPath(path: unknown): path is string {
   return typeof path === 'string' && path.length <= 230 &&
     path.split('/').every(part => /^[\p{L}\p{N}_.@ +()-]+$/u.test(part) && !['.', '..', '.git'].includes(part.toLowerCase())) &&
     !/(^|\/)(\.env(?:\.|$)|[^/]*\.(?:pem|p12|pfx|key)$)/i.test(path);
@@ -56,7 +74,7 @@ export function validPath(path) {
 
 // Revision repositories are bare copies kept for publication. Remove the ones no
 // task still needs, otherwise every attempt leaves a full object store on disk.
-export async function pruneRevisions(revisionsDir, keepPaths, { olderThan = Infinity } = {}) {
+export async function pruneRevisions(revisionsDir: string, keepPaths: Iterable<string>, { olderThan = Infinity } = {}) {
   const keep = new Set([...keepPaths].map(path => resolve(path, '..')));
   const entries = await readdir(revisionsDir, { withFileTypes: true }).catch(error => {
     if (error.code === 'ENOENT') return [];
@@ -73,7 +91,7 @@ export async function pruneRevisions(revisionsDir, keepPaths, { olderThan = Infi
   return removed;
 }
 
-export async function prepareRevision(task, result, revisionsDir) {
+export async function prepareRevision(task: { title: string }, result: Revision, revisionsDir: string) {
   await mkdir(revisionsDir, { recursive: true, mode: 0o700 });
   const revision = await mkdtemp(join(revisionsDir, 'revision-'));
   try {
@@ -116,13 +134,13 @@ export async function prepareRevision(task, result, revisionsDir) {
     { oversized: patches.map(patch => ({ ...patch, diff: patch.diff.slice(0, 60_000), oversized: size })) });
     return patches;
   } catch (error) {
-    if (!error.oversized) await rm(revision, { recursive: true, force: true });
+    if (!(error instanceof Error && 'oversized' in error && error.oversized)) await rm(revision, { recursive: true, force: true });
     throw error;
   }
 }
 
 /** Starts from the work branch chosen in the workflow: its GitHub head, or the local branch of a repository without remote. */
-async function checkoutWorkBranch(repo, baseDirectory, workBranch) {
+async function checkoutWorkBranch(repo: Repository, baseDirectory: string, workBranch: string) {
   const ref = 'refs/heads/' + workBranch;
   await localGit(repo.path, ['check-ref-format', ref]).catch(() => { throw new Error('Nom de branche de travail invalide pour ' + repo.name + '.'); });
   const originUrl = (await localGit(repo.path, ['remote', 'get-url', 'origin']).catch(() => '')).trim();
@@ -153,11 +171,11 @@ async function checkoutWorkBranch(repo, baseDirectory, workBranch) {
   }
 }
 
-export async function checkoutBranch(repo, baseDirectory, workBranch = '') {
+export async function checkoutBranch(repo: Repository, baseDirectory: string, workBranch = '') {
   if (workBranch) return checkoutWorkBranch(repo, baseDirectory, workBranch);
   const revision = await repoRevision(repo);
   const { sha, branch } = revision;
-  const git = (...args) => command('git', ['-C', repo.path, ...args], { timeout: 30_000 });
+  const git = (...args: string[]) => command('git', ['-C', repo.path, ...args], { timeout: 30_000 });
   const [originUrl, trackedRemote, trackedRef] = await Promise.all([
     git('remote', 'get-url', 'origin').then(text => text.trim()).catch(() => ''),
     branch ? git('config', '--get', 'branch.' + branch + '.remote').then(text => text.trim()).catch(() => '') : '',

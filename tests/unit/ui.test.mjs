@@ -1,4 +1,4 @@
-import { captureDialog, renderDetail, renderPage } from '../support/web.mjs';
+import { captureDialog, renderDetail, renderNodes, renderPage } from '../support/web.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -42,7 +42,7 @@ test('the weekly review shows comparison and links, or says the data is insuffic
   const items = { launched: [{ type: 'mission', id: 't1', title: 'Corriger <b>' }], merged: [], verified: [{ type: 'objective', id: 'goal', title: 'Objectif' }] };
   view.state.reviews = { p: { enough: true, current: { launched: 1, merged: 0, verified: 1, items }, previous: { launched: 0, merged: 0, verified: 0 },
     change: { launched: 1, merged: 0, verified: 1 }, needsAttention: [{ type: 'mission', id: 't1', title: 'Corriger <b>' }] } };
-  const html = weeklyReviewSection();
+  const html = await renderNodes(weeklyReviewSection());
   assert.match(html, /Bilan de la semaine/);
   assert.match(html, /Semaine précédente : 0 · \+1/);
   assert.match(html, /Corriger &lt;b&gt;/);
@@ -50,10 +50,10 @@ test('the weekly review shows comparison and links, or says the data is insuffic
   assert.match(html, /href="#[^"]*t1/);
   assert.match(html, /href="#[^"]*goal/);
   view.state.reviews = { p: { enough: false } };
-  assert.match(weeklyReviewSection(), /Données insuffisantes/);
+  assert.match(await renderNodes(weeklyReviewSection()), /Données insuffisantes/);
   // Stuck mission with no recent activity: still shown with its link.
   view.state.reviews = { p: { enough: false, needsAttention: [{ type: 'mission', id: 'old1', title: 'Bloquée' }] } };
-  const stuck = weeklyReviewSection();
+  const stuck = await renderNodes(weeklyReviewSection());
   assert.match(stuck, /Données insuffisantes/);
   assert.match(stuck, /href="#[^"]*old1/);
   assert.match(stuck, /Demande une intervention/);
@@ -62,7 +62,7 @@ test('the weekly review shows comparison and links, or says the data is insuffic
   view.state.reviews = { p: { enough: true, current: { launched: 0, merged: 0, verified: 0, items: none },
     previous: { launched: 0, merged: 1, verified: 0, items: { ...none, merged: [{ type: 'mission', id: 'prev1', title: 'Ancienne' }] } },
     change: { launched: 0, merged: -1, verified: 0 }, needsAttention: [] } };
-  const previousHtml = weeklyReviewSection();
+  const previousHtml = await renderNodes(weeklyReviewSection());
   assert.match(previousHtml, /Semaine précédente : <a href="#[^"]*prev1[^>]*>Ancienne/);
   assert.doesNotMatch(previousHtml, /Cette semaine :/);
   view.state.reviews = undefined;
@@ -187,13 +187,13 @@ test('the takeover checkbox follows the repo chosen in the issue form', async ()
   // The first repo is not covered; the second one is.
   assert.match(await readDialog(), /id="takeover-field"><p class="note">Prise en charge automatique indisponible/);
   assert.doesNotMatch(await readDialog(), /name="takeover"/);
-  assert.match(takeoverField(autonomy, 'api'), /name="takeover" type="checkbox" checked> .*« ready »/);
-  assert.match(takeoverField(autonomy, 'web'), /indisponible/);
-  assert.match(takeoverField({ ...autonomy, mode: 'manual' }, 'api'), /indisponible/);
-  assert.match(takeoverField({ ...autonomy, paused: true }, 'api'), /indisponible/);
-  assert.match(takeoverField({ ...autonomy, label: ' ' }, 'api'), /indisponible/);
-  assert.match(takeoverField({ ...autonomy, label: 'Atelier-Proposal' }, 'api'), /indisponible/);
-  assert.match(takeoverField(undefined, 'api'), /indisponible/);
+  assert.match(await renderNodes(takeoverField(autonomy, 'api')), /name="takeover" type="checkbox" checked> .*« ready »/);
+  assert.match(await renderNodes(takeoverField(autonomy, 'web')), /indisponible/);
+  assert.match(await renderNodes(takeoverField({ ...autonomy, mode: 'manual' }, 'api')), /indisponible/);
+  assert.match(await renderNodes(takeoverField({ ...autonomy, paused: true }, 'api')), /indisponible/);
+  assert.match(await renderNodes(takeoverField({ ...autonomy, label: ' ' }, 'api')), /indisponible/);
+  assert.match(await renderNodes(takeoverField({ ...autonomy, label: 'Atelier-Proposal' }, 'api')), /indisponible/);
+  assert.match(await renderNodes(takeoverField(undefined, 'api')), /indisponible/);
   view.project = project;
 });
 
@@ -289,6 +289,11 @@ test('an objective and a mission put the decision first and say who is working',
   const page = await renderDetail({ mission: taskDetail(mission) });
   assert.match(page, /Intégrer dans le dépôt[\s\S]*Configurer les tests[\s\S]*Modifications · app · branche visée main · \+1 −1/);
   assert.match(page, /<span class="removed">-&lt;b&gt;<\/span>/);
+  assert.ok(page.includes('/api/patch?task=m&amp;repo=r&amp;sha=' + mission.patches[0].sha));
+  delete mission.patches[0].sha;
+  const incomplete = await renderDetail({ mission: taskDetail(mission) });
+  assert.doesNotMatch(incomplete, /Télécharger le patch|sha=undefined/);
+  assert.match(incomplete, /Modifications · app/);
   mission.patches[0].origin = 'acme/app';
   assert.match(await renderDetail({ mission: taskDetail(mission) }), /Préparer la publication/);
 });
@@ -349,4 +354,37 @@ test('the Vue workflow hides immediate execution while paused and escapes branch
   assert.doesNotMatch(page, /data-action="workflow-now"/);
   view.project.autonomy.paused = false;
   assert.match(await renderPage('workflow'), /data-action="workflow-now"/);
+});
+
+test('dynamic Vue fields keep labels, selected values and user text separate from markup', async () => {
+  const { field, area, select } = await import('../../dist/apps/web/src/controls.js');
+  const { glyph } = await import('../../dist/apps/web/src/glyph.js');
+  const hostile = '"><img src=x onerror=alert(1)>';
+  const html = await renderNodes([
+    field('name', 'Titre', hostile, { required: false }),
+    area('plan', 'Plan', '</textarea>' + hostile, '', 6000, 14),
+    select('mode', 'Mode', [[0, 'Non'], [1, hostile]], '1'),
+    glyph('check'), glyph('__proto__'),
+  ]);
+  assert.match(html, /<label>Titre<input name="name"/);
+  assert.match(html, /rows="14"/);
+  assert.match(html, /&lt;\/textarea&gt;/);
+  assert.match(html, /<option value="1" selected>/);
+  assert.match(html, /<svg [^>]+><path/);
+  assert.doesNotMatch(html, /<img|\[object Object\]|<input[^>]* required/);
+});
+
+test('memory panels and task rows render Vue nodes without HTML interpolation', async () => {
+  reset();
+  const { memoryPanel } = await import('../../dist/apps/web/src/ui.js');
+  const { taskRows } = await import('../../dist/apps/web/src/missions.js');
+  const html = await renderNodes([
+    memoryPanel({ lessons: [{ text: '<em>Leçon</em>', matched: true }], journal: [{ title: 'Journal' }] }),
+    taskRows(view.state.tasks, true),
+  ]);
+  assert.match(html, /2 éléments/);
+  assert.match(html, /&lt;em&gt;Leçon&lt;\/em&gt;/);
+  assert.match(html, /class="rows"/);
+  assert.match(html, /Corriger le cache/);
+  assert.doesNotMatch(html, /\[object Object\]|<em>Leçon/);
 });

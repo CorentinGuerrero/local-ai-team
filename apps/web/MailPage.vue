@@ -1,21 +1,21 @@
 <script setup lang="ts">
-import Glyph from './Glyph.vue';
-import type { Mailbox, Icon } from './navigation';
-defineProps<{ mailbox: Mailbox, icon: Icon }>();
+import Glyph from './src/glyph.js';
+import type { Mailbox } from './navigation';
+defineProps<{ mailbox: Mailbox }>();
 const tones: Record<string, string> = { 'à traiter': 'amber', 'à lire': 'neutral', 'sans action': 'green' };
 </script>
 <template>
   <div class="page-heading"><div><h1>Mails</h1><p>Retrouve les mails lus par l’assistant et indique ceux qui attendent une réponse.</p></div></div>
   <section class="panel standalone">
     <div v-if="!mailbox.connected || !mailbox.mails.length" class="empty">
-      <span class="tile lilac"><Glyph :icon="icon" name="mail"/></span>
+      <span class="tile lilac"><Glyph name="mail"/></span>
       <strong>{{ mailbox.connected ? 'Aucun mail lu pour l’instant' : 'Aucun compte connecté' }}</strong>
       <p v-if="mailbox.connected">Les mails apparaîtront ici après le prochain tri.</p>
-      <a v-else class="text-link" :href="mailbox.accounts">Ouvrir Comptes <Glyph name="arrow" :icon="icon"/></a>
+      <a v-else class="text-link" :href="mailbox.accounts">Ouvrir Comptes <Glyph name="arrow"/></a>
     </div>
     <div v-else class="rows">
       <div v-for="mail in mailbox.mails" :key="mail.id" class="data-row mail-row">
-        <span class="tile mint"><Glyph name="mail" :icon="icon"/></span>
+        <span class="tile mint"><Glyph name="mail"/></span>
         <span class="row-text"><strong>{{ mail.subject || '(sans objet)' }}</strong><small>{{ mail.from }} · {{ mail.date }}{{ mail.until ? ' · relance le ' + mail.until : '' }}</small></span>
         <span v-if="mail.confidential || mail.label" class="chip" :class="!mail.confidential && mail.label ? tones[mail.label] : 'neutral'">{{ mail.confidential ? 'Confidentiel' : mail.label }}</span>
         <div class="page-actions">

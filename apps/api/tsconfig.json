@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.json",
-  "compilerOptions": { "strict": true, "noImplicitAny": true, "noEmit": true },
-  "include": ["src/**/*.ts"]
+  "compilerOptions": { "noEmit": true },
+  "include": ["**/*.ts"]
 }

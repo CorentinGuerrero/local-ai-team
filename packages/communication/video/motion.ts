@@ -1,36 +1,40 @@
+import type { Agent, Motion, MotionLayer, Project, Scene } from '../../core/types.js';
 import { artContext, drawingRules, validDrawing } from '../illustrations.js';
 import { runPrompt } from '../../agents/runner.js';
 import { videoAnimations } from './style.js';
 
-const components = {
+/** Composition as the model writes it: every field is checked by validateMotion. */
+type RawMotion = Record<string, any> | undefined;
+
+const components: Record<string, string> = {
   svg: 'dessin vectoriel original',
   text: 'texte libre', bubble: 'bulle de dialogue', tag: 'pastille', card: 'carte',
   disc: 'disque', ring: 'anneau', bar: 'trait', page: 'page avec curseur', stack: 'pile de fiches',
   carousel: 'carrousel de cartes', robot: 'robot',
   ...Object.fromEntries(['flow','parcel','route','timer','network','bars','code','branch','sprout','sun','bag','orbit','layers']
-    .map(key => [key, videoAnimations[key]])),
+    .map(key => [key, videoAnimations[key as keyof typeof videoAnimations]])),
 };
 const entries = ['rise','pop','type','fade','pulse','arc','slide'];
 const transitions = ['wipe','cut','fade','slide'];
 const tones = ['accent','fg','muted'];
-const enumeration = values => ({ type: 'string', enum: values });
-const record = properties => ({ type: 'object', additionalProperties: false, properties, required: Object.keys(properties) });
+const enumeration = (values: string[]) => ({ type: 'string', enum: values });
+const record = (properties: Record<string, object>) => ({ type: 'object', additionalProperties: false, properties, required: Object.keys(properties) });
 const numeric = Object.fromEntries(['x','y','toX','toY','width','start','end','scale','rotation'].map(k => [k, { type: 'number' }]));
-const pick = (items, value, fallback) => items.includes(value) ? value : fallback;
-const bound = (value, low, high, fallback) => Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : fallback;
-const numbers = s => s.match(/\d+(?:[.,]\d+)?%?/g) || [];
+const pick = (items: string[], value: unknown, fallback: string) => typeof value === 'string' && items.includes(value) ? value : fallback;
+const bound = (value: unknown, low: number, high: number, fallback: number) => typeof value === 'number' && Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : fallback;
+const numbers = (s: string): string[] => s.match(/\d+(?:[.,]\d+)?%?/g) || [];
 
 export function motionMode(value = 'auto') {
   if (!['auto','creative','advanced'].includes(value)) throw new Error('Mode de réalisation inconnu.');
   return value;
 }
 
-export function validateMotion(raw, scene, theme, mode) {
+export function validateMotion(raw: RawMotion, scene: Pick<Scene, 'title' | 'text'>, theme: string, mode: string): Motion | undefined {
   if (mode === 'auto' || !Array.isArray(raw?.layers)) return;
   const advanced = mode === 'advanced';
   const known = numbers(scene.title + ' ' + scene.text);
   let remaining = 3600;
-  let items = raw.layers.slice(0, advanced ? 10 : 4).flatMap(item => {
+  let items: Record<string, any>[] = raw.layers.slice(0, advanced ? 10 : 4).flatMap((item: Record<string, any> | null) => {
     if (typeof item?.type !== 'string' || !Object.hasOwn(components, item.type) ||
         (item.type === 'robot' && theme !== 'agents')) return [];
     if (item.type === 'svg') {
@@ -52,7 +56,7 @@ export function validateMotion(raw, scene, theme, mode) {
   // Some models use pixel coordinates or one global clock across all scenes.
   const misplaced = items.every(l => (l.x >= 100 || l.x <= 0) && (l.y >= 100 || l.y <= 0));
   if (misplaced) items = items.slice(0, 4);
-  const layers = items.map((item, i) => {
+  const layers = items.map((item, i): MotionLayer => {
     const cols = items.length > 1 ? 2 : 1;
     const solo = items.length % 2 && i === items.length - 1;
     const x = solo ? 50 : 25 + i % cols * 50;
@@ -68,7 +72,8 @@ export function validateMotion(raw, scene, theme, mode) {
       scale: bound(item.scale, .25, 2, 1), rotation: bound(item.rotation, -360, 360, 0) };
   });
   if (advanced) {
-    const ordered = [...layers].sort((a,b) => a.start-b.start);
+    // Every layer of the advanced mode has its position and its times.
+    const ordered = (layers as (MotionLayer & { start: number; end: number })[]).slice().sort((a,b) => a.start-b.start);
     ordered[0].start = 0;
     let last = ordered[0];
     for (const layer of ordered.slice(1)) {
@@ -80,7 +85,7 @@ export function validateMotion(raw, scene, theme, mode) {
   return { layers, transition: pick(transitions, raw.transition, 'wipe'), layout: advanced && raw.layout === 'full' ? 'full' : 'title' };
 }
 
-export async function directMotion({ mode, scenes, theme, agent, project, instruction, prompt = runPrompt, inspect = undefined }) {
+export async function directMotion({ mode, scenes, theme, agent, project, instruction, prompt = runPrompt, inspect = undefined }: { mode: string; scenes: Scene[]; theme: string; agent: Agent | undefined; project: Project; instruction: string; prompt?: typeof runPrompt; inspect?: (scenes: Scene[]) => Promise<(string | null)[]> }) {
   motionMode(mode);
   if (!mode || mode === 'auto' || !agent) return scenes;
   const advanced = mode === 'advanced';
@@ -102,23 +107,23 @@ export async function directMotion({ mode, scenes, theme, agent, project, instru
         '. Les sous-titres existent déjà, évite de répéter la narration. Le centre du cadre est x=50 et y=50. Repars de start=0 pour chaque scène, termine à end=100. Utilise des nombres pour les positions, tailles et temps. Limite les bulles à 5 mots. Suis précisément le déroulé demandé dès le premier plan.',
       JSON.stringify({ ...artContext(project), univers: theme, consigne: String(instruction || '').slice(0,2400), scenes }),
     ].join('\n');
-    const parse = async (message, format) => {
+    const parse = async (message: string, format: object) => {
       const answer = await prompt(agent, message, { schema: format });
       return JSON.parse(answer.match(/\{[\s\S]*\}/)?.[0] || '{}').scenes || [];
     };
     const data = await parse(brief, schema);
-    const apply = (s, raw) => {
+    const apply = (s: Scene, raw: RawMotion) => {
       const motion = validateMotion(raw, s, theme, mode);
       return motion ? { ...s, motion } : s;
     };
     const result = scenes.map((s,i) => apply(s, data[i]));
     if (!advanced || !inspect) return result;
     try {
-      const review = async (plans, raw) => {
+      const review = async (plans: Scene[], raw: RawMotion) => {
         const issues = await inspect(plans);
         const notes = plans.map((s,i) => {
           if (issues[i]) return issues[i];
-          const layers = raw[i]?.layers;
+          const layers = raw![i]?.layers;
           if (!s.motion) return 'Composition absente ou invalide.';
           if (Array.isArray(layers) && layers.filter(l => l?.type === 'svg').length >
               s.motion.layers.filter(l => l.type === 'svg').length) return 'Dessin SVG rejeté, simplifie la géométrie et vérifie les attributs.';

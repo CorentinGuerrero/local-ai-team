@@ -1,9 +1,24 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 
+type Kind = 'notes' | 'leçons' | 'journal';
+type FileRef = string | { path: string; repo?: string };
+type RepoRef = { id: string; name: string };
+interface TextEntry { text: string; repo?: string; files?: string[] }
+interface Document extends TextEntry { kind: Kind; position: number; matched?: boolean }
+interface ContextOptions {
+  notes: string;
+  lessons: TextEntry[];
+  journal: TextEntry[];
+  repos?: RepoRef[];
+  brief?: string;
+  files?: FileRef[];
+}
+type Store = ReturnType<typeof import('../database/storage.js').openStateStore>;
+
 const embeddingBatchSize = 16;
 
-function noteChunks(notes) {
+function noteChunks(notes: string) {
   const chunks = [];
   let heading = '';
   let chunk = '';
@@ -26,29 +41,29 @@ function noteChunks(notes) {
   return chunks;
 }
 
-const terms = text => String(text ?? '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || [];
+const terms = (text: unknown) => String(text ?? '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || [];
 const stopWords = new Set('avec dans pour cette comme selon entre ces des les une par sur qui ses son leurs notre votre aux the and for from with that this est plus sont faire'.split(' '));
 
 // Full-text query of a mission: the words of its brief, files and repositories.
-export function searchQuery(brief, repos = [], files = []) {
+export function searchQuery(brief: string, repos: RepoRef[] = [], files: FileRef[] = []) {
   const paths = files.map(file => posix.normalize(typeof file === 'string' ? file : file.path));
   const keywords = [...new Set(terms([...paths, ...repos.map(repo => repo.name), brief].join(' ')).filter(term => !stopWords.has(term)))].slice(0, 48);
   return { keywords, query: keywords.map(term => '"' + term + '"').join(' OR ') };
 }
 
-function unitVector(vector) {
+function unitVector(vector: unknown): number[] | null {
   if (!Array.isArray(vector) || !vector.every(Number.isFinite)) return null;
   const norm = Math.hypot(...vector);
   return norm > 0 && Number.isFinite(norm) ? vector.map(value => value / norm) : null;
 }
 
-export function createMemory(store, { embedModel = process.env.LOCAL_AI_TEAM_EMBED_MODEL?.trim() } = {}) {
-  const indexed = new Map();
-  const pendingEmbeddings = new Map();
+export function createMemory(store: Store, { embedModel = process.env.LOCAL_AI_TEAM_EMBED_MODEL?.trim() } = {}) {
+  const indexed = new Map<string, string | undefined>();
+  const pendingEmbeddings = new Map<string, AbortController>();
   // Batch size per project, reduced when Ollama is too slow to finish even one batch.
-  const batchSizes = new Map();
+  const batchSizes = new Map<string, number>();
 
-  function clear(project) {
+  function clear(project: string) {
     pendingEmbeddings.get(project)?.abort();
     pendingEmbeddings.delete(project);
     store.clearEmbeddings?.(project);
@@ -56,20 +71,20 @@ export function createMemory(store, { embedModel = process.env.LOCAL_AI_TEAM_EMB
     indexed.delete(project);
   }
 
-  async function semanticScores(project, brief, documents) {
+  async function semanticScores(project: string, brief: string, documents: Document[]) {
     if (!embedModel || !brief.trim() || !documents.length) return null;
     const controller = new AbortController();
     const batchSize = batchSizes.get(project) || embeddingBatchSize;
     let timeout;
     let saved = 0;
     try {
-      const entries = new Map();
+      const entries = new Map<string, { kind: Kind; hash: string; text: string; vector: number[] | null }>();
       const keys = documents.map(({ kind, text }) => {
         const hash = createHash('sha256').update(text).digest('hex');
         const key = kind + ':' + hash;
         if (!entries.has(key)) {
           const cached = store.readEmbedding(project, kind, hash, embedModel);
-          entries.set(key, { kind, hash, text, vector: cached ? unitVector(JSON.parse(cached)) : null });
+          entries.set(key, { kind, hash, text, vector: cached ? unitVector(JSON.parse(String(cached))) : null });
         }
         return key;
       });
@@ -81,7 +96,7 @@ export function createMemory(store, { embedModel = process.env.LOCAL_AI_TEAM_EMB
       }
       timeout = AbortSignal.timeout(5000);
       const signal = AbortSignal.any([controller.signal, timeout]);
-      let query;
+      let query: number[] | null | undefined;
       for (let offset = 0; offset < Math.max(1, missing.length); offset += batchSize) {
         const batch = missing.slice(offset, offset + batchSize);
         const includeQuery = offset === 0;
@@ -98,17 +113,25 @@ export function createMemory(store, { embedModel = process.env.LOCAL_AI_TEAM_EMB
         if (!Array.isArray(embeddings) || embeddings.length !== input.length) return null;
         const vectors = embeddings.map(unitVector);
         if (includeQuery) query = vectors.shift();
-        if (!query || vectors.some(vector => vector?.length !== query.length)) return null;
-        batch.forEach((entry, index) => { entry.vector = vectors[index]; });
-        if (batch.length) store.saveEmbeddings(project, embedModel, batch);
+        const dimensions = query?.length;
+        if (!dimensions || vectors.some(vector => vector?.length !== dimensions)) return null;
+        const ready = batch.map((entry, index) => {
+          const vector = vectors[index];
+          if (!vector) throw new Error('Vecteur manquant');
+          entry.vector = vector;
+          return { ...entry, vector };
+        });
+        if (ready.length) store.saveEmbeddings(project, embedModel, ready);
         saved += batch.length;
       }
-      if ([...entries.values()].some(entry => entry.vector.length !== query.length)) return null;
-      return new Map<object, number>(documents.map((item, index) => {
-        const vector = entries.get(keys[index]).vector;
-        const cosine = query.reduce((sum, value, i) => sum + value * vector[i], 0);
-        return [item, cosine];
-      }));
+      if (!query) return null;
+      const scores = new Map<Document, number>();
+      for (const [index, item] of documents.entries()) {
+        const vector = entries.get(keys[index])?.vector;
+        if (!vector || vector.length !== query.length) return null;
+        scores.set(item, query.reduce((sum, value, i) => sum + value * vector[i], 0));
+      }
+      return scores;
     } catch {
       // Without this, the next search would send the same batch and time out again.
       if (timeout?.aborted && pendingEmbeddings.get(project) === controller && !saved) {
@@ -120,11 +143,11 @@ export function createMemory(store, { embedModel = process.env.LOCAL_AI_TEAM_EMB
     }
   }
 
-  async function context(project, { notes, lessons, journal, repos = [], brief = '', files = [] }) {
-    const documents = [
-      ...noteChunks(notes).map((text, position) => ({ kind: 'notes', position, text })),
-      ...lessons.map((item, position) => ({ kind: 'leçons', position, repo: item.repo, text: item.text, files: item.files })),
-      ...journal.map((item, position) => ({ kind: 'journal', position, repo: item.repo, text: item.text })),
+  async function context(project: string, { notes, lessons, journal, repos = [], brief = '', files = [] }: ContextOptions) {
+    const documents: Document[] = [
+      ...noteChunks(notes).map((text, position) => ({ kind: 'notes' as const, position, text })),
+      ...lessons.map((item, position) => ({ kind: 'leçons' as const, position, repo: item.repo, text: item.text, files: item.files })),
+      ...journal.map((item, position) => ({ kind: 'journal' as const, position, repo: item.repo, text: item.text })),
     ];
     const snapshot = store.searchMemory ? JSON.stringify(documents) : undefined;
     if (store.searchMemory && indexed.get(project) !== snapshot) {
@@ -139,10 +162,11 @@ export function createMemory(store, { embedModel = process.env.LOCAL_AI_TEAM_EMB
     const { keywords, query } = searchQuery(brief, repos, files);
     const keywordsSet = new Set(keywords);
     const fallback = documents.filter(item => !item.repo || repoIds.includes(item.repo));
-    const picks = { notes: [], leçons: [], journal: [] };
+    const picks: Record<Kind, { position: number; matched: boolean; text: string }[]> = { notes: [], leçons: [], journal: [] };
     // Capture lexical results before awaiting Ollama, since another search can rebuild the index.
-    function lexicalRanking(kind) {
-      return !query ? [] : store.searchMemory ? store.searchMemory(project, repoIds, kind, query) : fallback
+    function lexicalRanking(kind: Kind): Document[] {
+      return !query ? [] : store.searchMemory ? store.searchMemory(project, repoIds, kind, query)
+        .map(row => ({ kind, position: Number(row.position), text: String(row.text) })) : fallback
         .filter(item => item.kind === kind)
         .map(item => ({ ...item, matches: new Set(terms(item.text).filter(term => keywordsSet.has(term))).size }))
         .filter(item => item.matches)
@@ -150,7 +174,7 @@ export function createMemory(store, { embedModel = process.env.LOCAL_AI_TEAM_EMB
     }
     const lexical = { notes: lexicalRanking('notes'), leçons: lexicalRanking('leçons'), journal: lexicalRanking('journal') };
     const semantic = embedModel ? await semanticScores(project, String(brief ?? ''), fallback) : null;
-    function select(kind, count, budget) {
+    function select(kind: Kind, count: number, budget: number) {
       const eligible = fallback.filter(item => item.kind === kind);
       let ranked = lexical[kind];
       if (semantic) {
@@ -158,7 +182,7 @@ export function createMemory(store, { embedModel = process.env.LOCAL_AI_TEAM_EMB
         // cutoff lets unrelated documents continue to fill context by recency.
         const lexicalScores = new Map<number, number>(ranked.map((item, index) => [Number(item.position), 1 / (index + 1)]));
         ranked = eligible.map(item => {
-          const cosine = semantic.get(item);
+          const cosine = semantic.get(item) ?? 0;
           const score = (lexicalScores.get(item.position) || 0) + (cosine >= 0.5 ? cosine : 0);
           return { ...item, score };
         }).filter(item => item.score > 0).sort((a, b) => b.score - a.score || a.position - b.position);
@@ -169,10 +193,10 @@ export function createMemory(store, { embedModel = process.env.LOCAL_AI_TEAM_EMB
         for (const item of eligible) {
           if (!item.files?.length) continue;
           const paths = targets.filter(target => !item.repo || !target.repo || item.repo === target.repo);
-          const exact = paths.some(target => item.files.includes(target.path));
+          const exact = paths.some(target => item.files?.includes(target.path));
           const sameDirectory = !exact && paths.some(target =>
             // The root is not a meaningful folder: every root file would match every other.
-            posix.dirname(target.path) !== '.' && item.files.some(file => posix.dirname(file) === posix.dirname(target.path)));
+            posix.dirname(target.path) !== '.' && item.files?.some(file => posix.dirname(file) === posix.dirname(target.path)));
           if (exact || sameDirectory) pathRanks.set(item.position, exact ? 2 : 1);
         }
         // Keep the existing ranking within each path priority.
@@ -197,8 +221,7 @@ export function createMemory(store, { embedModel = process.env.LOCAL_AI_TEAM_EMB
       journal: select('journal', 25, 7_000),
     };
     // What was selected and why, for the mission history. Not enumerable, so prompts never include it.
-    Object.defineProperty(result, 'picks', { value: picks });
-    return result;
+    return Object.defineProperty(result, 'picks', { value: picks }) as typeof result & { picks: typeof picks };
   }
 
   return { context, clear };

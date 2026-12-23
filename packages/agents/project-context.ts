@@ -7,7 +7,7 @@ const heading = '## Contexte du projet';
 const section = /^## Contexte du projet[ \t]*\r?\n[\s\S]*?(?=^##? |(?![\s\S]))/m;
 
 /** The sheet sits first in the notes, and replaces the previous one without touching the rest. */
-export function withContext(notes, sheet) {
+export function withContext(notes: string, sheet: string) {
   const body = heading + '\n\n' + sheet.replace(/^## Contexte du projet\s*/i, '').replace(/^#{1,2} /gm, '### ').trim() + '\n\n';
   const rest = String(notes || '').trim();
   return (section.test(rest) ? rest.replace(section, () => body) : body + rest).trim();

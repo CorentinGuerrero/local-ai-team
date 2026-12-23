@@ -1,3 +1,4 @@
+import type { State, UsageEntry, JournalEntry } from '../core/types.js';
 import { acquireWorker } from './leases.js';
 import { migrateDatabase } from './migrate.js';
 import { prepareReads } from './queries.js';
@@ -5,17 +6,49 @@ import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+interface Archive {
+  usage?: UsageEntry[];
+  journal?: JournalEntry[];
+  removed?: string[];
+}
+interface Entity {
+  id: string;
+  project?: string;
+  date?: string;
+  status?: string;
+}
+interface StoredRow {
+  id: string;
+  collection: string;
+  position: number;
+  data: string;
+  ref?: Entity;
+}
+interface Snapshot {
+  metadata: Map<string, string>;
+  refs: Map<string, unknown>;
+  rows: Map<string, StoredRow>;
+}
+interface Document {
+  kind: string;
+  repo?: string;
+  position: number;
+  text: string;
+}
+interface Embedding { kind: string; hash: string; vector: number[] }
+
 const initialCollections = ['projects', 'repos', 'agents', 'schedules', 'runs', 'inbox', 'tasks'];
 const collections = [...initialCollections, 'journal', 'lessons', 'usage', 'posts'];
 
 // Preserve existing positions on appends and prepends, including journal entries.
-function positionsFor(previous) {
-  const positions = previous.map(row => row?.position);
+function positionsFor(previous: (StoredRow | undefined)[]) {
+  const positions: number[] = new Array(previous.length);
   let anchor = -1;
   for (let index = 0; index < positions.length; index++) {
-    const position = positions[index];
+    const position = previous[index]?.position;
     if (position === undefined) continue;
-    if (anchor >= 0 && position - positions[anchor] < index - anchor) return positions.map((_, offset) => offset);
+    positions[index] = position;
+    if (anchor >= 0 && position - positions[anchor] < index - anchor) return Array.from(positions.keys());
     for (let offset = anchor + 1; offset < index; offset++) positions[offset] = position - index + offset;
     anchor = index;
   }
@@ -24,7 +57,7 @@ function positionsFor(previous) {
   return positions;
 }
 
-export function openStateStore(directory, { worker = false } = {}) {
+export function openStateStore(directory: string, { worker = false } = {}) {
   const currentPath = join(directory, 'local-ai-team.sqlite');
   const oldPath = join(directory, 'atelier.sqlite');
   const path = !existsSync(currentPath) && existsSync(oldPath) ? oldPath : currentPath;
@@ -32,7 +65,7 @@ export function openStateStore(directory, { worker = false } = {}) {
   const db = new DatabaseSync(path);
   chmodSync(path, 0o600);
   db.exec('PRAGMA busy_timeout = 5000');
-  let hasFts, leases;
+  let hasFts: boolean, leases: ReturnType<typeof acquireWorker> | undefined;
   try {
     hasFts = migrateDatabase(db);
     if (worker) leases = acquireWorker(db);
@@ -50,7 +83,7 @@ export function openStateStore(directory, { worker = false } = {}) {
     SUM(input) AS input, SUM(output) AS output, SUM(cached) AS cached, SUM(usd) AS usd
     FROM usage_daily GROUP BY project, mission, agent, engine, model ORDER BY MIN(rowid)`);
   // Read again only after the history changes, not on every refresh of the interface.
-  let history = null;
+  let history: UsageEntry[] | null = null;
   const addArchived = db.prepare('INSERT OR REPLACE INTO journal_archive VALUES (?, ?, ?, ?, ?)');
   const indexArchived = hasFts && db.prepare('INSERT INTO journal_archive_search VALUES (?, ?, ?)');
   // Lesson notices are never sent to agents.
@@ -63,7 +96,7 @@ export function openStateStore(directory, { worker = false } = {}) {
     ...(hasFts ? [db.prepare('DELETE FROM journal_archive_search WHERE project = ?')] : []),
   ];
 
-  function writeHistory({ usage = [], journal = [], removed = [] }) {
+  function writeHistory({ usage = [], journal = [], removed = [] }: Archive) {
     for (const entry of usage) {
       addUsage.run(entry.project ?? '', new Date(entry.date).toLocaleDateString('sv'), entry.mission ?? '', entry.agent ?? '',
         entry.engine ?? '', entry.model ?? '', entry.date, entry.input || 0, entry.output || 0, entry.cached || 0, entry.usd ?? null);
@@ -71,14 +104,14 @@ export function openStateStore(directory, { worker = false } = {}) {
     // Oldest first, so that insertion order follows time.
     for (const entry of [...journal].reverse()) {
       addArchived.run(entry.id, entry.project ?? '', entry.kind ?? null, entry.date ?? null, JSON.stringify(entry));
-      if (hasFts) indexArchived.run(entry.id, entry.project ?? '', [entry.title, entry.detail].filter(Boolean).join(' '));
+      if (indexArchived) indexArchived.run(entry.id, entry.project ?? '', [entry.title, entry.detail].filter(Boolean).join(' '));
     }
     for (const project of removed) for (const statement of removeHistory) statement.run(project);
   }
 
-  function searchArchive(project, query) {
+  function searchArchive(project: string, query: string): JournalEntry[] {
     if (!query) return [];
-    if (hasFts) return matchArchived.all(query, project).map(row => JSON.parse(String(row.data)));
+    if (matchArchived) return matchArchived.all(query, project).map(row => JSON.parse(String(row.data)));
     const words = [...query.matchAll(/"([^"]+)"/g)].map(match => match[1]);
     return readArchived.all(project).map(row => JSON.parse(String(row.data))).filter(entry => {
       const text = [entry.title, entry.detail].join(' ').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
@@ -101,7 +134,7 @@ export function openStateStore(directory, { worker = false } = {}) {
   const writeEmbedding = db.prepare('INSERT OR REPLACE INTO memory_embeddings VALUES (?, ?, ?, ?, ?)');
   const deleteEmbeddings = db.prepare('DELETE FROM memory_embeddings WHERE project = ?');
 
-  function transaction(update) {
+  function transaction<T>(update: () => T) {
     db.exec('BEGIN IMMEDIATE');
     try {
       leases?.check();
@@ -116,21 +149,24 @@ export function openStateStore(directory, { worker = false } = {}) {
 
   // Last rows written by this process, so a save compares against memory instead of rereading
   // every entity. The cache only advances once its transaction commits.
-  let cached = null;
+  let cached: Snapshot | null = null;
   // With `immutable`, the caller never modifies a saved object in place: an entity or value that is
   // the same object as last time is unchanged and is not serialized again.
-  function save(state, { migrate = false, immutable = false, archive =  (({}) as { usage?: any[], journal?: any[], removed?: any[] }) } = {}) {
+  function save(state: State, { migrate = false, immutable = false, archive = {} }: { migrate?: boolean; immutable?: boolean; archive?: Archive } = {}) {
     const written = transaction(() => {
-      const metadata = cached ? new Map<string, string>(cached.metadata) : new Map(readMetadata.all().map(({ key, value }) => [key, value]));
-      const previous = cached ? new Map<string, Record<string, import("node:sqlite").SQLOutputValue>>(cached.rows) : new Map(readEntities.all().map(row => [JSON.stringify([row.collection, row.id]), row]));
-      const writtenMetadata = new Map();
-      const writtenRefs = new Map();
-      const nextRows = new Map();
+      const metadata = cached ? new Map<string, string>(cached.metadata) : new Map(readMetadata.all().map(({ key, value }) => [String(key), String(value)]));
+      const previous = cached ? new Map(cached.rows) : new Map<string, StoredRow>(readEntities.all().map(row => [
+        JSON.stringify([row.collection, row.id]),
+        { collection: String(row.collection), id: String(row.id), position: Number(row.position), data: String(row.data) },
+      ]));
+      const writtenMetadata = new Map<string, string>();
+      const writtenRefs = new Map<string, unknown>();
+      const nextRows = new Map<string, StoredRow>();
       const activeCollections = collections.filter(key => Object.hasOwn(state, key));
       const nextMetadata = { ...Object.fromEntries(Object.entries(state).filter(([key]) => !collections.includes(key))), collections: activeCollections };
       for (const [key, value] of Object.entries(nextMetadata)) {
         const same = immutable && key !== 'collections' && metadata.has(key) && cached?.refs.get(key) === value;
-        const encoded = same ? metadata.get(key) : JSON.stringify(value);
+        const encoded = (same ? metadata.get(key) : undefined) ?? JSON.stringify(value);
         writtenRefs.set(key, value);
         if (encoded !== metadata.get(key)) writeMetadata.run(key, encoded);
         metadata.delete(key);
@@ -138,10 +174,11 @@ export function openStateStore(directory, { worker = false } = {}) {
       }
       for (const key of metadata.keys()) deleteMetadata.run(key);
       for (const collection of activeCollections) {
-        const keys = state[collection].map(item => JSON.stringify([collection, item.id]));
+        const entities: Entity[] = state[collection];
+        const keys = entities.map(item => JSON.stringify([collection, item.id]));
         const rows = keys.map(key => previous.get(key));
         const positions = positionsFor(rows);
-        for (const [index, item] of state[collection].entries()) {
+        for (const [index, item] of entities.entries()) {
           const key = keys[index];
           const old = rows[index];
           const position = positions[index];
@@ -178,21 +215,21 @@ export function openStateStore(directory, { worker = false } = {}) {
       }
     }
     if (!existsSync(legacyPath)) return Object.fromEntries(initialCollections.map(key => [key, []]));
-    const legacy = JSON.parse(readFileSync(legacyPath, 'utf8'));
+    const legacy: State = JSON.parse(readFileSync(legacyPath, 'utf8'));
     for (const key of initialCollections.filter(key => key !== 'tasks')) {
       if (!Array.isArray(legacy[key])) throw new Error('Données historiques invalides : ' + key + '.');
     }
     if (legacy.tasks !== undefined && !Array.isArray(legacy.tasks)) throw new Error('Données historiques invalides : tasks.');
     const examples = new Set(legacy.projects.filter(project => project.sample).map(project => project.id));
-    const migrated = { ...legacy, projects: legacy.projects.filter(project => !project.sample) };
+    const migrated: State = { ...legacy, projects: legacy.projects.filter(project => !project.sample) };
     for (const key of initialCollections.slice(1)) {
-      migrated[key] = (legacy[key] || []).filter(item => !examples.has(item.project));
+      migrated[key] = (legacy[key] || []).filter((item: { project: string }) => !examples.has(item.project));
     }
     return migrated;
   }
 
-  function replaceMemory(project, documents) {
-    if (!hasFts) return;
+  function replaceMemory(project: string, documents: Document[]) {
+    if (!clearMemory || !indexMemory) return;
     transaction(() => {
       clearMemory.run(project);
       for (const { kind, repo, position, text } of documents) indexMemory.run(project, kind, repo || '', position, text);
@@ -202,13 +239,13 @@ export function openStateStore(directory, { worker = false } = {}) {
   return {
     leases, load, save, replaceMemory, searchArchive,
     // Past days, shaped like usage entries with a number of calls.
-    usageHistory: () => history ||= readUsage.all(),
-    searchMemory: hasFts ? (project, repos, kind, query) => matchMemory.all(query, project, kind, JSON.stringify(repos)) : null,
-    readEmbedding: (project, kind, hash, model) => readEmbedding.get(project, kind, hash, model)?.vector,
-    saveEmbeddings: (project, model, entries) => transaction(() => {
+    usageHistory: () => history ||= readUsage.all() as unknown as UsageEntry[],
+    searchMemory: matchMemory ? (project: string, repos: string[], kind: string, query: string) => matchMemory.all(query, project, kind, JSON.stringify(repos)) : null,
+    readEmbedding: (project: string, kind: string, hash: string, model: string) => readEmbedding.get(project, kind, hash, model)?.vector,
+    saveEmbeddings: (project: string, model: string, entries: Embedding[]) => transaction(() => {
       for (const { kind, hash, vector } of entries) writeEmbedding.run(project, kind, hash, model, JSON.stringify(vector));
     }),
-    clearEmbeddings: project => transaction(() => deleteEmbeddings.run(project)),
+    clearEmbeddings: (project: string) => transaction(() => deleteEmbeddings.run(project)),
     close: () => { leases?.close(); db.close(); },
   };
 }

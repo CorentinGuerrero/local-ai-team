@@ -1,8 +1,39 @@
 // Google OAuth (authorization code with PKCE) and the calls of the mail and calendar providers.
 // The scopes allow reading mail, creating drafts, reading the calendar and creating events (only after
 // validation in the inbox). Sending is never called: there is no function here that reaches the Gmail send endpoints.
+import type { CalendarEvent } from '../capabilities/capabilities.js';
+import type { Brand, Deck } from '../core/types.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { deckFont, deckScenes } from '../visuals/deck.js';
+
+interface MailHeader { name: string; value: string }
+interface MailPart {
+  mimeType?: string;
+  body?: { data?: string };
+  parts?: MailPart[];
+  headers?: MailHeader[];
+}
+/** Message as the Gmail API returns it. */
+interface RawMessage {
+  id: string;
+  threadId: string;
+  internalDate?: string;
+  snippet?: string;
+  labelIds?: string[];
+  payload?: MailPart;
+}
+/** Event as the Calendar API returns it. */
+interface GoogleEvent {
+  id: string;
+  status?: string;
+  summary?: string;
+  location?: string;
+  start?: { dateTime?: string; date?: string };
+  end?: { dateTime?: string; date?: string };
+  organizer?: { email?: string };
+  attendees?: { email?: string }[];
+}
+export type MailMessage = ReturnType<typeof normalizeMessage>;
 
 export const googleScopes = Object.freeze([
   'https://www.googleapis.com/auth/gmail.readonly',
@@ -16,20 +47,20 @@ const revokeEndpoint = 'https://oauth2.googleapis.com/revoke';
 const gmail = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const calendar = 'https://www.googleapis.com/calendar/v3/calendars/primary';
 
-const base64url = buffer => buffer.toString('base64url');
+const base64url = (buffer: Buffer) => buffer.toString('base64url');
 export function pkcePair() {
   const verifier = base64url(randomBytes(48));
   return { verifier, challenge: base64url(createHash('sha256').update(verifier).digest()) };
 }
 
-export function authorizationUrl({ clientId, redirectUri, state, challenge, documents = false }) {
+export function authorizationUrl({ clientId, redirectUri, state, challenge, documents = false }: { clientId: string; redirectUri: string; state: string; challenge: string; documents?: boolean }) {
   const url = new URL(authorizeEndpoint);
   url.search = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, response_type: 'code', scope: documents ? fileScope : googleScopes.join(' '),
     code_challenge: challenge, code_challenge_method: 'S256', state, access_type: 'offline', prompt: 'consent', include_granted_scopes: 'false' }).toString();
   return url.toString();
 }
 
-async function tokenRequest(params) {
+async function tokenRequest(params: Record<string, string>) {
   const response = await fetch(tokenEndpoint, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(params).toString(), signal: AbortSignal.timeout(20_000) });
   const body =  ((await response.json().catch(() => ({}))) as any);
@@ -39,20 +70,20 @@ async function tokenRequest(params) {
   }
   return body;
 }
-export const exchangeCode = ({ clientId, clientSecret, redirectUri, code, verifier }) =>
+export const exchangeCode = ({ clientId, clientSecret, redirectUri, code, verifier }: { clientId: string; clientSecret: string; redirectUri: string; code: string; verifier: string }) =>
   tokenRequest({ client_id: clientId, client_secret: clientSecret, redirect_uri: redirectUri, code, code_verifier: verifier, grant_type: 'authorization_code' });
-export const refreshAccess = ({ clientId, clientSecret, refreshToken }) =>
+export const refreshAccess = ({ clientId, clientSecret, refreshToken }: { clientId: string; clientSecret: string; refreshToken: string }) =>
   tokenRequest({ client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken, grant_type: 'refresh_token' });
-export async function revokeToken(token) {
+export async function revokeToken(token: string) {
   const response = await fetch(revokeEndpoint, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ token }).toString(), signal: AbortSignal.timeout(15_000) });
   // An already revoked or expired token is a success for the person: access is gone.
   if (!response.ok && response.status !== 400) throw new Error('Révocation Google impossible (HTTP ' + response.status + ').');
 }
 
-const header = (headers, name) => headers?.find(item => item.name.toLowerCase() === name.toLowerCase())?.value || '';
+const header = (headers: MailHeader[] | undefined, name: string) => headers?.find(item => item.name.toLowerCase() === name.toLowerCase())?.value || '';
 // "Ana Lima <ana@x.fr>, bob@y.fr" → [{ name, email }]
-export function parseAddresses(value) {
+export function parseAddresses(value: unknown) {
   const found = [];
   for (const part of String(value || '').match(/(?:"[^"]*"|[^,])+/g) || []) {
     const match = /^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/.exec(part) || /^\s*()([^\s<>]+@[^\s<>]+)\s*$/.exec(part);
@@ -60,7 +91,7 @@ export function parseAddresses(value) {
   }
   return found;
 }
-function decodeBody(part) {
+function decodeBody(part: MailPart | undefined): string {
   if (!part) return '';
   if (part.mimeType === 'text/plain' && part.body?.data) return Buffer.from(part.body.data, 'base64url').toString('utf8');
   for (const child of part.parts || []) {
@@ -74,7 +105,7 @@ function decodeBody(part) {
   return '';
 }
 /** Provider-independent message: what the mail capability and the graph work with. */
-export function normalizeMessage(raw) {
+export function normalizeMessage(raw: RawMessage) {
   const headers = raw.payload?.headers;
   const from = parseAddresses(header(headers, 'From'))[0];
   const to = parseAddresses(header(headers, 'To'));
@@ -87,9 +118,9 @@ export function normalizeMessage(raw) {
     replyTo: parseAddresses(header(headers, 'Reply-To'))[0]?.email || '', body: decodeBody(raw.payload) };
 }
 
-const encodeHeader = value => /^[\x20-\x7e]*$/.test(value) ? value : '=?UTF-8?B?' + Buffer.from(value, 'utf8').toString('base64') + '?=';
-const singleLine = value => String(value || '').replace(/[\r\n]+/g, ' ').trim();
-export function rawMessage({ to, cc = [], subject, body, inReplyTo = '', references = '' }) {
+const encodeHeader = (value: string) => /^[\x20-\x7e]*$/.test(value) ? value : '=?UTF-8?B?' + Buffer.from(value, 'utf8').toString('base64') + '?=';
+const singleLine = (value: unknown) => String(value || '').replace(/[\r\n]+/g, ' ').trim();
+export function rawMessage({ to, cc = [], subject, body, inReplyTo = '', references = '' }: { to: string[]; cc?: string[]; subject: string; body: string; inReplyTo?: string; references?: string }) {
   const lines = ['To: ' + to.map(singleLine).join(', '), ...(cc.length ? ['Cc: ' + cc.map(singleLine).join(', ')] : []),
     'Subject: ' + encodeHeader(singleLine(subject)), ...(inReplyTo ? ['In-Reply-To: ' + singleLine(inReplyTo), 'References: ' + singleLine((references + ' ' + inReplyTo).trim())] : []),
     'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '',
@@ -98,8 +129,8 @@ export function rawMessage({ to, cc = [], subject, body, inReplyTo = '', referen
 }
 
 /** Gmail and Calendar calls, with an access token obtained on demand. */
-export function googleClient(accessToken) {
-  async function call(url, options: RequestInit = {}) {
+export function googleClient(accessToken: () => Promise<string>) {
+  async function call(url: string, options: RequestInit = {}) {
     const response = await fetch(url, { ...options, headers: { Authorization: 'Bearer ' + await accessToken(), ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
       signal: AbortSignal.timeout(30_000) });
     const body =  ((await response.json().catch(() => ({}))) as any);
@@ -108,23 +139,23 @@ export function googleClient(accessToken) {
   }
   return {
     profile: () => call(gmail + '/profile'),
-    async search(query, max) {
+    async search(query: string, max: number) {
       const listed = await call(gmail + '/messages?' + new URLSearchParams({ q: query, maxResults: String(max) }));
-      return Promise.all((listed.messages || []).map(({ id }) => call(gmail + '/messages/' + encodeURIComponent(id) + '?' +
+      return Promise.all((listed.messages || []).map(({ id }: { id: string }) => call(gmail + '/messages/' + encodeURIComponent(id) + '?' +
         new URLSearchParams( (([['format', 'metadata'], ...['From', 'To', 'Cc', 'Subject', 'Date', 'Message-ID', 'References', 'Reply-To'].map(name => ['metadataHeaders', name])]) as [string, string][])))
         .then(normalizeMessage)));
     },
-    read: async id => normalizeMessage(await call(gmail + '/messages/' + encodeURIComponent(id) + '?format=full')),
-    thread: async id => ((await call(gmail + '/threads/' + encodeURIComponent(id) + '?format=full')).messages || []).map(normalizeMessage),
-    createDraft: (raw, threadId?: string) => call(gmail + '/drafts', { method: 'POST', body: JSON.stringify({ message: { raw, ...(threadId ? { threadId } : {}) } }) }),
+    read: async (id: string) => normalizeMessage(await call(gmail + '/messages/' + encodeURIComponent(id) + '?format=full')),
+    thread: async (id: string) => ((await call(gmail + '/threads/' + encodeURIComponent(id) + '?format=full')).messages || []).map(normalizeMessage),
+    createDraft: (raw: string, threadId?: string) => call(gmail + '/drafts', { method: 'POST', body: JSON.stringify({ message: { raw, ...(threadId ? { threadId } : {}) } }) }),
     /** Creates an event on the primary calendar; guests are invited by Google when there are any. */
-    createEvent: ({ title, start, end, attendees = [], text = '' }) => call(calendar + '/events?' + new URLSearchParams({ sendUpdates: attendees.length ? 'all' : 'none' }),
+    createEvent: ({ title, start, end, attendees = [], text = '' }: { title: string; start: string; end: string; attendees?: string[]; text?: string }) => call(calendar + '/events?' + new URLSearchParams({ sendUpdates: attendees.length ? 'all' : 'none' }),
       { method: 'POST', body: JSON.stringify({ summary: title, description: text, start: { dateTime: start }, end: { dateTime: end }, attendees: attendees.map(email => ({ email })) }) }),
-    async events(from, to, max) {
+    async events(from: string, to: string, max: number): Promise<CalendarEvent[]> {
       const listed = await call(calendar + '/events?' + new URLSearchParams({ timeMin: from, timeMax: to, singleEvents: 'true', orderBy: 'startTime', maxResults: String(max) }));
-      return (listed.items || []).filter(item => item.status !== 'cancelled').map(item => ({ id: item.id, title: item.summary || '(sans titre)',
+      return (listed.items || []).filter((item: GoogleEvent) => item.status !== 'cancelled').map((item: GoogleEvent) => ({ id: item.id, title: item.summary || '(sans titre)',
         start: item.start?.dateTime || item.start?.date || '', end: item.end?.dateTime || item.end?.date || '', allDay: !item.start?.dateTime,
-        location: item.location || '', organizer: item.organizer?.email || '', attendees: (item.attendees || []).map(attendee => attendee.email).filter(Boolean) }));
+        location: item.location || '', organizer: item.organizer?.email || '', attendees: (item.attendees || []).flatMap(attendee => attendee.email || []) }));
     },
   };
 }
@@ -133,22 +164,22 @@ export const fileScope = 'https://www.googleapis.com/auth/drive.file';
 
 // Only POST to a new document and its own batchUpdate endpoint. No Drive listing or file lookup.
 /** Turns the laid out slides into native, editable elements. Slides are 720 points wide by default. */
-export function slideRequests(deck, { brand = {}, name = '' } = {}) {
+export function slideRequests(deck: Deck, { brand = {}, name = '' }: { brand?: Brand, name?: string } = {}) {
   // The native Slides endpoint has no arbitrary SVG path shape. Reserve no empty drawing column.
   const native = { slides: deck.slides.map(({ svg, ...slide }) => slide) };
   const scenes = deckScenes(native, { brand, name, format: 'landscape' });
   const { google: fontFamily } = deckFont(brand);
   const scale = 720 / scenes[0].width;
-  const pt = value => ({ magnitude: Math.round(value * 100) / 100, unit: 'PT' });
-  const solid = hex => ({ solidFill: { color: { rgbColor: rgb(hex) } } });
-  const rgb = hex => Object.fromEntries(['red', 'green', 'blue'].map((key, i) => [key, parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16) / 255]));
+  const pt = (value: number) => ({ magnitude: Math.round(value * 100) / 100, unit: 'PT' });
+  const solid = (hex: string) => ({ solidFill: { color: { rgbColor: rgb(hex) } } });
+  const rgb = (hex: string) => Object.fromEntries(['red', 'green', 'blue'].map((key, i) => [key, parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16) / 255]));
   // Text boxes keep an inner margin that the API cannot remove.
   const inset = 7.2;
   return scenes.flatMap((scene, i) => {
     const pageObjectId = 'lat_page_' + i;
     return [{ createSlide: { objectId: pageObjectId, slideLayoutReference: { predefinedLayout: 'BLANK' } } },
       { updatePageProperties: { objectId: pageObjectId, pageProperties: { pageBackgroundFill: solid(scene.background) }, fields: 'pageBackgroundFill.solidFill.color' } },
-      ...scene.shapes.filter(shape => shape.kind !== 'logo').flatMap((shape, n) => {
+      ...scene.shapes.filter(shape => shape.kind !== 'logo' && shape.kind !== 'path').flatMap((shape, n) => {
         const objectId = 'lat_shape_' + i + '_' + n;
         const text = shape.kind === 'text';
         const [x, y, w, h] = [shape.x, shape.y, shape.w, shape.h].map(value => value * scale);
@@ -158,16 +189,16 @@ export function slideRequests(deck, { brand = {}, name = '' } = {}) {
         const requests: any[] = [{ createShape: { objectId, shapeType, elementProperties: { pageObjectId, size: { width: pt(w + 2 * margin), height: pt(h + 2 * margin) },
           transform: { scaleX: 1, scaleY: 1, translateX: x - margin, translateY: y - margin, unit: 'PT' } } } }];
         if (!text) {
-          const outline = shape.stroke ? { outlineFill: solid(shape.fill), weight: pt(shape.stroke * scale) } : { propertyState: 'NOT_RENDERED' };
+          const outline = shape.stroke ? { outlineFill: solid(shape.fill!), weight: pt(shape.stroke * scale) } : { propertyState: 'NOT_RENDERED' };
           return [...requests, { updateShapeProperties: { objectId,
-            shapeProperties: { shapeBackgroundFill: shape.stroke ? { propertyState: 'NOT_RENDERED' } : solid(shape.fill), outline },
+            shapeProperties: { shapeBackgroundFill: shape.stroke ? { propertyState: 'NOT_RENDERED' } : solid(shape.fill!), outline },
             fields: shape.stroke ? 'shapeBackgroundFill.propertyState,outline.outlineFill.solidFill.color,outline.weight' : 'shapeBackgroundFill.solidFill.color,outline.propertyState' } }];
         }
         requests.push({ insertText: { objectId, text: shape.text } },
           { updateTextStyle: { objectId, textRange: { type: 'ALL' }, fields: 'fontSize,foregroundColor,weightedFontFamily',
             style: { fontSize: pt(shape.size * scale), foregroundColor: { opaqueColor: { rgbColor: rgb(shape.color) } }, weightedFontFamily: { fontFamily, weight: shape.weight } } } },
           { updateParagraphStyle: { objectId, textRange: { type: 'ALL' }, fields: 'alignment,lineSpacing',
-            style: { alignment: { left: 'START', center: 'CENTER', right: 'END' }[shape.align], lineSpacing: Math.round(shape.leading / 1.366 * 100) } } });
+            style: { alignment: { left: 'START', center: 'CENTER', right: 'END' }[shape.align as 'left'], lineSpacing: Math.round(shape.leading / 1.366 * 100) } } });
         const start = shape.highlight ? shape.text.indexOf(shape.highlight) : -1;
         if (start >= 0) requests.push({ updateTextStyle: { objectId, textRange: { type: 'FIXED_RANGE', startIndex: start, endIndex: start + shape.highlight.length },
           style: { foregroundColor: { opaqueColor: { rgbColor: rgb(shape.highlightColor) } } }, fields: 'foregroundColor' } });
@@ -176,14 +207,14 @@ export function slideRequests(deck, { brand = {}, name = '' } = {}) {
   });
 }
 
-export async function createGoogleFile(token: string, { format, title, text, deck, brand, name }: { format: string, title: string, text?: string, deck?: any, brand?: any, name?: string }) {
+export async function createGoogleFile(token: string, { format, title, text, deck, brand, name }: { format: string, title: string, text?: string, deck?: Deck, brand?: Brand, name?: string }) {
   const slides = format === 'slides';
   if (!slides && format !== 'doc') throw new Error('Format Google inconnu.');
   if (slides && !deck?.slides?.length) throw new Error('Plan des slides manquant. Propose à nouveau les slides.');
 
-  const requests: any[] = slides ? slideRequests(deck, { brand, name }) : [{ insertText: { location: { index: 1 }, text } }];
+  const requests: any[] = slides ? slideRequests(deck!, { brand, name }) : [{ insertText: { location: { index: 1 }, text } }];
   const base = slides ? 'https://slides.googleapis.com/v1/presentations' : 'https://docs.googleapis.com/v1/documents';
-  async function send(url, body) {
+  async function send(url: string, body: object) {
     const response = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
       body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });
     if (!response.ok) throw new Error('Google a refusé la création (HTTP ' + response.status + ').');

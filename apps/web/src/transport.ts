@@ -1,6 +1,6 @@
 export const isPreview = false;
 
-export async function request(payload, view, read) {
+export async function request<T>(payload: unknown, view: { project?: { id: string } | null; page: string }, read: (response: Response) => Promise<T>) {
   const [kind, linked] = location.hash.slice(1).split('/');
   const project = view.project?.id || (kind === 'assistant' ? 'personal-assistant' : linked) || '';
   const query = new URLSearchParams({ page: view.page, project });

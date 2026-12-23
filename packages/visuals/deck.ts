@@ -1,7 +1,20 @@
+import type { Brand, Deck, Slide } from '../core/types.js';
 import { vectorShapes } from './vector.js';
 
 // Slides: a structured plan written by an agent, laid out here into simple shapes. The same shapes are painted
 // on a canvas by the interface and sent as native, editable elements to Google Slides by the service.
+type Measure = (text: string, font: { size: number, weight: number, family: string }) => number;
+type Tone = ReturnType<typeof surfaces>['paper'];
+interface Box { x: number; y: number; w: number; h: number }
+/** What a laid out slide is made of. */
+export type Shape = Box & (
+  | { kind: 'rect'; fill: string; radius: number; stroke?: undefined }
+  | { kind: 'ellipse'; fill: string; stroke: number; radius?: undefined }
+  | { kind: 'path'; points: number[][]; fill?: string; outline?: string; thickness: number }
+  | { kind: 'logo' }
+  | { kind: 'text'; text: string; lines: string[]; size: number; weight: number; color: string; align: string; leading: number;
+      family: string; fitWidth: number; highlight: string; highlightColor: string; role: string });
+
 const slideTypes = ['cover', 'idea', 'stat', 'steps', 'list', 'compare', 'quote', 'cta'];
 const formats = { portrait: [1080, 1350], landscape: [1920, 1080] };
 // `office` is a font present with PowerPoint: a missing one would be replaced by a serif.
@@ -11,21 +24,21 @@ const fonts = {
   monospace: { css: 'ui-monospace, Menlo, Consolas, monospace', google: 'Roboto Mono', office: 'Courier New' },
 };
 const fontNames = Object.keys(fonts);
-const deckFont = brand => fonts[brand?.font] || fonts['sans-serif'];
+const deckFont = (brand: Brand | undefined) => fonts[brand?.font as keyof typeof fonts] || fonts['sans-serif'];
 
-const channels = hex => hex.slice(1).match(/../g).map(part => parseInt(part, 16));
-const mix = (a, b, share) => '#' + channels(a).map((value, i) => Math.round(value + (channels(b)[i] - value) * share).toString(16).padStart(2, '0')).join('');
-function luminance(hex) {
+const channels = (hex: string) => hex.slice(1).match(/../g)!.map(part => parseInt(part, 16));
+const mix = (a: string, b: string, share: number) => '#' + channels(a).map((value, i) => Math.round(value + (channels(b)[i] - value) * share).toString(16).padStart(2, '0')).join('');
+function luminance(hex: string) {
   const [r, g, b] = channels(hex).map(value => value / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
-const ink = background => luminance(background) > 0.179 ? '#000000' : '#ffffff';
-function contrast(a, b) {
+const ink = (background: string) => luminance(background) > 0.179 ? '#000000' : '#ffffff';
+function contrast(a: string, b: string) {
   const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (light + 0.05) / (dark + 0.05);
 }
 /** Moves a color toward the ink of its background until it is readable on it. */
-function readable(color, background, ratio) {
+function readable(color: string, background: string, ratio: number) {
   for (let share = 0; share < 1; share += 0.05) {
     const candidate = mix(color, ink(background), share);
     if (contrast(candidate, background) >= ratio) return candidate;
@@ -37,7 +50,7 @@ function surfaces({ background = '#152239', accent = '#69edc5' } = {}) {
   const dark = ink(background) === '#ffffff';
   const deep = dark ? background : mix(mix(accent, '#000000', 0.8), '#0c0e12', 0.5);
   const paper = dark ? mix(background, '#ffffff', 0.94) : background;
-  const surface = bg => {
+  const surface = (bg: string) => {
     const tone = ink(bg);
     const fg = tone === '#ffffff' ? '#ffffff' : contrast(deep, bg) >= 7 ? deep : '#000000';
     const accented = bg === accent ? fg : readable(accent, bg, 4.5);
@@ -48,12 +61,12 @@ function surfaces({ background = '#152239', accent = '#69edc5' } = {}) {
 
 // Widths of Manrope ExtraBold, in thousandths of the size: the service has no canvas to measure a text.
 const narrow = /[iljI.,:;'’|!]/, wide = /[mwMW@%—…]/, capital = /[A-ZÀ-Ý0-9&+=?#]/;
-const estimate = (text: string, { size, family }) => size * (family === fonts.monospace.css ? text.length * 0.62
+const estimate = (text: string, { size, family }: { size: number; family: string }) => size * (family === fonts.monospace.css ? text.length * 0.62
   : Array.from(text).reduce((sum, char) => sum + (char === ' ' || char === ' ' ? 0.28 : narrow.test(char) ? 0.32 : wide.test(char) ? 0.95 : capital.test(char) ? 0.72 : 0.6), 0));
 
-const tidy = text => text.replace(/ ([?!:;»%])/g, ' $1').replace(/« /g, '« ');
+const tidy = (text: string) => text.replace(/ ([?!:;»%])/g, ' $1').replace(/« /g, '« ');
 /** Cuts a text into lines. A word wider than the box is cut too, so that nothing leaves the slide. */
-function wrap(text, width, measure) {
+function wrap(text: string, width: number, measure: (text: string) => number) {
   const lines = [];
   for (const paragraph of text.split('\n')) {
     let line = '';
@@ -70,10 +83,10 @@ function wrap(text, width, measure) {
   return lines;
 }
 /** The largest size at which the text fits its box, with lines of similar length for titles. */
-function fit(text, { w, h, max, min = 24, leading = 1.3, weight = 500, family, balance = false, whole = false }, measure) {
+function fit(text: string, { w, h, max, min = 24, leading = 1.3, weight = 500, family, balance = false, whole = false }: { w: number; h: number; max: number; min?: number; leading?: number; weight?: number; family: string; balance?: boolean; whole?: boolean }, measure: Measure) {
   const value = tidy(text);
   for (let size = max; ; size = Math.max(min, size - 2)) {
-    const width = part => measure(part, { size, weight, family });
+    const width = (part: string) => measure(part, { size, weight, family });
     const lines = wrap(value, w, width);
     const split = value.split(/\s+/).some(word => width(word) > w);
     if (size > min && (lines.length * size * leading > h || split || (whole && lines.length > 1))) continue;
@@ -97,8 +110,8 @@ function fit(text, { w, h, max, min = 24, leading = 1.3, weight = 500, family, b
 /**
  * Lays a plan out. Each scene has a background and shapes: rect, ellipse, text and logo.
  */
-function deckScenes(deck: { slides: any[] }, { brand = {}, name = '', format = 'portrait', fontFamily = '', measure = estimate }: { brand?: any, name?: string, format?: string, fontFamily?: string, measure?: (text: string, font: { size: number, weight: number, family: string }) => number } = {}) {
-  const [W, H] = formats[format];
+function deckScenes(deck: Deck, { brand = {}, name = '', format = 'portrait', fontFamily = '', measure = estimate }: { brand?: Brand, name?: string, format?: string, fontFamily?: string, measure?: Measure } = {}) {
+  const [W, H] = formats[format as keyof typeof formats];
   const landscape = format === 'landscape';
   const M = landscape ? 120 : 88;
   const family = fontFamily || deckFont(brand).css;
@@ -110,19 +123,19 @@ function deckScenes(deck: { slides: any[] }, { brand = {}, name = '', format = '
     // The accent is kept for the figure and the last slide; the others alternate.
     const tone = ['stat', 'cta'].includes(slide.type) ? tones.accent : ['cover', 'quote'].includes(slide.type) ? tones.deep
       : papers++ % 2 ? tones.deep : tones.paper;
-    const shapes = [];
+    const shapes: Shape[] = [];
     const art = vectorShapes(slide.svg);
     const illustrated = art.length && ['idea','cover','cta','quote','stat'].includes(slide.type);
-    const drawArt = (x,y,size) => {
+    const drawArt = (x: number,y: number,size: number) => {
       for (const { points, fill, stroke, width } of art) {
         shapes.push({ kind: 'path', x, y, w: size, h: size, points,
-          fill: fill.startsWith('#') ? fill : tone[fill], outline: stroke.startsWith('#') ? stroke : tone[stroke], thickness: size*width/100 });
+          fill: fill.startsWith('#') ? fill : tone[fill as keyof Tone], outline: stroke.startsWith('#') ? stroke : tone[stroke as keyof Tone], thickness: size*width/100 });
       }
     };
-    const rect = (x, y, w, h, fill, radius = 0) => shapes.push({ kind: 'rect', x, y, w, h, fill, radius });
-    const circle = (x, y, r, fill, stroke = 0) => shapes.push({ kind: 'ellipse', x: x - r, y: y - r, w: 2 * r, h: 2 * r, fill, stroke });
+    const rect = (x: number, y: number, w: number, h: number, fill: string, radius = 0) => shapes.push({ kind: 'rect', x, y, w, h, fill, radius });
+    const circle = (x: number, y: number, r: number, fill: string, stroke = 0) => shapes.push({ kind: 'ellipse', x: x - r, y: y - r, w: 2 * r, h: 2 * r, fill, stroke });
     /** Adds a text and returns the height it takes. `anchor: 'bottom'` grows it upward from y + h. */
-    const write = (text, x, y, w, h, options: { max?: number, weight?: number, color?: string, align?: string, anchor?: string, leading?: number, highlight?: string, role?: string, min?: number, balance?: boolean, whole?: boolean } = {}) => {
+    const write = (text: string, x: number, y: number, w: number, h: number, options: { max?: number, weight?: number, color?: string, align?: string, anchor?: string, leading?: number, highlight?: string, role?: string, min?: number, balance?: boolean, whole?: boolean } = {}) => {
       if (!text) return 0;
       const { max = 40, weight = 500, color = tone.fg, align = 'left', anchor = 'top', leading = 1.36, highlight = '', role = '' } = options;
       const set = fit(text, { w, h, max, weight, leading, family, min: options.min, balance: options.balance, whole: options.whole }, measure);
@@ -132,9 +145,9 @@ function deckScenes(deck: { slides: any[] }, { brand = {}, name = '', format = '
         highlight: highlight && tidy(highlight), highlightColor: tone.bright, role });
       return height;
     };
-    const title = (text, x, y, w, h, max, options = {}) =>
+    const title = (text: string, x: number, y: number, w: number, h: number, max: number, options = {}) =>
       write(text, x, y, w, h, { max, min: 40, weight: 800, leading: 1.12, balance: true, highlight: slide.highlight, role: 'title', ...options });
-    const label = (text, x, y, options = {}) => write(text, x, y, W - x - M, 40, { max: 27, weight: 700, color: tone.accent, ...options });
+    const label = (text: string, x: number, y: number, options = {}) => write(text, x, y, W - x - M, 40, { max: 27, weight: 700, color: tone.accent, ...options });
 
     // A ring straddles every other page break: swiping the carousel completes it.
     const pair = Math.floor(index / 2);
@@ -176,7 +189,7 @@ function deckScenes(deck: { slides: any[] }, { brand = {}, name = '', format = '
       const headingH = (available-numberH)*(body ? .54 : 1);
       const headY = start+topSpace+numberH;
       if (slide.kicker) write(slide.kicker,M,start,column,42,{max:28,weight:700,color:tone.accent});
-      if (stat) title(slide.value,M,start+topSpace,column,numberH,190,{whole:true,highlight:''});
+      if (stat) title(slide.value!,M,start+topSpace,column,numberH,190,{whole:true,highlight:''});
       title(heading,M,headY,column,headingH,landscape ? 108 : 88,
         {anchor:body ? 'bottom' : 'middle',min:quote ? 25 : 36});
       if (body) write(body,M,headY+headingH+20,column,low-headY-headingH-20,{max:42,color:tone.muted});
@@ -186,7 +199,7 @@ function deckScenes(deck: { slides: any[] }, { brand = {}, name = '', format = '
       const width = landscape ? inner * 0.78 : inner;
       const space = y1 - y0 - support - (slide.kicker ? 100 : 0);
       const height = title(slide.title, M, y1 - support - space, width, space, landscape ? 148 : 128, { anchor: 'bottom' });
-      write(slide.text, M, y1 - support + 36, landscape ? inner * 0.62 : inner, support - 36, { max: landscape ? 42 : 40, color: tone.muted });
+      write(slide.text!, M, y1 - support + 36, landscape ? inner * 0.62 : inner, support - 36, { max: landscape ? 42 : 40, color: tone.muted });
       if (slide.kicker) {
         const pill = Math.min(inner, measure(slide.kicker, { size: 28, weight: 700, family }) * 1.06 + 60);
         const pillY = y1 - support - height - 100;
@@ -197,17 +210,17 @@ function deckScenes(deck: { slides: any[] }, { brand = {}, name = '', format = '
       const below = (landscape ? 0.46 : 0.42) * (y1 - y0);
       const split = y1 - below;
       label(slide.kicker, M, y0);
-      title(slide.value, M, y0 + 50, inner, split - y0 - 50, landscape ? 420 : 380, { anchor: 'bottom', leading: 1.2, whole: true, highlight: '' });
+      title(slide.value!, M, y0 + 50, inner, split - y0 - 50, landscape ? 420 : 380, { anchor: 'bottom', leading: 1.2, whole: true, highlight: '' });
       const height = title(slide.title, M, split + 28, landscape ? inner * 0.7 : inner, below * 0.52, landscape ? 72 : 68);
-      write(slide.text, M, split + 28 + height + 24, landscape ? inner * 0.6 : inner, below - height - 60, { max: 38, color: tone.muted });
+      write(slide.text!, M, split + 28 + height + 24, landscape ? inner * 0.6 : inner, below - height - 60, { max: 38, color: tone.muted });
     } else if (slide.type === 'quote') {
       const width = landscape ? inner * 0.84 : inner, high = y1 - y0 - 310;
-      const set = fit(slide.text, { w: width, h: high, max: 96, min: 40, weight: 800, leading: 1.2, family, balance: true }, measure);
+      const set = fit(slide.text!, { w: width, h: high, max: 96, min: 40, weight: 800, leading: 1.2, family, balance: true }, measure);
       const height = set.lines.length * set.size * 1.2;
       // The mark, the sentence and its author are centered as one block.
       const start = y0 + Math.max(0, (high - height) / 2);
       title('“', M - 8, start - 10, 300, 300, 300, { color: tone.accent, leading: 1, highlight: '' });
-      title(slide.text, M, start + 190, width, height + 1, set.size, { leading: 1.2 });
+      title(slide.text!, M, start + 190, width, height + 1, set.size, { leading: 1.2 });
       rect(M, start + 190 + height + 44, 72, 8, tone.accent, 4);
       write(slide.title, M, start + 190 + height + 72, inner, 60, { max: 34, weight: 600, color: tone.muted });
     } else if (slide.type === 'cta') {
@@ -216,22 +229,22 @@ function deckScenes(deck: { slides: any[] }, { brand = {}, name = '', format = '
       const space = y1 - y0 - link - support - 60;
       label(slide.kicker, M, y0);
       title(slide.title, M, y0 + 60, landscape ? inner * 0.8 : inner, space, landscape ? 148 : 124, { anchor: 'bottom', highlight: '' });
-      write(slide.text, M, y1 - link - support + 34, landscape ? inner * 0.62 : inner, support - 34, { max: 40, color: tone.fg });
+      write(slide.text!, M, y1 - link - support + 34, landscape ? inner * 0.62 : inner, support - 34, { max: 40, color: tone.fg });
       if (link) {
-        const width = Math.min(inner, measure(slide.value, { size: 36, weight: 700, family }) * 1.08 + 90);
+        const width = Math.min(inner, measure(slide.value!, { size: 36, weight: 700, family }) * 1.08 + 90);
         rect(M, y1 - 96, width, 96, tone.fg, 48);
-        write(slide.value, M + 30, y1 - 73, width - 60, 50, { max: 36, weight: 700, color: ink(tone.fg), align: 'center', whole: true });
+        write(slide.value!, M + 30, y1 - 73, width - 60, 50, { max: 36, weight: 700, color: ink(tone.fg), align: 'center', whole: true });
       }
     } else if (slide.type === 'idea') {
       label(slide.kicker, M, y0);
       if (landscape) {
         title(slide.title, M, y0 + 70, inner * 0.56, y1 - y0 - 70, 104);
-        write(slide.text, M + inner * 0.64, y0 + 70, inner * 0.36, y1 - y0 - 70, { max: 44, color: tone.muted, anchor: 'bottom' });
+        write(slide.text!, M + inner * 0.64, y0 + 70, inner * 0.36, y1 - y0 - 70, { max: 44, color: tone.muted, anchor: 'bottom' });
       } else {
         const height = title(slide.title, M, y0 + 70, inner, (y1 - y0) * 0.58, 104);
         const bodyY = y0 + 70 + height + 56;
         rect(M, bodyY, 72, 8, tone.accent, 4);
-        write(slide.text, M, bodyY + 48, inner * 0.94, y1 - bodyY - 48, { max: 46, color: tone.muted });
+        write(slide.text!, M, bodyY + 48, inner * 0.94, y1 - bodyY - 48, { max: 46, color: tone.muted });
       }
     } else {
       label(slide.kicker, M, y0);
@@ -239,7 +252,7 @@ function deckScenes(deck: { slides: any[] }, { brand = {}, name = '', format = '
       const blockY = y0 + 58 + height + 52, room = y1 - blockY;
       const gap = 24;
       if (slide.type === 'compare') {
-        const sides = [['Avant', slide.before, tone.panel, tone.fg, tone.muted], ['Après', slide.after, tones.accent.bg, tones.accent.fg, tones.accent.fg]];
+        const sides: [string, string[], string, string, string][] = [['Avant', slide.before, tone.panel, tone.fg, tone.muted], ['Après', slide.after, tones.accent.bg, tones.accent.fg, tones.accent.fg]];
         sides.forEach(([side, lines, fill, color, soft], i) => {
           const w = landscape ? (inner - gap) / 2 : inner, h = landscape ? room : (room - gap) / 2;
           const px = M + (landscape ? i * (w + gap) : 0), py = blockY + (landscape ? 0 : i * (h + gap));
@@ -291,9 +304,9 @@ function deckScenes(deck: { slides: any[] }, { brand = {}, name = '', format = '
   });
 }
 
-const slideText = slide => [slide.type === 'stat' && slide.value, slide.title, slide.text, ...(slide.points || []).map(point => [point.title, point.text].filter(Boolean).join(' : ')),
+const slideText = (slide: Slide) => [slide.type === 'stat' && slide.value, slide.title, slide.text, ...(slide.points || []).map(point => [point.title, point.text].filter(Boolean).join(' : ')),
   slide.before?.length && 'Avant : ' + slide.before.join(', '), slide.after?.length && 'Après : ' + slide.after.join(', '), slide.type === 'cta' && slide.value].filter(Boolean).join('\n');
 /** The readable content of a plan, shown where a person validates it. */
-const deckText = deck => deck.slides.map((slide, i) => '**Slide ' + (i + 1) + '**\n\n' + slideText(slide)).join('\n\n');
+const deckText = (deck: Deck) => deck.slides.map((slide, i) => '**Slide ' + (i + 1) + '**\n\n' + slideText(slide)).join('\n\n');
 
 export { fontNames, slideTypes, formats, deckFont, ink, contrast, surfaces, wrap, fit, deckScenes, deckText };

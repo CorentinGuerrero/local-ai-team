@@ -4,19 +4,19 @@
 export const defaultMaxCorrections = 3;
 
 /** The limit of a project; projects saved before have none. */
-export function correctionLimit(project) {
+export function correctionLimit(project?: Pick<import('../core/types.js').Project, 'maxCorrections'>) {
   const value = project?.maxCorrections;
-  return Number.isInteger(value) && value >= 0 && value <= 10 ? value : defaultMaxCorrections;
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 10 ? value : defaultMaxCorrections;
 }
 
-const same = text => text.replace(/\s+/g, ' ').trim().toLowerCase();
+const same = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
 
 /**
  * The blocking points of a mission after a review: each one is new, persisting or resolved.
  * A point the tech lead does not mention stays open until a review approves the work.
  */
-export function trackBlockers(previous: { id: string, text: string, status: string }[] = [], review: { verdict: string, comment?: string, blockers?: { id?: string, status?: string, text?: string }[] }, failedTests = []) {
-  const reported = [...(review.blockers || [])].filter(item => item?.text?.trim());
+export function trackBlockers(previous: { id: string, text: string, status: string }[] = [], review: { verdict: string, comment?: string, blockers?: { id?: string, status?: string, text?: string }[] }, failedTests: { repo?: string }[] = []) {
+  const reported = [...(review.blockers || [])].filter((item): item is typeof item & { text: string } => Boolean(item?.text?.trim()));
   const approved = review.verdict === 'ready';
   let last = previous.reduce((max, item) => Math.max(max, Number(item.id.slice(1)) || 0), 0);
   const points = previous.map(point => {

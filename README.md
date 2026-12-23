@@ -4,7 +4,7 @@ Local AI Team coordonne des agents configurables pour analyser tes dépôts Git,
 
 [Contribuer](CONTRIBUTING.md) · [Signaler une vulnérabilité](SECURITY.md) · [Licence MIT](LICENSE)
 
-[Mise à jour, retour arrière et fonctionnement du worker](docs/MIGRATION.md) · [Suivi de la migration](docs/RAF.md)
+[Mise à jour, retour arrière et fonctionnement du worker](docs/MIGRATION.md)
 
 ## Vue d’ensemble
 
@@ -576,7 +576,7 @@ Les contrôleurs sont dans `apps/api/src/`. Le superviseur lance l’API et le w
 | `npm run build` | Compile les modules TypeScript dans `dist/` et construit l’interface Vue. |
 | `npm run test:nest` | Vérifie les contrats HTTP, les accès et les téléchargements. |
 | `npm run check` | Vérifie la syntaxe des fichiers JavaScript. |
-| `npm run typecheck` | Vérifie le serveur, les modules métier et les composants Vue. Les types partagés de l’état sont dans `packages/core/types.d.ts`. |
+| `npm run typecheck` | Vérifie le projet complet en mode strict, composants Vue compris. Les types partagés de l’état sont dans `packages/core/types.d.ts`. |
 | `npm test` | Exécute les tests avec de vrais dépôts Git temporaires et des doublures pour GitHub, les moteurs de conteneurs et les CLI. |
 | `npm run test:e2e` | Vérifie la session, les filtres et les liens directs avec Chromium installé par Playwright. |
 | `npm run verify:docker` | Construit l’image et vérifie la connexion et la persistance dans un volume temporaire. |

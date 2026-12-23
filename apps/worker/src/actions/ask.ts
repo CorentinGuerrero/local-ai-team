@@ -1,3 +1,4 @@
+import type { ActionContext, ActionHandler, ActionInput, Agent, Repo, Services } from '../../../../packages/core/types.js';
 import { hasDev } from '../../../../packages/core/project-modules.js';
 
 // One entry point for "do this": the service picks the path a person would otherwise choose
@@ -11,7 +12,7 @@ const questionStart = /^(?:(?:comment|pourquoi|quel(?:le)?s?|qui|où|quand|combi
 const issueRequest = /\b(?:une|des|deux|trois|quelques|mes|nos)\s+(?:\p{L}+\s+)?issues?\b|\bissues?\s+(?:github|pour|sur|qui)\b/iu;
 export const askIntents = ['auto', 'question', 'objective'];
 
-export function classifyRequest(text, { dev = true, intent = 'auto' } = {}): { kind: 'pull' | 'issue', number: string, origin: string } | { kind: 'question' | 'objective' } {
+export function classifyRequest(text: string, { dev = true, intent = 'auto' } = {}): { kind: 'pull' | 'issue', number: string, origin: string } | { kind: 'question' | 'objective' } {
   const value = String(text || '').trim();
   if (!dev || intent === 'question') return { kind: 'question' };
   if (intent === 'objective') return { kind: 'objective' };
@@ -26,16 +27,16 @@ export function classifyRequest(text, { dev = true, intent = 'auto' } = {}): { k
 }
 
 /** First line of the request, shortened on a word boundary. */
-export function requestTitle(text, max = 100) {
+export function requestTitle(text: string, max = 100) {
   const line = String(text || '').trim().split('\n')[0].replace(/^#\d+\s*[·:-]?\s*/, '').trim();
   if (line.length <= max) return line;
   const cut = line.slice(0, max);
   return cut.slice(0, cut.lastIndexOf(' ') > max / 2 ? cut.lastIndexOf(' ') : max).replace(/[\s,;:.-]+$/, '') + '…';
 }
 
-const plain = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const plain = (value: unknown) => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 /** The usual team of a project: who plans, who develops and who reviews, as the forms preselect them. */
-export function defaultTeam(agents) {
+export function defaultTeam(agents: Agent[]) {
   const developer = agents.find(agent => /develop|\bdev\b/.test(plain(agent.role))) || agents[0];
   const reviewer = agents.find(agent => agent.id !== developer?.id && /lead|qa|relect|review/.test(plain(agent.role))) ||
     agents.find(agent => agent.id !== developer?.id);
@@ -44,24 +45,24 @@ export function defaultTeam(agents) {
 }
 
 /** The repository a request names (link origin or name in the text), else the first one. */
-export function requestRepo(repos, text, origin = '') {
+export function requestRepo(repos: Repo[], text: string, origin = '') {
   const wanted = plain(origin);
   const named = repos.find(repo => wanted && (plain(repo.name) === wanted || wanted.endsWith('/' + plain(repo.name)) || plain(repo.name).endsWith('/' + wanted.split('/')[1])));
   if (named || wanted) return named;
   const words = plain(text);
   return repos.find(repo => words.includes(plain(repo.name))) ||
-    repos.find(repo => words.includes(plain(repo.name).split('/').pop())) || repos[0];
+    repos.find(repo => words.includes(plain(repo.name).split('/').pop()!)) || repos[0];
 }
 
-export function askActions({ required, getState, scopedRepos, belongs, handlers }) {
+export function askActions({ required, getState, scopedRepos, belongs, handlers }: Pick<Services, 'required' | 'getState' | 'scopedRepos' | 'belongs'> & { handlers: () => Record<string, ActionHandler> }) {
   // Runs an existing action and returns what it would have replied.
-  const call = async (name, context, input) => {
-    let body;
-    await handlers()[name]({ ...context, input: { ...input, action: name }, id: input.id, reply: (status, value) => { body = value; } });
+  const call = async (name: string, context: Omit<ActionContext, 'input' | 'reply' | 'id'>, input: ActionInput) => {
+    let body: any;
+    await handlers()[name]({ ...context, input: { ...input, action: name }, id: input.id, reply: (status: number, value: unknown) => { body = value; } });
     return body;
   };
   return {
-    async ask({ input, reply, project, projectId }) {
+    async ask({ input, reply, project, projectId }: ActionContext) {
       const text = required(input.text, 'Ta demande', 6000);
       const intent = askIntents.includes(input.intent) ? input.intent : 'auto';
       const dev = hasDev(project);
@@ -69,7 +70,7 @@ export function askActions({ required, getState, scopedRepos, belongs, handlers 
       const agents = getState().agents.filter(agent => agent.project === projectId);
       if (!agents.length) throw new Error('Ajoute d’abord un agent : ouvre « Préparer le projet » sur l’accueil.');
       const team = defaultTeam(agents);
-      const usable = member => member ? scopedRepos(project, member).filter(repo => repo.path) : [];
+      const usable = (member: Agent) => member ? scopedRepos(project, member).filter(repo => repo.path) : [];
       const context = { project, projectId };
       if (request.kind === 'question') {
         const member = team.planner;

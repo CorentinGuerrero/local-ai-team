@@ -1,20 +1,26 @@
 // Personal assistant: Google account connection, and the mail, calendar and graph capabilities that its
 // agents reach in code mode. Reading is free; drafts are created in Gmail, where the person sends them.
 // Calendar events and graph links proposed by agents wait for validation in the inbox, including live discussions.
+import type { MailMessage } from './google.js';
+import type { Enqueue, InboxEntry, State } from '../core/types.js';
+import { errorMessage } from '../core/errors.js';
+import type { CalendarEvent, MailLabel } from '../capabilities/capabilities.js';
 import { randomBytes } from 'node:crypto';
 import { normalizeAddress, openAssistantStore, organizationOf } from './assistant-store.js';
 import { createGoogleFile, fileScope, authorizationUrl, exchangeCode, googleClient, googleScopes, pkcePair, rawMessage, refreshAccess, revokeToken } from './google.js';
 
-export const mailLabels = Object.freeze(['à traiter', 'à lire', 'sans action']);
+export type Assistant = ReturnType<typeof createAssistant>;
+
+export const mailLabels = Object.freeze<MailLabel[]>(['à traiter', 'à lire', 'sans action']);
 export const linkRelations = Object.freeze({ project: 'concerne le projet', colleague: 'travaille avec', alias: 'même personne' });
 const day = 86_400_000;
-const clip = (text, max) => String(text || '').length > max ? String(text).slice(0, max) + '\n… tronqué.' : String(text || '');
+const clip = (text: string, max: number) => String(text || '').length > max ? String(text).slice(0, max) + '\n… tronqué.' : String(text || '');
 
-export function createAssistant({ directory, env = process.env, getState, now, redirectUri, journal }: { directory: string, env?: any, getState: () => any, now: () => string, redirectUri: string, journal: (entry: { title: string, detail?: string, attention?: boolean, path?: string }) => void }) {
+export function createAssistant({ directory, env = process.env, getState, now, redirectUri, journal }: { directory: string, env?: NodeJS.ProcessEnv, getState: () => Pick<State, 'projects'>, now: () => string, redirectUri: string, journal: (entry: { title: string, detail?: string, attention?: boolean, path?: string }) => void }) {
   const store = openAssistantStore(directory, env);
-  const pending = new Map();
-  const access = new Map();
-  let connection = null;
+  const pending = new Map<string, { documents: boolean; verifier: string; expires: number }>();
+  const access = new Map<string, { token: string; expires: number }>();
+  let connection: { date: string; error: string | null } | null = null;
 
   function googleSettings() {
     const fromEnv = Boolean(env.LOCAL_AI_TEAM_GOOGLE_CLIENT_ID);
@@ -24,17 +30,17 @@ export function createAssistant({ directory, env = process.env, getState, now, r
   }
   const account = () => store.accounts()[0];
   const assistantProject = () => getState().projects.find(project => project.type === 'assistant');
-  function confidential(message) {
+  function confidential(message: Pick<MailMessage, 'threadId' | 'from' | 'to'> & { cc?: string[] }) {
     const rules = assistantProject()?.confidential || {};
     const addresses = new Set((rules.addresses || []).map(normalizeAddress));
-    const domains = new Set((rules.domains || []).map(domain => domain.toLowerCase()));
+    const domains = new Set((rules.domains || []).map((domain: string) => domain.toLowerCase()));
     return store.confidentialThread(message.threadId) || [message.from, ...(message.to || []), ...(message.cc || [])].some(address => {
       const email = normalizeAddress(address);
       return addresses.has(email) || domains.has(email.split('@')[1]);
     });
   }
 
-  async function token(id) {
+  async function token(id: string) {
     const cached = access.get(id);
     if (cached && cached.expires > Date.now() + 60_000) return cached.token;
     const row = store.account(id);
@@ -47,8 +53,8 @@ export function createAssistant({ directory, env = process.env, getState, now, r
       return fresh.access_token;
     } catch (error) {
       // The first failure tells the person at once: routines would otherwise fail in silence until they look.
-      if (!row.error) journal({ title: 'Compte Google à reconnecter', detail: row.email + ' · ' + error.message, attention: true, path: 'assistant/accounts' });
-      store.accountError(id, error.message);
+      if (!row.error) journal({ title: 'Compte Google à reconnecter', detail: row.email + ' · ' + errorMessage(error), attention: true, path: 'assistant/accounts' });
+      store.accountError(id, errorMessage(error));
       throw error;
     }
   }
@@ -57,12 +63,12 @@ export function createAssistant({ directory, env = process.env, getState, now, r
     if (!current) throw new Error('Aucun compte Google connecté. Ouvre Mon assistant › Comptes pour en connecter un.');
     return { account: current, me: normalizeAddress(current.email), client: googleClient(() => token(current.id)) };
   }
-  function ingest(current, me, messages) {
+  function ingest(current: { id: string }, me: string, messages: MailMessage[]) {
     const date = now();
     for (const message of messages) store.ingestMessage(current.id, message, me, date);
     return messages.filter(message => !confidential(message));
   }
-  const summaryOf = message => {
+  const summaryOf = (message: MailMessage) => {
     const saved = store.message(message.id);
     return { id: message.id, threadId: message.threadId, from: message.from, fromName: message.names?.[message.from] || '', to: message.to, cc: message.cc,
       subject: message.subject, date: message.date, snippet: message.snippet, unread: Boolean(message.unread), label: saved?.label || null,
@@ -86,7 +92,7 @@ export function createAssistant({ directory, env = process.env, getState, now, r
     return due;
   }
 
-  function contact(address) {
+  function contact(address: string) {
     const email = normalizeAddress(address);
     if (!email) throw new Error('Adresse invalide.');
     const rules = assistantProject()?.confidential || {};
@@ -99,7 +105,7 @@ export function createAssistant({ directory, env = process.env, getState, now, r
     const threads = [...new Set(around.filter(item => item.kind === 'thread').map(item => item.id.slice(7)))]
       .map(thread => store.threadMessages(thread)).filter(messages => messages.length && !messages.some(confidential))
       .map(messages => {
-        const last = messages.at(-1);
+        const last = messages.at(-1)!;
         return { threadId: last.threadId, subject: messages[0].subject, date: last.date, lastFrom: last.from, messages: messages.length,
           recent: messages.slice(-3).map(({ id: message, from, date, snippet }) => ({ id: message, from, date, snippet })),
           waiting: messages.some(message => message.waitingUntil) };
@@ -111,10 +117,10 @@ export function createAssistant({ directory, env = process.env, getState, now, r
     const organization = organizationOf(email);
     return { email, known: true, name: person.name, me: Boolean(person.data.me), organization: organization || null, aliases: aliases.map(alias => alias.slice(7)),
       threads, events: around.filter(item => item.kind === 'event').sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10).map(({ name, date }) => ({ title: name, start: date })),
-      projects: [...new Map(linkedProjects.map(project => [project.id, { id: project.id, name: project.name }])).values()] };
+      projects: [...new Map(linkedProjects.map(project => [project!.id, { id: project!.id, name: project!.name }])).values()] };
   }
 
-  function entityFor(reference) {
+  function entityFor(reference: string) {
     const value = String(reference || '').trim();
     if (value.startsWith('project:')) {
       const project = getState().projects.find(item => item.id === value.slice(8) && item.type !== 'assistant' && !item.sample);
@@ -136,7 +142,7 @@ export function createAssistant({ directory, env = process.env, getState, now, r
         mails: store.recentMessages(40).map(message => ({ ...message, confidential: confidential(message) })),
         labels: mailLabels, connection };
     },
-    connectionResult(error) { connection = { date: now(), error }; },
+    connectionResult(error: string | null) { connection = { date: now(), error }; },
     /**
      * Checks each step of the Google setup and says which one to fix: the client, the account, then a
      * real call to Gmail and to Google Agenda (an API left disabled in Google Cloud answers 403).
@@ -149,13 +155,13 @@ export function createAssistant({ directory, env = process.env, getState, now, r
       checks.push({ label: 'Compte connecté', ok: Boolean(current), detail: current ? current.email : 'Connecte ton compte Google.' });
       if (!checks.every(check => check.ok)) return checks;
       const client = googleClient(() => token(current.id));
-      const disabled = (error, api) => /HTTP 403/.test(error.message) && /has not been used|disabled|SERVICE_DISABLED|accessNotConfigured/i.test(error.message)
-        ? 'Active ' + api + ' dans Google Cloud Console (API et services › Bibliothèque), attends une minute, puis vérifie à nouveau.' : error.message;
+      const disabled = (message: string, api: string) => /HTTP 403/.test(message) && /has not been used|disabled|SERVICE_DISABLED|accessNotConfigured/i.test(message)
+        ? 'Active ' + api + ' dans Google Cloud Console (API et services › Bibliothèque), attends une minute, puis vérifie à nouveau.' : message;
       try {
         await token(current.id);
         checks.push({ label: 'Autorisation', ok: true, detail: 'Jeton valide.' });
       } catch (error) {
-        checks.push({ label: 'Autorisation', ok: false, detail: error.message + ' Si l’application est en statut « Testing », publie-la depuis l’écran de consentement, puis reconnecte le compte.' });
+        checks.push({ label: 'Autorisation', ok: false, detail: errorMessage(error) + ' Si l’application est en statut « Testing », publie-la depuis l’écran de consentement, puis reconnecte le compte.' });
         return checks;
       }
       for (const [label, api, probe] of  (([
@@ -165,12 +171,12 @@ export function createAssistant({ directory, env = process.env, getState, now, r
           await probe();
           checks.push({ label, ok: true, detail: 'Accessible.' });
         } catch (error) {
-          checks.push({ label, ok: false, detail: disabled(error, api) });
+          checks.push({ label, ok: false, detail: disabled(errorMessage(error), api) });
         }
       }
       return checks;
     },
-    saveGoogleClient({ clientId, clientSecret }) {
+    saveGoogleClient({ clientId, clientSecret }: { clientId: string; clientSecret: string }) {
       if (googleSettings().fromEnv) throw new Error('Le client Google est défini par les variables d’environnement.');
       const id = String(clientId || '').trim();
       if (!/^[\w.-]+\.apps\.googleusercontent\.com$/.test(id)) throw new Error('Le Client ID se termine par .apps.googleusercontent.com.');
@@ -180,7 +186,7 @@ export function createAssistant({ directory, env = process.env, getState, now, r
     },
     documentsEnabled: () => Boolean(store.setting('documents.token')),
     forgetDocuments() { store.setSetting('documents.token', null); },
-    async exportDocument(content) {
+    async exportDocument(content: Parameters<typeof createGoogleFile>[1]) {
       const sealed = store.setting('documents.token');
       if (!sealed) throw new Error('Reconnecte Docs et Slides.');
       const { clientId, clientSecret } = googleSettings();
@@ -198,8 +204,8 @@ export function createAssistant({ directory, env = process.env, getState, now, r
       return authorizationUrl({ clientId, redirectUri, state, challenge, documents });
     },
     /** Completes the OAuth return. The state, single-use and short-lived, ties it to a connection started here. */
-    ownsState: state => pending.has(state),
-    async completeGoogle(params) {
+    ownsState: (state: string | null) => pending.has(state || ''),
+    async completeGoogle(params: URLSearchParams) {
       const started = pending.get(params.get('state') || '');
       pending.delete(params.get('state') || '');
       if (!started || started.expires < Date.now()) throw new Error('Demande de connexion inconnue ou expirée. Relance la connexion depuis Comptes.');
@@ -226,7 +232,7 @@ export function createAssistant({ directory, env = process.env, getState, now, r
       journal({ title: 'Compte Google connecté', detail: profile.emailAddress });
       return profile.emailAddress;
     },
-    async disconnect(id) {
+    async disconnect(id: string) {
       const row = store.account(id);
       if (!row) throw new Error('Compte introuvable.');
       let revoked = true;
@@ -236,7 +242,7 @@ export function createAssistant({ directory, env = process.env, getState, now, r
       journal({ title: 'Compte Google déconnecté', detail: row.email + (revoked ? '' : ' · révocation à confirmer dans ton compte Google') });
       return revoked;
     },
-    mark({ message, waitDays, confidential: secret, project }) {
+    mark({ message, waitDays, confidential: secret, project }: { message: string; waitDays?: number | string; confidential?: unknown; project?: string }) {
       const saved = store.message(String(message || ''));
       if (!saved) throw new Error('Mail introuvable.');
       if (waitDays !== undefined) {
@@ -249,7 +255,7 @@ export function createAssistant({ directory, env = process.env, getState, now, r
       if (project) store.link('thread:' + saved.threadId, 'project', entityFor('project:' + project), now(), 'person');
     },
     /** Applies an accepted proposal whose effect stays local to the assistant. */
-    applyProposal(item) {
+    applyProposal(item: InboxEntry) {
       if (item.kind === 'calendar.event' && item.event) {
         // Created through the API only now that the person validated; any failure leaves the creation link in the item as fallback.
         // The returned promise never rejects.
@@ -258,7 +264,7 @@ export function createAssistant({ directory, env = process.env, getState, now, r
             const created = await provider().client.createEvent(item.event);
             journal({ title: 'Événement créé dans Google Agenda', detail: item.event.title + ' · ' + item.event.start + (created.htmlLink ? ' · ' + created.htmlLink : '') });
           } catch (error) {
-            journal({ title: 'Événement non créé dans Google Agenda', detail: item.title + ' · ' + String(error.message).slice(0, 300) + ' · utilise le lien de création de la proposition.' });
+            journal({ title: 'Événement non créé dans Google Agenda', detail: item.title + ' · ' + String(errorMessage(error)).slice(0, 300) + ' · utilise le lien de création de la proposition.' });
           }
         })();
       }
@@ -269,7 +275,7 @@ export function createAssistant({ directory, env = process.env, getState, now, r
     /**
      * The capabilities of the assistant context, present once an account is connected.
      */
-    capabilities(enqueue: (kind: string, proposal: { title: string, text: string }, decorate?: (item: any) => void) => { id: string }) {
+    capabilities(enqueue: Enqueue) {
       if (!account()) return {};
       return {
         mail: {
@@ -277,35 +283,35 @@ export function createAssistant({ directory, env = process.env, getState, now, r
             const { account: current, me, client } = provider();
             return ingest(current, me, await client.search(String(query).slice(0, 500), Math.min(Math.max(1, Number(max) || 20), 50))).map(summaryOf);
           },
-          async read(id) {
+          async read(id: string) {
             const { account: current, me, client } = provider();
             const message = await client.read(String(id));
             if (!ingest(current, me, [message]).length) throw new Error('Ce mail est confidentiel : il est exclu du traitement par les agents.');
             return { ...summaryOf(message), body: clip(message.body, 20_000) };
           },
-          async thread(threadId) {
+          async thread(threadId: string) {
             const { account: current, me, client } = provider();
             const messages = await client.thread(String(threadId));
             const visible = ingest(current, me, messages);
             if (visible.length < messages.length) throw new Error('Cette conversation est confidentielle : elle est exclue du traitement par les agents.');
             return visible.slice(-20).map(message => ({ ...summaryOf(message), body: clip(message.body, 6000) }));
           },
-          label(id, label) {
+          label(id: string, label: MailLabel) {
             if (!mailLabels.includes(label)) throw new Error('Étiquette inconnue. Choisis parmi : ' + mailLabels.join(', ') + '.');
             const saved = store.message(String(id));
             if (!saved || confidential(saved)) throw new Error('Mail introuvable.');
             store.setLabel(saved.id, label);
             return { id: saved.id, label };
           },
-          async draft({ to, cc = [], subject, body }) {
+          async draft({ to, cc = [], subject, body }: { to: string | string[]; cc?: string | string[]; subject: string; body: string }) {
             const { client } = provider();
-            const recipients = [].concat(to || []).map(normalizeAddress).filter(Boolean);
+            const recipients = [to || []].flat().map(normalizeAddress).filter(Boolean);
             if (!recipients.length || !String(subject || '').trim() || !String(body || '').trim()) throw new Error('Un brouillon demande un destinataire, un objet et un texte.');
-            const created = await client.createDraft(rawMessage({ to: recipients, cc: [].concat(cc).map(normalizeAddress).filter(Boolean), subject, body: clip(body, 20_000) }));
+            const created = await client.createDraft(rawMessage({ to: recipients, cc: [cc].flat().map(normalizeAddress).filter(Boolean), subject, body: clip(body, 20_000) }));
             journal({ title: 'Brouillon préparé dans Gmail', detail: subject + ' · ' + recipients.join(', ') });
             return { draftId: created.id };
           },
-          async draftReply(id, body) {
+          async draftReply(id: string, body: string) {
             const { account: current, me, client } = provider();
             const message = await client.read(String(id));
             if (!ingest(current, me, [message]).length) throw new Error('Ce mail est confidentiel : il est exclu du traitement par les agents.');
@@ -319,7 +325,7 @@ export function createAssistant({ directory, env = process.env, getState, now, r
           followUps,
         },
         calendar: {
-          async events({ from = now(), to = new Date(Date.parse(now()) + 7 * day).toISOString(), max = 50 } = {}) {
+          async events({ from = now(), to = new Date(Date.parse(now()) + 7 * day).toISOString(), max = 50 } = {}): Promise<CalendarEvent[]> {
             const { client } = provider();
             const events = await client.events(new Date(from).toISOString(), new Date(to).toISOString(), Math.min(Math.max(1, Number(max) || 50), 250));
             for (const event of events) store.ingestEvent(event, now());
@@ -327,7 +333,7 @@ export function createAssistant({ directory, env = process.env, getState, now, r
           },
           async availability({ from = now(), to = new Date(Date.parse(now()) + 7 * day).toISOString() } = {}) {
             const events = (await this.events({ from, to, max: 250 })).filter(event => !event.allDay);
-            const busy = [];
+            const busy: { start: string; end: string }[] = [];
             for (const { start, end } of events.map(event => ({ start: new Date(event.start).toISOString(), end: new Date(event.end).toISOString() }))) {
               const last = busy.at(-1);
               if (last && start <= last.end) last.end = end > last.end ? end : last.end;
@@ -342,30 +348,30 @@ export function createAssistant({ directory, env = process.env, getState, now, r
             if (cursor < new Date(to).toISOString()) free.push({ start: cursor, end: new Date(to).toISOString() });
             return { busy, free };
           },
-          proposeEvent({ title, start, end, attendees = [], text = '' }) {
+          proposeEvent({ title, start, end, attendees = [], text = '' }: { title: string; start: string; end: string; attendees?: string | string[]; text?: string }) {
             const [begin, finish] = [new Date(start), new Date(end)];
             if (Number.isNaN(begin.getTime()) || Number.isNaN(finish.getTime()) || finish <= begin) throw new Error('Indique un début et une fin valides.');
-            const stamp = date => date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+            const stamp = (date: Date) => date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
             const link = 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text: String(title || ''),
-              dates: stamp(begin) + '/' + stamp(finish), add: [].concat(attendees).join(','), details: String(text || '').slice(0, 1500) });
+              dates: stamp(begin) + '/' + stamp(finish), add: [attendees].flat().join(','), details: String(text || '').slice(0, 1500) });
             return enqueue('calendar.event', { title, text: (text ? text + '\n\n' : '') + 'Du ' + begin.toISOString() + ' au ' + finish.toISOString() +
-              (attendees.length ? '\nParticipants : ' + [].concat(attendees).join(', ') : '') + '\n\n[Créer l’événement dans Google Agenda](' + link + ')' },
+              (attendees.length ? '\nParticipants : ' + [attendees].flat().join(', ') : '') + '\n\n[Créer l’événement dans Google Agenda](' + link + ')' },
             item => { item.event = { title: String(title || '').slice(0, 300), start: begin.toISOString(), end: finish.toISOString(),
-              attendees: [].concat(attendees).map(normalizeAddress).filter(Boolean), text: String(text || '').slice(0, 5000) }; });
+              attendees: [attendees].flat().map(normalizeAddress).filter(Boolean), text: String(text || '').slice(0, 5000) }; });
           },
         },
         graph: {
           contact,
-          neighbors(entity, { limit = 20, since = '' } = {}) {
+          neighbors(entity: string, { limit = 20, since = '' } = {}) {
             return store.neighbors(entityFor(entity), { limit: Number(limit) || 20, since: String(since || '') })
               .filter(item => item.kind !== 'thread' || !store.confidentialThread(item.id.slice(7)));
           },
-          proposeLink({ source, relation, target, reason }) {
+          proposeLink({ source, relation, target, reason }: { source: string; relation: string; target: string; reason: string }) {
             if (!Object.hasOwn(linkRelations, relation)) throw new Error('Relation inconnue. Choisis parmi : ' + Object.keys(linkRelations).join(', ') + '.');
             const [from, to] = [entityFor(source), entityFor(target)];
             if (store.hasLink(from, relation, to)) return { id: null, existing: true };
-            const name = id => store.entity(id)?.name || id.replace(/^\w+:/, '');
-            return enqueue('graph.link', { title: name(from) + ' ' + linkRelations[relation] + ' ' + name(to), text: String(reason || 'Lien proposé par l’agent.') },
+            const name = (id: string) => store.entity(id)?.name || id.replace(/^\w+:/, '');
+            return enqueue('graph.link', { title: name(from) + ' ' + linkRelations[relation as keyof typeof linkRelations] + ' ' + name(to), text: String(reason || 'Lien proposé par l’agent.') },
               item => { item.link = { source: from, relation, target: to }; });
           },
         },

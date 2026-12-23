@@ -1,3 +1,4 @@
+import { renderNodes } from '../support/web.mjs';
 import { captureDialog, renderPage, renderSidebar } from '../support/web.mjs';
 import { localRequest } from '../support/http.mjs';
 import assert from 'node:assert/strict';
@@ -244,11 +245,11 @@ test('sidebar groups modules and keeps the assistant above the project picker', 
   globalThis.document = { getElementById: id => id === 'sidebar' ? sidebarNode : dialogNode };
   t.after(() => { delete globalThis.document; });
   const { scriptPanel, view } = await import('../../dist/apps/web/src/ui.js');
-  const panel = scriptPanel({ code: 'return 1;', attempts: 2, calls: 3, durationMs: 1200, readChars: 40_000, resultChars: 400, backend: 'process', networkIsolated: false, logs: ['<b>'] });
+  const panel = await renderNodes(scriptPanel({ code: 'return 1;', attempts: 2, calls: 3, durationMs: 1200, readChars: 40_000, resultChars: 400, backend: 'process', networkIsolated: false, logs: ['<b>'] }));
   assert.match(panel, /3 appel\(s\) à l’API · 1,2 s · lu 40\u202f000 car\. · transmis 400 car\. · ≈ 9\u202f900 tokens évités · 2 essais/);
   assert.match(panel, /le réseau du script n’était pas coupé/);
   assert.match(panel, /&lt;b&gt;/);
-  assert.match(scriptPanel({ code: 'x', attempts: 3, error: 'boum' }), /Échec après 3 essai\(s\)[\s\S]*boum/);
+  assert.match(await renderNodes(scriptPanel({ code: 'x', attempts: 3, error: 'boum' })), /Échec après 3 essai\(s\)[\s\S]*boum/);
   const readDialog = await captureDialog();
   const { openForm } = await import('../../dist/apps/web/src/forms.js');
   const combined = { id: 'app', name: 'Mon projet', modules: ['dev', 'communication'] };

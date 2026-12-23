@@ -1,15 +1,17 @@
+import type { Brand, Deck, Post } from '../../../packages/core/types.js';
+import { errorMessage } from '../../../packages/core/errors.js';
 import { deckFont, deckScenes, formats } from '../../../packages/visuals/deck.js';
 import { pptx } from '../../../packages/visuals/pptx.js';
 // Local raster export. PDF embeds one JPEG per page, with byte offsets in xref.
-function carouselPdf(images, [width, height] = formats.portrait, scale = 1) {
-  const parts = [], offsets = [0];
+function carouselPdf(images: Uint8Array<ArrayBuffer>[], [width, height] = formats.portrait, scale = 1) {
+  const parts: Uint8Array<ArrayBuffer>[] = [], offsets = [0];
   let length = 0;
-  function add(data) {
+  function add(data: string | Uint8Array<ArrayBuffer>) {
     const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
     parts.push(bytes);
     length += bytes.length;
   }
-  function object(id, value) {
+  function object(id: number, value: string) {
     offsets[id] = length;
     add(id + ' 0 obj\n' + value + '\nendobj\n');
   }
@@ -34,14 +36,19 @@ function carouselPdf(images, [width, height] = formats.portrait, scale = 1) {
   return new Blob(parts, { type: 'application/pdf' });
 }
 
+type PaintedScene = ReturnType<typeof deckScenes>[number];
+type Format = keyof typeof formats;
+/** What the slides take from a project. */
+type Branded = { name: string; brand?: Brand };
+
 /** Paints one scene. Text is already cut into lines by the layout. */
-function paintScene(ctx, scene, logo) {
+function paintScene(ctx: CanvasRenderingContext2D, scene: PaintedScene, logo?: HTMLImageElement) {
   ctx.fillStyle = scene.background;
   ctx.fillRect(0, 0, scene.width, scene.height);
   ctx.textBaseline = 'alphabetic';
   for (const shape of scene.shapes) {
     const { x, y, w, h } = shape;
-    ctx.fillStyle = ctx.strokeStyle = shape.fill || shape.color || '#000000';
+    ctx.fillStyle = ctx.strokeStyle = ('fill' in shape && shape.fill) || ('color' in shape && shape.color) || '#000000';
     if (shape.kind === 'path') {
       ctx.beginPath();
       shape.points.forEach(([a,b],i) => {
@@ -92,7 +99,7 @@ function paintScene(ctx, scene, logo) {
   }
 }
 
-async function loadLogo(source) {
+async function loadLogo(source?: string) {
   if (!source) return undefined;
   const logo = new Image();
   logo.src = source;
@@ -100,23 +107,23 @@ async function loadLogo(source) {
   return logo;
 }
 function textRuler() {
-  const ruler = document.createElement('canvas').getContext('2d');
-  return (text, font) => {
+  const ruler = document.createElement('canvas').getContext('2d')!;
+  return (text: string, font: { weight: number; size: number; family: string }) => {
     ruler.font = font.weight + ' ' + font.size + 'px ' + font.family;
     return ruler.measureText(text).width;
   };
 }
-async function deckPowerPoint(deck, project, format) {
+async function deckPowerPoint(deck: Deck, project: Branded, format: Format) {
   const brand = project.brand || {};
   const { office: font } = deckFont(brand);
   const logo = await loadLogo(brand.logo);
   const [, type, data] = /^data:(image\/(?:png|jpeg));base64,(.+)$/.exec(brand.logo || '') || [];
   return pptx(deckScenes(deck, { brand, name: project.name, format, fontFamily: font, measure: textRuler() }), { title: deck.slides[0].title, font,
-    logo: data && { type, width: logo.width, height: logo.height, bytes: Uint8Array.from(atob(data), char => char.charCodeAt(0)) } });
+    logo: data && logo ? { type, width: logo.width, height: logo.height, bytes: Uint8Array.from(atob(data), char => char.charCodeAt(0)) } : undefined });
 }
 
 /** Renders a plan on canvases, twice as large as the layout so that the exports stay sharp. */
-async function renderDeck(deck, project, format = 'portrait', scale = 2) {
+async function renderDeck(deck: Deck, project: Branded, format: Format = 'portrait', scale = 2) {
   const brand = project.brand || {};
   const { css: family } = deckFont(brand);
   await Promise.all([500, 800].map(weight => document.fonts.load(weight + ' 40px ' + family).catch(() => {})));
@@ -126,7 +133,7 @@ async function renderDeck(deck, project, format = 'portrait', scale = 2) {
     const canvas = document.createElement('canvas');
     canvas.width = scene.width * scale;
     canvas.height = scene.height * scale;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d')!;
     ctx.scale(scale, scale);
     paintScene(ctx, scene, logo);
     canvas.setAttribute('role', 'img');
@@ -135,13 +142,13 @@ async function renderDeck(deck, project, format = 'portrait', scale = 2) {
   });
 }
 
-async function showVisual(target, project, deck, { format = 'portrait', single = false } = {}) {
-  const panel = target.closest('.visual-tools').querySelector('.visual-preview');
+async function showVisual(target: Element, project: Branded, deck: Deck, { format = 'portrait', single = false }: { format?: Format; single?: boolean } = {}) {
+  const panel = target.closest('.visual-tools')!.querySelector('.visual-preview')!;
   // The page shows light canvases; the files are painted again at full size.
   const canvases = await renderDeck(deck, project, format, 0.7);
   panel.classList.toggle('landscape', format === 'landscape');
   const name = single ? 'visuel' : format === 'landscape' ? 'presentation' : 'carrousel';
-  const encode = (canvas, type) => new Promise<Blob>(resolve => canvas.toBlob(resolve, type, 0.94));
+  const encode = (canvas: HTMLCanvasElement, type: string) => new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!), type, 0.94));
   const exports: [string, string, () => Promise<Blob>][] = single ? [['Télécharger l’image PNG', 'png', async () => encode((await renderDeck(deck, project, format))[0], 'image/png')]]
     : [['Télécharger le PDF', 'pdf', async () => carouselPdf(await Promise.all((await renderDeck(deck, project, format)).map(async canvas =>
         new Uint8Array(await (await encode(canvas, 'image/jpeg')).arrayBuffer()))), formats[format], 2)],
@@ -162,7 +169,7 @@ async function showVisual(target, project, deck, { format = 'portrait', single =
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 30000);
       } catch (error) {
-        download.textContent = 'Export impossible : ' + error.message;
+        download.textContent = 'Export impossible : ' + errorMessage(error);
       } finally {
         download.disabled = false;
       }
@@ -180,16 +187,16 @@ const brandSample = { slides: [
   { type: 'idea', kicker: 'Exemple', title: 'Une idée claire par slide', highlight: 'idée claire', text: 'Le texte reste lisible sur chaque fond.' },
   { type: 'stat', kicker: 'Exemple', value: '42', title: 'un chiffre mis en avant', text: '' },
 ] };
-async function showBrand(panel, project) {
+async function showBrand(panel: Element, project: Branded) {
   const strip = document.createElement('div');
   strip.className = 'visual-strip brand-sample';
   strip.append(...await renderDeck(brandSample, project, 'portrait', 0.35));
   panel.replaceChildren(strip);
 }
 /** The single image is a cover: the one of the plan, or the hook of the draft. */
-const coverOf = post => {
-  const hook = post.final ? post.final.trim().split('\n')[0] : post.hooks?.[post.hook ?? 0] || post.title;
+const coverOf = (post: Post) => {
+  const hook: string = post.final ? post.final.trim().split('\n')[0] : post.hooks?.[post.hook ?? 0] || post.title;
   const cover = post.deck?.slides[0];
-  return { slides: [{ type: 'cover', kicker: cover?.kicker || '', title: hook, highlight: hook.includes(cover?.highlight || '\0') ? cover.highlight : '', text: '' }] };
+  return { slides: [{ type: 'cover', kicker: cover?.kicker || '', title: hook, highlight: hook.includes(cover?.highlight || '\0') ? cover!.highlight : '', text: '' }] };
 };
 export { carouselPdf, coverOf, renderDeck, showBrand, showVisual };

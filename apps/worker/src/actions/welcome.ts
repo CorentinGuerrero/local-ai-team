@@ -1,23 +1,24 @@
+import type { ActionContext, Agent, ProjectModule, Services } from '../../../../packages/core/types.js';
 import { randomUUID } from 'node:crypto';
 import { diagnostics } from '../../../../packages/development/diagnostics.js';
 import { parseModules, catalog } from '../../../../packages/core/project-modules.js';
 import { runPrompt } from '../../../../packages/agents/runner.js';
 
-export function welcomeActions({ commit, required, modelName, agentModels, probe = runPrompt, detect = diagnostics }) {
+export function welcomeActions({ commit, required, modelName, agentModels, probe = runPrompt, detect = diagnostics }: Pick<Services, 'commit' | 'required' | 'modelName' | 'agentModels'> & { probe?: typeof runPrompt; detect?: typeof diagnostics }) {
   return {
-    async detectEngines({ reply }) {
+    async detectEngines({ reply }: ActionContext) {
       const results = await detect();
       return reply(200, { available: Object.keys(agentModels).filter(key =>
         results.includes((key === 'ollama' ? 'Ollama' : agentModels[key]) + ' · disponible')) });
     },
-    async welcome({ input, reply }) {
+    async welcome({ input, reply }: ActionContext) {
       const modules = parseModules(input.modules);
       const project = { id:randomUUID(), name:required(input.name, 'Le nom du projet'), modules, sample:false, description:'' };
       const cli = input.cli;
       const model = modelName(input.model);
       if (!Object.hasOwn(agentModels, cli) || (cli === 'ollama' && !model)) throw new Error('Choisis un moteur et un modèle disponibles.');
       if (!Array.isArray(input.team) || !input.team.length || input.team.length > 8) throw new Error('Sélectionne au moins un agent.');
-      const agents = input.team.map(({ profile, name, role }) => {
+      const agents = input.team.map(({ profile, name, role }: { profile: ProjectModule; name: string; role: string }): Agent => {
         if (!modules.includes(profile)) throw new Error('Profil absent de ce projet.');
         const capabilities = catalog({ modules:[profile] }).map(item => item.key).filter(key => key !== 'documents');
         return { id:randomUUID(), project:project.id, name:required(name, 'Le nom'), role:required(role, 'Le rôle', 120),

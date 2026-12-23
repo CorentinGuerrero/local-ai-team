@@ -1,3 +1,4 @@
+import type { VNodeChild } from 'vue';
 import { h, render } from 'vue';
 import Login from './Login.vue';
 import WorkspacePage from './WorkspacePage.vue';
@@ -7,7 +8,7 @@ import Topbar from './Topbar.vue';
 type Project = { id: string, name: string, sample?: boolean };
 export interface Navigation {
   projects: Project[];
-  project?: Project;
+  project?: Project | null;
   personal: boolean;
   assistant: boolean;
   server: boolean;
@@ -17,7 +18,6 @@ export interface Navigation {
   counts: Record<string, number>;
   groups: [string, [string, string, string][]][];
   route(key: string): string;
-  icon(name: string): string;
 }
 
 export function followChanges(refresh: () => void, connection: (live: boolean) => void) {
@@ -36,15 +36,13 @@ export function navigation(nav?: Navigation) {
 }
 export interface Work {
   id: string;
-  goals: string;
-  tasks: string;
+  goals: VNodeChild;
+  tasks: VNodeChild;
   preview: boolean;
   board: boolean;
   count: number;
   search: string;
-  icon: Navigation['icon'];
 }
-export type Icon = Navigation['icon'];
 export type { Collection } from './collections';
 export interface Mailbox {
   connected: boolean; accounts: string; projects: Project[];
@@ -62,19 +60,19 @@ export interface Accounts {
 }
 export interface Workflow {
   rows: string[][];
-  enabled: boolean;
+  enabled?: boolean;
   paused?: boolean;
   preview: boolean;
-  sample: boolean;
-  usage: string;
+  sample?: boolean;
+  usage: VNodeChild;
 }
 export type Mission = ReturnType<typeof import('./src/missions').taskDetail>;
 export interface Screen {
   thread?: import('./src/missions').Discussion;
   accounts?: Accounts;
   workflow?: Workflow;
-  icon: Icon;
-  projectId: string;
+  /** Absent before the first project. */
+  projectId?: string;
   mailbox?: Mailbox;
   collections?: import('./collections').Collections;
   page: string;
@@ -111,15 +109,15 @@ export function login(request: InstanceType<typeof Login>['$props']['login']) {
 }
 
 export interface Decisions {
-  rows: {id:string, project:string, title:string, subtitle:string, avatar:string, href?:string}[];
+  rows: {id:string, project:string, title:string, subtitle:string, avatar: VNodeChild, href?:string}[];
   choices: {status:string, label:string, glyph:string}[];
   tabs: {key:string, name:string, count:number}[];
   scopes: [string,string][];
   scope: string;
   filter: string;
   batch: boolean;
-  plans: string;
-  saved: string;
+  plans: VNodeChild;
+  saved: VNodeChild;
 }
 export interface Memory {
   context: boolean;
@@ -127,15 +125,15 @@ export interface Memory {
   download: string;
   importable: boolean;
   path: string;
-  groups: {name:string, info:string, current?:boolean, html:string}[];
+  groups: {name:string, info:string, current?:boolean, content: VNodeChild}[];
   entries: {id:string, title:string, detail:string, label:string, tone:string, links:string[]}[];
 }
 export interface Communication {
   intro: string;
-  brand: string;
-  videos: string;
+  brand: VNodeChild;
+  videos: VNodeChild;
   preview: boolean;
   dev: boolean;
   writing: {id:string, title:string, format:string, failed:boolean, error?:string}[];
-  groups: {name:string, cards:{id:string, html:string}[]}[];
+  groups: {name:string, cards:{id:string, content: VNodeChild}[]}[];
 }

@@ -1,6 +1,8 @@
 // Communication module: drafts of posts, release notes and long-form pieces, written from what really
 // happened in the project (merged PRs marked "to announce") or from ideas the person notes.
 // Nothing is published to LinkedIn; a GitHub release is created only for a kept release note.
+import type { InboxEntry, Post, Project, Services, SourceSelection, State } from '../core/types.js';
+import { errorMessage } from '../core/errors.js';
 import { collectSources } from './sources.js';
 import { ensureBrand } from './brand.js';
 import { designDeck } from './slides.js';
@@ -10,6 +12,15 @@ import { isMerged } from '../development/delivery.js';
 import { createRelease, remoteGithub } from '../development/github.js';
 import { allowed, moduleEnabled } from '../core/project-modules.js';
 import { runPrompt } from '../agents/runner.js';
+
+type PostFormat = Post['format'];
+/** Where the matter of a draft comes from: an idea, a delivered mission or an agent. */
+interface PostSource {
+  kind: string;
+  title?: string;
+  [key: string]: any;
+}
+export type Communication = ReturnType<typeof createCommunication>;
 
 export const postFormats = Object.freeze({ post: 'Post LinkedIn', release: 'Note de version', long: 'Newsletter ou billet' });
 const formatRules = {
@@ -21,10 +32,10 @@ const formatRules = {
 export const aiPhrases = Object.freeze(['dans un monde où', 'plongeons', 'il est important de noter', 'il convient de noter', 'en conclusion', 'en somme',
   'game changer', 'révolutionn', 'incontournable', 'au cœur de', 'véritable levier', 'booster', 'sans plus attendre', 'n’est pas seulement', 'pas seulement',
   'force est de constater', 'à l’ère de', 'un voyage', 'libérer le potentiel', 'débloquer', 'en un mot', 'cerise sur le gâteau', 'fascinant', 'crucial']);
-const fold = text => String(text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/['’]/g, '’').toLowerCase();
+const fold = (text: string) => String(text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/['’]/g, '’').toLowerCase();
 
 /** Lists the writing tics of a text: dashes used as em dashes, and phrases to avoid. */
-export function aiTics(text) {
+export function aiTics(text: string) {
   const found = [];
   const dashes = String(text || '').match(/—|\s–\s/g);
   if (dashes) found.push({ tic: 'Tiret cadratin', count: dashes.length });
@@ -36,38 +47,38 @@ export function aiTics(text) {
   return found;
 }
 
-function parseDraft(answer, format) {
+function parseDraft(answer: string, format: PostFormat) {
   const match = /\{[\s\S]*\}/.exec(answer);
   let parsed;
   try { parsed = JSON.parse(match ? match[0] : answer); } catch { throw new Error('Le brouillon renvoyé n’est pas au format attendu.'); }
   const title = String(parsed.title || '').trim().slice(0, 160);
   const text = String(parsed.text || '').trim().slice(0, 20_000);
-  const hooks = (Array.isArray(parsed.hooks) ? parsed.hooks : []).map(hook => String(hook).trim()).filter(Boolean).slice(0, 3);
+  const hooks: string[] = (Array.isArray(parsed.hooks) ? parsed.hooks : []).map((hook: unknown) => String(hook).trim()).filter(Boolean).slice(0, 3);
   if (!title || !text) throw new Error('Le brouillon renvoyé est vide.');
   if (format !== 'release' && hooks.length !== 3) throw new Error('Le brouillon doit proposer trois accroches.');
   return { title, text, hooks: format === 'release' ? [] : hooks };
 }
 const draftSchema = { type: 'object', additionalProperties: false, required: ['title', 'hooks', 'text'],
   properties: { title: { type: 'string' }, hooks: { type: 'array', items: { type: 'string' } }, text: { type: 'string' } } };
-export const finalText = post => post.final ?? ((post.hooks?.length ? post.hooks[post.hook ?? 0] + '\n\n' : '') + (post.text || ''));
+export const finalText = (post: Pick<Post, 'text' | 'hooks'> & { final?: string; hook?: number }) => post.final ?? ((post.hooks?.length ? post.hooks[post.hook ?? 0] + '\n\n' : '') + (post.text || ''));
 
-export function createCommunication({ scopedRepos = (project, agent) => [], getState, commit, now, notify, addJournal, capabilitiesFor, prompt = runPrompt }: { getState: () => any, commit: (change: (next: any) => void) => void, now: () => string, notify: (message: any) => void, addJournal: (next: any, project: string, entry: any) => void, capabilitiesFor: (project: string, agent: string, module?: string) => any, scopedRepos?: (project: any, agent: any) => any[], prompt?: typeof runPrompt }) {
+export function createCommunication({ scopedRepos = () => [], getState, commit, now, notify, addJournal, capabilitiesFor, prompt = runPrompt }: Pick<Services, 'getState' | 'commit' | 'now' | 'notify' | 'addJournal' | 'capabilitiesFor'> & { scopedRepos?: Services['scopedRepos']; prompt?: typeof runPrompt }) {
   const writing = new Set();
   const designing = new Set();
-  const find = (next, id, project) => next.posts.find(post => post.id === id && post.project === project);
+  const find = (next: State, id: string, project: string) => next.posts.find(post => post.id === id && post.project === project);
 
   /** The last validated texts of the project, same format first: the voice the next draft imitates. */
-  function voiceExamples(projectId, format) {
+  function voiceExamples(projectId: string, format: PostFormat) {
     return getState().posts.filter(post => post.project === projectId && ['kept', 'published'].includes(post.status))
       .sort((a, b) => Number(b.format === format) - Number(a.format === format) || String(b.keptAt).localeCompare(String(a.keptAt)))
       .slice(0, 4).map(post => ({ format: post.format, text: finalText(post).slice(0, 3000), corrected: Boolean(post.edited) }));
   }
-  function writer(project, requested?: string) {
+  function writer(project: Project, requested?: string) {
     const agents = getState().agents.filter(agent => agent.project === project.id && allowed(agent, 'posts'));
     return requested ? agents.find(agent => agent.id === requested) : agents.find(agent => /communic|rédact|redact|content|marketing/i.test(agent.role || '')) || agents[0];
   }
 
-  function syncCampaign(next, post) {
+  function syncCampaign(next: State, post: Post) {
     const pieces = next.posts.filter(p => p.project === post.project && p.campaign === post.campaign);
     if (pieces.some(p => ['drafting','failed'].includes(p.status))) return false;
     const active = pieces.filter(p => p.status === 'review');
@@ -78,7 +89,7 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
     }
     const fresh = !item;
     if (!item) {
-      item = { id: post.campaign, campaign: true, project: post.project, agent: active[0].agent, date: now(),
+      item = { id: post.campaign, campaign: true, project: post.project, agent: active[0].agent, date: now(), text: '',
         module: 'communication', kind: 'post.draft', status: 'pending', title: 'Campagne · ' + active[0].title };
       next.inbox.unshift(item);
     }
@@ -86,12 +97,12 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
     return fresh;
   }
 
-  function campaign(project, { formats, idea, source, sources = undefined, agent, visual }) {
+  function campaign(project: Project, { formats, idea, source, sources = undefined, agent, visual }: { formats: PostFormat[]; idea: string; source: PostSource | null; sources?: SourceSelection; agent?: string; visual: string | undefined }) {
     if (!moduleEnabled(project, 'communication') || !Array.isArray(formats) || !formats.length ||
       new Set(formats).size !== formats.length || formats.some(f => !Object.hasOwn(postFormats, f))) throw new Error('Choisis les formats de la campagne.');
     const id = randomUUID();
-    const pieces = formats.map(format => ({ id: randomUUID(), campaign: id, inbox: id, project: project.id, agent, idea, format,
-      source, sources, visual: format === 'post' && ['image','carousel','illustrated'].includes(visual) ? (visual === 'illustrated' ? 'carousel' : visual) : null,
+    const pieces = formats.map((format): Post => ({ id: randomUUID(), campaign: id, inbox: id, project: project.id, agent, idea, format,
+      source, sources, visual: format === 'post' && ['image','carousel','illustrated'].includes(visual!) ? (visual === 'illustrated' ? 'carousel' : visual) : null,
       ...(visual === 'illustrated' && format === 'post' ? { illustrated: true } : {}), status: 'drafting', date: now() }));
     commit(next => next.posts.unshift(...pieces));
     const shared = {};
@@ -99,12 +110,12 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
     return id;
   }
 
-  async function write(id, projectId, shared: { read?: ReturnType<typeof collectSources> } = {}) {
+  async function write(id: string, projectId: string, shared: { read?: ReturnType<typeof collectSources> } = {}) {
     if (writing.has(id)) return;
     writing.add(id);
     try {
-      const post = getState().posts.find(item => item.id === id && item.project === projectId);
-      const project = getState().projects.find(item => item.id === projectId);
+      const post = getState().posts.find(item => item.id === id && item.project === projectId)!;
+      const project = getState().projects.find(item => item.id === projectId)!;
       const agent = writer(project, post.agent);
       if (!agent) throw new Error('Ajoute un agent au projet pour rédiger les brouillons.');
       const references = post.sources ? await (shared.read ??= collectSources(post.sources, scopedRepos(project, agent))) : undefined;
@@ -137,7 +148,7 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
         try {
           slides.deck = await designDeck({ agent, project: await ensureBrand({ project, agent, commit, urls: [post.sources?.pages, post.idea], prompt }), title: draft.title, text: finalText(draft), illustrated: post.illustrated, instruction: post.illustrated ? post.idea : undefined, prompt });
           slides.deckText = finalText(draft);
-        } catch (error) { slides.deckError = error.message.slice(0, 500); }
+        } catch (error) { slides.deckError = errorMessage(error).slice(0, 500); }
       }
       const warnings = aiTics(draft.hooks.join('\n') + '\n' + draft.text);
       commit(next => {
@@ -148,7 +159,7 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
           ready = syncCampaign(next, current);
           return;
         }
-        const item = { id: randomUUID(), project: projectId, agent: agent.id, date: now(), module: 'communication', kind: 'post.draft', post: id, status: 'pending',
+        const item: InboxEntry = { id: randomUUID(), project: projectId, agent: agent.id, date: now(), module: 'communication', kind: 'post.draft', post: id, status: 'pending',
           title: postFormats[post.format] + ' · ' + draft.title,
           text: (draft.hooks.length ? '**Accroches**\n\n' + draft.hooks.map((hook, index) => (index + 1) + '. ' + hook).join('\n') + '\n\n' : '') + draft.text +
             (warnings.length ? '\n\n**Tics d’écriture à revoir** : ' + warnings.map(({ tic, count }) => tic + (count > 1 ? ' ×' + count : '')).join(', ') : '') };
@@ -160,30 +171,30 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
     } catch (error) {
       commit(next => {
         const current = find(next, id, projectId);
-        if (current?.status === 'drafting') Object.assign(current, { status: 'failed', error: error.message.slice(0, 500) });
+        if (current?.status === 'drafting') Object.assign(current, { status: 'failed', error: errorMessage(error).slice(0, 500) });
       });
     } finally {
       writing.delete(id);
     }
   }
 
-  function create(project, { format, idea = '', source = null, sources = undefined, agent = undefined }) {
+  function create(project: Project, { format, idea = '', source = null, sources = undefined, agent = undefined }: { format: PostFormat; idea?: string; source?: PostSource | null; sources?: SourceSelection; agent?: string }) {
     if (!moduleEnabled(project, 'communication')) throw new Error('Active le module Communication sur ce projet.');
     if (!Object.hasOwn(postFormats, format)) throw new Error('Format inconnu.');
-    const post = { id: randomUUID(), project: project.id, format, idea, source, sources, agent, status: 'drafting', date: now() };
+    const post: Post = { id: randomUUID(), project: project.id, format, idea, source, sources, agent, status: 'drafting', date: now() };
     commit(next => { next.posts.unshift(post); });
     void write(post.id, project.id);
     return post.id;
   }
 
   /** Merged PRs marked "to announce" in a project with Communication become a post and a release note. */
-  function announce(projectId) {
+  function announce(projectId: string) {
     const project = getState().projects.find(item => item.id === projectId);
     if (!project || !moduleEnabled(project, 'communication')) return [];
     const ready = getState().tasks.filter(task => task.project === projectId && task.announce && !task.announced && isMerged(task));
     const created = [];
     for (const task of ready) {
-      commit(next => { next.tasks.find(item => item.id === task.id).announced = now(); });
+      commit(next => { next.tasks.find(item => item.id === task.id)!.announced = now(); });
       const pulls = Object.values<{ url?: string }>(task.outcomes || {}).map(outcome => outcome.url).filter(Boolean);
       const source = { kind: 'delivery', task: task.id, title: task.title, summary: String(task.summary || task.instructions || '').slice(0, 3000), pulls, repo: task.patches?.[0]?.id || task.repos?.[0] };
       created.push(create(project, { format: 'post', source }), create(project, { format: 'release', source }));
@@ -194,7 +205,7 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
   return {
     create, campaign, announce, write, voiceExamples,
     /** Designs the slides of a draft from its current text, or corrects the existing ones with an instruction. */
-    async design(project, id, instruction = '', illustrated = false) {
+    async design(project: Project, id: string, instruction = '', illustrated = false) {
       if (designing.has(id)) throw new Error('Les slides sont déjà en cours de conception.');
       const post = getState().posts.find(item => item.id === id && item.project === project.id);
       if (!post || !['review', 'kept', 'published'].includes(post.status)) throw new Error('Brouillon introuvable.');
@@ -204,7 +215,7 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
       try {
         const content = finalText(post);
         const branded = await ensureBrand({ project, agent, commit, urls: [post.sources?.pages, post.idea], prompt });
-        const deck = await designDeck({ agent, project: branded, title: post.title, text: content, previous: instruction ? post.deck : undefined, instruction, illustrated, prompt });
+        const deck = await designDeck({ agent, project: branded, title: post.title!, text: content, previous: instruction ? post.deck : undefined, instruction, illustrated, prompt });
         commit(next => {
           const current = find(next, id, project.id);
           if (current) Object.assign(current, { deck, deckText: content, deckError: null });
@@ -214,14 +225,14 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
         designing.delete(id);
       }
     },
-    removeVisual(projectId, id) {
+    removeVisual(projectId: string, id: string) {
       commit(next => {
         const post = find(next, id, projectId);
         if (!post?.campaign || post.status !== 'review') throw new Error('Visuel indisponible.');
         post.visual = null;
       });
     },
-    retry(project, id) {
+    retry(project: Project, id: string) {
       commit(next => {
         const post = find(next, id, project.id);
         if (!post || post.status !== 'failed') throw new Error('Seul un brouillon en échec peut être relancé.');
@@ -229,12 +240,12 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
       });
       void write(id, project.id);
     },
-    edit(projectId, { id, hook, text }) {
+    edit(projectId: string, { id, hook, text }: { id: string; hook: number | string | undefined; text: string }) {
       commit(next => {
         const post = find(next, id, projectId);
         if (!post || !['review', 'kept'].includes(post.status)) throw new Error('Brouillon introuvable.');
         const index = Number(hook ?? post.hook ?? 0);
-        if (post.hooks.length && !(index >= 0 && index < post.hooks.length)) throw new Error('Accroche inconnue.');
+        if (post.hooks!.length && !(index >= 0 && index < post.hooks!.length)) throw new Error('Accroche inconnue.');
         post.hook = index;
         const body = String(text ?? '').trim();
         if (body && body !== finalText({ ...post, final: undefined })) Object.assign(post, { final: body.slice(0, 20_000), edited: true });
@@ -242,7 +253,7 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
       });
     },
     /** Applies the decision taken in the inbox on the draft. Runs inside the commit of the decision. */
-    decide(next, item, status) {
+    decide(next: State, item: InboxEntry, status: 'accepted' | 'dismissed') {
       if (item.campaign) {
         for (const piece of next.posts.filter(p => p.project === item.project && p.campaign === item.id && p.status === 'review')) {
           if (status === 'dismissed') piece.status = status;
@@ -255,7 +266,7 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
       if (status === 'dismissed') post.status = 'dismissed';
       else Object.assign(post, { status: 'kept', keptAt: now(), final: finalText(post) });
     },
-    keep(projectId, id) {
+    keep(projectId: string, id: string) {
       commit(next => {
         const post = find(next, id, projectId);
         if (!post || post.status !== 'review') throw new Error('Ce brouillon n’est plus à relire.');
@@ -266,7 +277,7 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
         addJournal(next, projectId, { kind: 'communication', title: 'Brouillon gardé · ' + post.title, detail: post.edited ? 'Corrigé avant validation' : undefined });
       });
     },
-    dismiss(projectId, id) {
+    dismiss(projectId: string, id: string) {
       commit(next => {
         const post = find(next, id, projectId);
         if (!post || !['review', 'failed', 'kept'].includes(post.status)) throw new Error('Brouillon introuvable.');
@@ -276,7 +287,7 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
         if (item) item.status = 'dismissed';
       });
     },
-    published(projectId, id, url = '') {
+    published(projectId: string, id: string, url = '') {
       commit(next => {
         const post = find(next, id, projectId);
         if (!post || post.status !== 'kept') throw new Error('Garde d’abord le brouillon.');
@@ -284,16 +295,16 @@ export function createCommunication({ scopedRepos = (project, agent) => [], getS
       });
     },
     /** Creates the GitHub release of a kept release note. */
-    async release(projectId, id, tag) {
+    async release(projectId: string, id: string, tag: string) {
       const post = getState().posts.find(item => item.id === id && item.project === projectId);
       if (!post || post.format !== 'release') throw new Error('Seule une note de version peut devenir une release.');
       if (post.status !== 'kept') throw new Error('Garde d’abord la note de version : la release n’est créée qu’après validation.');
       if (!/^[\w.+-]{1,60}$/.test(String(tag || ''))) throw new Error('Indique un tag valide, par exemple v1.4.0.');
       const repo = getState().repos.find(item => item.project === projectId && item.id === post.source?.repo);
       if (!repo) throw new Error('Dépôt de la note de version introuvable.');
-      const url = await createRelease(await remoteGithub(repo), { tag, name: post.title, body: finalText(post) });
+      const url = await createRelease(await remoteGithub(repo), { tag, name: post.title!, body: finalText(post) });
       commit(next => {
-        Object.assign(find(next, id, projectId), { status: 'published', publishedAt: now(), url, tag });
+        Object.assign(find(next, id, projectId)!, { status: 'published', publishedAt: now(), url, tag });
         addJournal(next, projectId, { kind: 'communication', title: 'Release ' + tag + ' publiée sur GitHub', detail: url });
       });
       return url;

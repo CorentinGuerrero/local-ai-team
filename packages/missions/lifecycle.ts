@@ -20,17 +20,26 @@ const lifecycle = createMachine({
   },
 });
 
-export async function executeSteps(run, steps) {
+type Step = 'sample' | 'pull' | 'prepare' | 'develop' | 'test' | 'review' | 'publish';
+interface Execution {
+  project: { sample?: boolean };
+  task: { kind: string };
+  canceled(): boolean;
+}
+
+export async function executeSteps<T extends Execution>(run: T, steps: Record<Step, (run: T) => Promise<unknown>>) {
   let [state] = initialTransition(lifecycle);
-  const send = type => { [state] = transition(lifecycle, state, { type }); };
+  const send = (type: 'SAMPLE' | 'PULL' | 'START' | 'CANCEL' | 'NEXT' | 'QUOTA' | 'FAIL') => { [state] = transition(lifecycle, state, { type }); };
   send(run.project.sample ? 'SAMPLE' : run.task.kind === 'pull' ? 'PULL' : 'START');
   while (state.status === 'active') {
     if (run.canceled()) return send('CANCEL');
     try {
-      const completed = await steps[String(state.value)](run);
+      const completed = await steps[state.value as Step](run);
       send(completed === false ? 'CANCEL' : 'NEXT');
     } catch (error) {
-      send(error.quota || error.daily ? 'QUOTA' : 'FAIL');
+      const waiting = error && typeof error === 'object' &&
+        (('quota' in error && error.quota) || ('daily' in error && error.daily));
+      send(waiting ? 'QUOTA' : 'FAIL');
       throw error;
     }
   }
@@ -52,7 +61,7 @@ const verdict = createMachine({
   },
 });
 
-export function reviewDecision(correct, polish, rounds, limit) {
+export function reviewDecision(correct: boolean, polish: boolean, rounds: number, limit: number) {
   const [start] = initialTransition(verdict);
   const [end] = transition(verdict, start, { type: 'DECIDE', correct, polish, rounds, limit });
   return end.value;

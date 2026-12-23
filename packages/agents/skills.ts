@@ -50,12 +50,12 @@ export const agentSkills: Skill[] = [
 ];
 
 /** The skill ids checked in an agent form, keeping only known ones. */
-export function chosenSkills(input) {
+export function chosenSkills(input: Record<string, unknown>) {
   return agentSkills.filter(skill => input['skill:' + skill.id] === 'on').map(skill => skill.id);
 }
 
 /** The prompt section with the agent's skills for a step, or an empty string. */
-export function skillPrompt(agent, step) {
+export function skillPrompt(agent: { skills?: string[] } | undefined, step: Skill['step']) {
   const sheets = agentSkills.filter(skill => skill.step === step && agent?.skills?.includes(skill.id));
   return sheets.length ? 'Méthode à appliquer :\n' + sheets.map(skill => '- ' + skill.label + ' : ' + skill.text).join('\n') : '';
 }

@@ -1,6 +1,6 @@
 // A deliberately small SVG grammar. No XML interpreter, external resources or DOM insertion.
 // Emit only bounded coordinates and palette roles for all rendering backends.
-function vectorPath(source) {
+function vectorPath(source: string) {
   const tokens = source.match(/[MLHVQCZ]|-?(?:\d+(?:\.\d+)?|\.\d+)/g) || [];
   if (tokens.join('') !== source.replace(/[\s,]/g, '') || tokens.length > 200 || tokens[0] !== 'M') return;
   let i = 1, command = 'L';
@@ -16,7 +16,7 @@ function vectorPath(source) {
       break;
     }
     if (/^[LHVQC]$/.test(tokens[i])) command = tokens[i++];
-    const [x, y] = points.at(-1);
+    const [x, y] = points.at(-1)!;
     if (command === 'L') points.push([coord(), coord()]);
     else if (command === 'H') points.push([coord(), y]);
     else if (command === 'V') points.push([x, coord()]);
@@ -34,7 +34,7 @@ function vectorPath(source) {
   return points;
 }
 
-function vectorShapes(svg) {
+function vectorShapes(svg: string) {
   if (typeof svg !== 'string' || svg.length > 3000) return [];
   const root = /^\s*<svg(?:\s+xmlns=["']http:\/\/www.w3.org\/2000\/svg["'])?(?:\s+viewBox=["']0 0 100 100["'])?\s*>([^]*)<\/svg>\s*$/.exec(svg);
   if (!root) return [];
@@ -46,7 +46,7 @@ function vectorShapes(svg) {
       if (!tag || result.length >= 24) return [];
       const kind = tag[1], attrs = Object.create(null);
       const keys = { path: ['d'], circle: ['cx','cy','r'], rect: ['x','y','width','height'],
-        ellipse: ['cx','cy','rx','ry'], line: ['x1','y1','x2','y2'], polygon: ['points'], polyline: ['points'] }[kind];
+        ellipse: ['cx','cy','rx','ry'], line: ['x1','y1','x2','y2'], polygon: ['points'], polyline: ['points'] }[kind]!;
       let rest = tag[2].trim();
       while (rest) {
         const field = /^([\w-]+)\s*=\s*(["'])([^"']*)\2(?:\s+|$)/.exec(rest);

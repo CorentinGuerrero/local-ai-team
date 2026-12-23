@@ -1,5 +1,5 @@
 import { createApp, h, render } from 'vue';
-import { replaceFields } from './RichContent';
+import { replaceFields } from './ViewContent';
 import ActionDialog from './ActionDialog.vue';
 import { registerDialog } from './src/dialog';
 import Board from './Board.vue';

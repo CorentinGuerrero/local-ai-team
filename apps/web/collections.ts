@@ -1,20 +1,21 @@
+import type { VNodeChild } from 'vue';
 type Action = { name: string, label: string, glyph: string, secondary?: boolean };
 type Badge = [string, string];
 type Row = {
-  id: string, title: string, subtitle: string, glyph: string, avatar?: string, action?: string,
+  id: string, title: string, subtitle: string, glyph: string, avatar?: VNodeChild, action?: string,
   href?: string, badge?: Badge, tone?: string, active?: boolean, buttons?: Action[]
 };
 export interface Collection {
   kind: string; title: string; description: string; actions: Action[];
-  rows: Row[]; empty: [string, string, string]; search?: string; usage?: string;
+  rows: Row[]; empty: [string, string, string]; search?: string; usage?: VNodeChild;
 }
-type Agent = { id: string, name: string, model?: string, role?: string, cli: string };
+type Agent = { id: string, name?: string, model?: string, role?: string, cli: string };
 type Run = {
   id: string, title: string, agent: string, status: string, discussion?: { id: string },
   skipped?: boolean, model?: string, date: string, trigger?: string, scheduleId?: string
 };
 type Schedule = {
-  id: string, agent: string, day: string, time: string, module?: string,
+  id: string, agent: string, day: string, time: string | null, module?: string,
   model?: string, title: string, active: boolean
 };
 type Repository = { id: string, path?: string, local?: boolean, name: string, test?: { mode: string, command: string } };
@@ -22,11 +23,11 @@ export type Collections = {
   agents: Agent[], runs: Run[], repos: Repository[], schedules: Schedule[], personal: boolean,
   projectName: string, dev: boolean, preview: boolean, modules: string[], search: string,
   engines: Record<string, string>, days: string[], moduleLabels: Record<string, string>,
-  runLabels: Record<string, [string,string,string]>, usage: () => string,
+  runLabels: Record<string, [string,string,string]>, usage: () => VNodeChild,
   dateLabel: (date: string) => string, discussionStatus: (id: string) => string, discussionLink: (id: string) => string
 };
 const action = (name: string, label: string, glyph: string, secondary = false): Action => ({ name, label, glyph, secondary });
-const label = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(' · ');
+const label = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(' · ');
 export function collection(kind: string, data: Collections): Collection {
   const { agents, runs, personal, dev, preview, search, runLabels } = data;
   const team = new Map(agents.map(agent => [agent.id, agent]));
@@ -39,7 +40,7 @@ export function collection(kind: string, data: Collections): Collection {
           ...(dev && !preview ? [action('prepare-team','Préparer mon équipe','users',true)] : []),
           personal && !agents.length ? action('prepare-assistant','Préparer mon assistant','users') : action('agent','Ajouter un agent','plus'),
         ], usage: dev ? '' : data.usage(),
-        rows: agents.map(agent => ({ id: agent.id, title: agent.name, subtitle: label(agent.role, agent.model),
+        rows: agents.map(agent => ({ id: agent.id, title: agent.name!, subtitle: label(agent.role, agent.model),
           action: 'agent', glyph: 'users', avatar: agent.cli || 'neutral', badge: [data.engines[agent.cli], agent.cli],
           buttons: preview ? [] : [action('discussion-new','Discuter','chat')] })),
         empty: ['users','Ton équipe prend forme ici','Ajoute un agent et choisis les instructions de son rôle.'] };

@@ -1,4 +1,6 @@
 // Repositories created by Local AI Team, and delivery into a repository without GitHub.
+import type { Patch } from '../core/types.js';
+import { asError } from '../core/errors.js';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -11,13 +13,13 @@ export const repoNamePattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
 export const projectsDir = (env = process.env) => env.LOCAL_AI_TEAM_PROJECTS_DIR || join(homedir(), 'LocalAITeam');
 
 /** A repository name GitHub accepts, from a project name: "Mon Projet !" becomes "mon-projet". */
-export function repoSlug(name) {
+export function repoSlug(name: string) {
   return String(name || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 100);
 }
 
 // The first commit: missions always start from a commit, so a repository is never left empty. The stack is
 // left to the team: the first objective chooses it from the description (see isFreshRepo).
-function starterFiles(name, description) {
+function starterFiles(name: string, description: string) {
   return {
     'README.md': '# ' + name + '\n' + (description ? '\n' + description.trim() + '\n' : ''),
     '.gitignore': ['.DS_Store', '.env', '.env.*', '*.log'].join('\n') + '\n',
@@ -26,7 +28,7 @@ function starterFiles(name, description) {
 
 /** Files of a repository that has only its first commit: the team still has to choose its stack. */
 export const starterPaths = ['README.md', '.gitignore'];
-export const isFreshRepo = paths => paths.every(path => starterPaths.includes(path));
+export const isFreshRepo = (paths: string[]) => paths.every(path => starterPaths.includes(path));
 
 // What the team is told about a fresh repository: choose the stack, then build the smallest working base.
 export const freshRepoGuidance = {
@@ -41,7 +43,7 @@ export const freshRepoGuidance = {
 
 // The person's Git identity signs the first commit; Local AI Team's own when Git has none.
 async function identity() {
-  const read = key => command('git', ['config', '--get', key]).then(text => text.trim(), () => '');
+  const read = (key: string) => command('git', ['config', '--get', key]).then(text => text.trim(), () => '');
   const [name, email] = await Promise.all([read('user.name'), read('user.email')]);
   return name && email ? { name, email } : { name: 'Local AI Team', email: 'local-ai-team@users.noreply.github.com' };
 }
@@ -51,13 +53,14 @@ async function identity() {
  * The folder must not exist; it is removed again if anything fails, so a failure leaves nothing behind.
  * Returns the path and, with GitHub, the `owner/name` origin.
  */
-export async function createRepository({ parent, name, description = '', github = false }) {
+export async function createRepository({ parent, name, description = '', github = false }: { parent: string; name: string; description?: string; github?: boolean }) {
   if (!repoNamePattern.test(name)) throw new Error('Nom de dépôt invalide : lettres, chiffres, point, tiret ou tiret bas, sans espace.');
   const path = join(parent, name);
   await mkdir(parent, { recursive: true, mode: 0o700 });
   try {
     await mkdir(path, { mode: 0o700 });
-  } catch (error) {
+  } catch (caught) {
+    const error = asError(caught);
     if (error.code === 'EEXIST') throw new Error('Le dossier ' + path + ' existe déjà. Choisis un autre nom ou un autre emplacement.');
     throw new Error('Impossible de créer le dossier ' + path + ' : ' + error.message);
   }
@@ -88,7 +91,7 @@ export async function createRepository({ parent, name, description = '', github 
  * repository that moved on, or local edits in the way, stop the delivery with an explanation.
  * Returns the outcome recorded on the mission. Running it again after success changes nothing.
  */
-export async function deliverLocally(repoPath, patch) {
+export async function deliverLocally(repoPath: string, patch: Patch) {
   if (!revisionPattern.test(patch.sha) || !revisionPattern.test(patch.base) || !patch.branch) throw new Error('Proposition locale invalide.');
   const head = await localGit(repoPath, ['symbolic-ref', '--quiet', 'HEAD']).then(text => text.trim(), () => '');
   if (head !== 'refs/heads/' + patch.branch) throw new Error('Place le dépôt ' + repoPath + ' sur sa branche ' + patch.branch + ' pour intégrer la proposition.');
@@ -108,7 +111,7 @@ export async function deliverLocally(repoPath, patch) {
  * empty one given by its URL. The current branch is pushed and becomes the GitHub default branch.
  * On failure the remote is removed again, so the repository stays local as before.
  */
-export async function linkGithub(path, { name, url = '' }) {
+export async function linkGithub(path: string, { name, url = '' }: { name: string; url?: string }) {
   if (await localGit(path, ['config', '--get', 'remote.origin.url']).then(() => true, () => false)) {
     throw new Error('Ce dépôt a déjà un remote origin.');
   }

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 // Backup and restore use the same operation. Always create a new, private directory.
-export function snapshotDatabase(source, directory) {
+export function snapshotDatabase(source: string, directory: string) {
   const db = new DatabaseSync(source, { readOnly: true });
   const target = join(directory, 'local-ai-team.sqlite');
   try {

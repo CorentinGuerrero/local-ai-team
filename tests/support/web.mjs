@@ -16,8 +16,7 @@ async function components() {
 
 export async function renderDetail(model) {
   const { Page } = await (compiled ??= components());
-  const { icon } = await import('../../dist/apps/web/src/ui.js');
-  return renderToString(h(Page, { screen: { icon, ...model } }));
+  return renderToString(h(Page, { screen: model }));
 }
 export async function renderPage(page, route = '') {
   const { Page } = await (compiled ??= components());
@@ -37,4 +36,8 @@ export async function captureDialog() {
   let current;
   registerDialog(content => { current = content; }, () => { throw new Error('Field updates need a browser'); });
   return () => renderToString(h(Dialog, { content: current }));
+}
+
+export function renderNodes(nodes) {
+  return renderToString(h('div', null, Array.isArray(nodes) ? nodes : [nodes]));
 }

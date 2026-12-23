@@ -1,13 +1,14 @@
+import { errorMessage } from '../../packages/core/errors.js';
 import { apiRuntime as runtime, store, startJobs } from './runtime.js';
 
 const operations = new Map();
-for (const name of ['projects', 'missions', 'task', 'memory']) operations.set(name, runtime.reads[name]);
-for (const name of ['snapshot', 'dispatch', 'exportMemory', 'videoProject', 'workerStatus']) operations.set(name, runtime[name]);
-for (const name of ['contextFor', 'findPatch', 'completeGoogle']) operations.set(name, query => runtime[name](new URLSearchParams(query)));
+for (const name of ['projects', 'missions', 'task', 'memory'] as const) operations.set(name, runtime.reads[name]);
+for (const name of ['snapshot', 'dispatch', 'exportMemory', 'videoProject', 'workerStatus'] as const) operations.set(name, runtime[name]);
+for (const name of ['contextFor', 'findPatch', 'completeGoogle'] as const) operations.set(name, (query: string) => runtime[name](new URLSearchParams(query)));
 const stop = startJobs();
 const report = () => {
-  store.leases.heartbeat();
-  process.send({ type: 'status', ...runtime.workerStatus() });
+  store.leases!.heartbeat();
+  process.send!({ type: 'status', ...runtime.workerStatus() });
 };
 setInterval(report, 5000).unref();
 process.on('message', async ({ id, operation, args }) => {
@@ -15,9 +16,9 @@ process.on('message', async ({ id, operation, args }) => {
     const fn = operations.get(operation);
     if (!fn) throw new Error('Opération inconnue.');
     const value = await fn(...args);
-    if (process.connected) process.send({ id, value });
+    if (process.connected) process.send!({ id, value });
   } catch (error) {
-    if (process.connected) process.send({ id, error: error.message });
+    if (process.connected) process.send!({ id, error: errorMessage(error) });
   }
 });
 function shutdown() {
@@ -27,5 +28,5 @@ function shutdown() {
 }
 process.once('disconnect', shutdown);
 process.once('SIGTERM', shutdown);
-process.send({ type: 'ready' });
+process.send!({ type: 'ready' });
 report();

@@ -1,3 +1,4 @@
+import type { Project } from '../core/types.js';
 import { vectorShapes } from '../visuals/vector.js';
 
 export const drawingRules = [
@@ -6,13 +7,13 @@ export const drawingRules = [
   'Attributs fill et stroke parmi accent, fg (encre), bg (fond), muted, panel, none. stroke-width entre 1 et 6. Les couleurs sont adaptées à chaque fond. Privilégie une silhouette reconnaissable et des détails contrastés. Maximum 24 formes et 3000 caractères par dessin.',
 ].join(' ');
 
-export function artContext(project) {
+export function artContext(project: Project) {
   const { background, accent, font, tone, avoid, siteTopic } = project.brand || {};
   return { projet: project.name, description: String(project.description || '').slice(0,600),
     contexte: String(project.context?.about || '').slice(0,600), charte: { background, accent, font, tone, avoid, siteTopic } };
 }
 
-export function validDrawing(svg) {
+export function validDrawing(svg: string) {
   const shapes = vectorShapes(svg);
   return shapes.some(s => [s.fill,s.stroke].some(c => !['bg','none'].includes(c)));
 }

@@ -1,3 +1,7 @@
+import type { Readable } from './inbox.js';
+import type { Communication } from '../communication/communication.js';
+import type { Assistant } from '../assistant/assistant.js';
+import type { Enqueue, ProjectModule, Services } from '../core/types.js';
 import { allowed, workContext } from '../core/project-modules.js';
 import { githubCapability } from './github.js';
 import { inboxCapability, inboxKinds, pendingItem } from './inbox.js';
@@ -5,9 +9,12 @@ import { journalCapability } from './journal.js';
 import { memoryCapability } from './memory.js';
 import { postsCapability } from './posts.js';
 
-export function createCapabilities({ getState, commit, now, required, scopedRepos, projectNotes, notify, assistant = undefined, communication = undefined }: import('../core/types.js').ServiceContext) {
+/** The assistant of each project, or a single one. */
+type AssistantSource = { forProject(id: string): Pick<Assistant, 'capabilities'> } | Pick<Assistant, 'capabilities'>;
 
-  return function capabilitiesFor(projectId, agentId, requestedModule = undefined) {
+export function createCapabilities({ getState, commit, now, required, scopedRepos, projectNotes, notify, assistant, communication }: Pick<Services, 'getState' | 'commit' | 'now' | 'required' | 'scopedRepos' | 'projectNotes' | 'notify'> & { assistant?: AssistantSource; communication?: () => Pick<Communication, 'create' | 'voiceExamples'> }) {
+
+  return function capabilitiesFor(projectId: string, agentId: string, requestedModule?: ProjectModule) {
     const scope = () => {
       const state = getState();
       const project = state.projects.find(item => item.id === projectId);
@@ -18,10 +25,10 @@ export function createCapabilities({ getState, commit, now, required, scopedRepo
     const readable = () => {
       const { project, agent } = scope();
       const repos = new Set(scopedRepos(project, agent).map(repo => repo.id));
-      return item => item.project === projectId && !item.confidential && (!item.repo || repos.has(item.repo)) &&
-        (item.repoIds ? item.repoIds.every(id => repos.has(id)) : !(agent.repoIds && item.run));
+      return (item: Parameters<ReturnType<Readable>>[0]) => item.project === projectId && !item.confidential && (!item.repo || repos.has(item.repo)) &&
+        (item.repoIds ? item.repoIds.every((id: string) => repos.has(id)) : !(agent.repoIds && item.run));
     };
-    function enqueue(kind, { title, text }, decorate = null) {
+    const enqueue: Enqueue = (kind, { title, text }, decorate) => {
       const { project, agent } = scope();
       if (!allowed(agent, 'inbox')) throw new Error('Cet agent ne peut pas déposer de proposition.');
       const module = workContext(project, requestedModule);
@@ -34,14 +41,14 @@ export function createCapabilities({ getState, commit, now, required, scopedRepo
       return { id: item.id };
     }
     const { project } = scope();
-    function restrict(api) {
-      const permitted = key => {
+    function restrict(api: object) {
+      const permitted = (key: string) => {
         const { project, agent } = scope();
         workContext(project, requestedModule);
         return allowed(agent, key) && (key !== 'graph' || (allowed(agent, 'mail') && allowed(agent, 'calendar')));
       };
       return  ((Object.fromEntries(Object.entries(api).filter(([key]) => permitted(key)).map(([key, methods]) =>
-        [key, Object.fromEntries(Object.entries(methods).map(([name, fn]) => [name, typeof fn !== 'function' ? fn : (...args) => {
+        [key, Object.fromEntries(Object.entries(methods).map(([name, fn]) => [name, typeof fn !== 'function' ? fn : (...args: unknown[]) => {
           if (!permitted(key)) throw new Error('Accès retiré à cet agent.');
           return fn.apply(methods, args);
         }]))]))) as any);
@@ -53,10 +60,10 @@ export function createCapabilities({ getState, commit, now, required, scopedRepo
     };
     const context = workContext(project, requestedModule);
     // Mail, calendar and graph exist only in the assistant, once an account is connected.
-    if (context === 'assistant') return restrict({ ...shared, ...(assistant?.forProject?.(projectId) ?? assistant)?.capabilities(enqueue) });
+    if (context === 'assistant') return restrict({ ...shared, ...(assistant && ('forProject' in assistant ? assistant.forProject(projectId) : assistant))?.capabilities(enqueue) });
     if (context === 'communication') return restrict(communication ? { ...shared, posts: postsCapability({ getState, projectId, ...communication(), agent: agentId }) } : shared);
     if (context !== 'dev') return restrict(shared);
-    return restrict({ ...shared, github: githubCapability({ enqueue, now, repoFor(id) {
+    return restrict({ ...shared, github: githubCapability({ enqueue, now, repoFor(id: string) {
       const { project, agent } = scope();
       workContext(project, 'dev');
       const repo = scopedRepos(project, agent).find(repo => repo.id === id && repo.path);

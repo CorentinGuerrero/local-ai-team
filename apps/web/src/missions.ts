@@ -1,9 +1,32 @@
+import type { IssueDraft, Patch, Run, Task, TestResult } from '../../../packages/core/types.js';
+import type { VNodeChild } from 'vue';
+import { h } from 'vue';
+import { glyph } from './glyph.js';
 import { workspaceRoute, deckPanel, deliversLocally } from './ui.js';
-import { button, chip, hasDev, modulesOf, dateLabel, quotaNote, empty, esc, icon, isPreview, items, jobAgent, filesPanel, memoryPanel, prose, route, scriptPanel, runLabels, taskLabels, view } from './ui.js';
+import { button, chip, hasDev, modulesOf, dateLabel, quotaNote, empty, textValue, isPreview, items, jobAgent, filesPanel, memoryPanel, prose, route, scriptPanel, runLabels, taskLabels, view } from './ui.js';
 
-function taskRows(list, decisions = false) {
+type Objective = Record<string, any>;
+type Step = { label: string; date: string };
+/** One team's result in a comparison. */
+interface Variant {
+  id: string;
+  status: Task['status'];
+  selected?: boolean;
+  verdict?: 'ready' | 'changes';
+  developer?: string;
+  developerModel?: string;
+  reviewer: string;
+  reviewerModel?: string;
+  tests: TestResult[];
+  diff: { files: number; added: number; removed: number };
+  calls: number;
+  durationMs: number;
+  publication?: Task['publication'];
+}
+
+function taskRows(list: Task[], decisions = false, grouped = true) {
   if (!list.length) return empty('changes', 'Aucune mission de code', 'Confie une évolution à deux agents ou ouvre une revue sur une PR existante.');
-  return '<div class="rows">' + list.map(task => {
+  const rows = list.map(task => {
     const [label, color] = task.status === 'canceled' ? taskLabels.canceled : mergedTask(task) || task.automatic?.stage === 'merged' ? ['Fusionné', 'green'] :
       taskState(task)[1] === 'PR fermée' ? ['PR fermée', 'peach'] :
       task.loop ? [taskState(task)[1], 'peach'] :
@@ -11,28 +34,46 @@ function taskRows(list, decisions = false) {
       task.automatic?.stage === 'waiting' ? ['CI et règles GitHub', 'lilac'] : task.publication?.state === 'done' ? ['Publié', 'green'] :
       task.publication?.state === 'sending' ? ['Publication', 'lilac'] :
       task.status === 'changes' && task.retryTests ? ['Tests bloqués', 'peach'] : task.status === 'changes' && task.correctionPause ? ['En pause', 'peach'] : task.status === 'ready' && task.unverified ? ['Validée sans test', 'peach'] : taskLabels[task.status];
-    const row = '<button class="data-row interactive" data-action="task-detail" data-id="' + esc(task.id) + '"><span class="tile lilac">' +
-      icon(task.kind === 'pull' ? 'branch' : 'changes') + '</span><span class="row-text"><strong>' + esc(task.title) +
-      '</strong><small>' + esc([task.automatic ? 'Autonome' : task.issue ? 'Issue GitHub' : task.kind === 'pull' ? 'Revue GitHub' : 'Développement',
-        jobAgent(task.developer)?.name, jobAgent(task.reviewer)?.name, loopLabel(task), dateLabel(task.date)].filter(Boolean).join(' · ')) +
-      '</small></span>' + chip(label, color) + icon('chevron') + '</button>';
+    const row = h('button', { class: 'data-row interactive', 'data-action': 'task-detail', 'data-id': task.id }, [
+        h('span', { class: 'tile lilac' }, [glyph(task.kind === 'pull' ? 'branch' : 'changes')]),
+        h('span', { class: 'row-text' }, [
+          h('strong', null, [textValue(task.title)]),
+          h('small', null, [
+            textValue([task.automatic ? 'Autonome' : task.issue ? 'Issue GitHub' : task.kind === 'pull' ? 'Revue GitHub' : 'Développement',
+        jobAgent(task.developer)?.name, jobAgent(task.reviewer)?.name, loopLabel(task), dateLabel(task.date)].filter(Boolean).join(' · '))
+          ])
+        ]),
+        chip(label, color),
+        glyph('chevron')
+      ]);
     return decisions ? cancellableRow(row, 'task-cancel', task.id) : row;
-  }).join('') + '</div>';
+  });
+  return grouped ? h('div', { class: 'rows' }, rows) : rows;
 }
 
-const mergedTask = task => task?.patches?.length && task.patches.every(patch => task.outcomes?.[patch.id]?.state === 'merged');
-const closedPull = task => Object.values<{ state: string }>(task?.outcomes || {}).some(outcome => outcome.state === 'closed');
-const activeStatus = task => ['building', 'testing', 'reviewing'].includes(task.status);
-const projectLimit = () => Math.min(5, view.project.maxCorrections ?? 5);
-const loopLabel = task => task.autoFix && task.fixRounds && (task.loop?.limit ?? projectLimit()) ? 'Boucle ' + task.fixRounds + '/' + (task.loop?.limit ?? projectLimit()) : '';
-function pausePanel(task) {
+const mergedTask = (task?: Task) => task?.patches?.length && task.patches.every(patch => task.outcomes?.[patch.id]?.state === 'merged');
+const closedPull = (task?: Task) => Object.values<{ state: string }>(task?.outcomes || {}).some(outcome => outcome.state === 'closed');
+const activeStatus = (task: Task) => ['building', 'testing', 'reviewing'].includes(task.status);
+const projectLimit = () => Math.min(5, view.project!.maxCorrections ?? 5);
+const loopLabel = (task: Task) => task.autoFix && task.fixRounds && (task.loop?.limit ?? projectLimit()) ? 'Boucle ' + task.fixRounds + '/' + (task.loop?.limit ?? projectLimit()) : '';
+function pausePanel(task: Task) {
   const pause = task.loop?.state !== 'stopped' && task.status === 'changes' && task.correctionPause;
   if (!pause) return '';
-  return '<div role="status"><h3>En pause après ' + esc(String(pause.loops)) + ' boucles : ton intervention est demandée</h3>' +
-    '<h4>Corrections réalisées</h4><ul>' + pause.corrections.map(entry => '<li>Boucle ' + esc(String(entry.loop)) + ' · ' + esc(entry.summary) + '</li>').join('') + '</ul>' +
-    '<h4>Problèmes restants</h4><ul>' + pause.remaining.map(text => '<li>' + esc(text) + '</li>').join('') + '</ul></div>';
+  return h('div', { role: 'status' }, [
+      h('h3', null, [
+        'En pause après ',
+        textValue(String(pause.loops)),
+        ' boucles : ton intervention est demandée'
+      ]),
+      h('h4', null, ['Corrections réalisées']),
+      h('ul', null, [
+        pause.corrections.map((entry: { loop: number; summary: string }) => h('li', null, ['Boucle ', textValue(String(entry.loop)), ' · ', textValue(entry.summary)]))
+      ]),
+      h('h4', null, ['Problèmes restants']),
+      h('ul', null, [pause.remaining.map((text: string) => h('li', null, [textValue(text)]))])
+    ]);
 }
-function taskState(task) {
+function taskState(task: Task) {
   if (task.status === 'canceled') return ['archived', 'Annulée'];
   if (mergedTask(task)) return ['delivered', 'Fusionné'];
   if (closedPull(task)) return task.replacedAt ? ['delivered', 'Livraison remplacée'] : ['decision', 'PR fermée'];
@@ -48,8 +89,8 @@ function taskState(task) {
   if (task.status === 'ready' && task.unverified) return ['decision', 'Validée sans test'];
   return [['ready','failed','changes'].includes(task.status) ? 'decision' : 'active', taskLabels[task.status][0]];
 }
-function goalState(run) {
-  const task = view.state.tasks.find(item => item.id === run.objective.task && item.project === run.project);
+function goalState(run: Run) {
+  const task = view.state!.tasks.find(item => item.id === run.objective.task && item.project === run.project);
   if (run.objective.canceledAt) return ['archived', 'Annulé'];
   if (run.objective.completedAt) return ['delivered', 'Critère atteint'];
   if (canVerify(run.objective, task)) return ['decision', 'Résultat à vérifier'];
@@ -60,23 +101,29 @@ function goalState(run) {
   if (run.status === 'done') return ['decision', run.objective.question ? 'Arbitrage demandé' : 'Plan à valider'];
   return [run.status === 'failed' ? 'decision' : 'active', runLabels[run.status][0]];
 }
-function detailRoute(kind, id, projectId = view.project.id) {
+function detailRoute(kind: string, id: string, projectId = view.project!.id) {
   return kind + '/' + encodeURIComponent(projectId) + '/' + encodeURIComponent(id);
 }
-const canVerify = (goal, task) => goal.criterion && !goal.completedAt && !goal.canceledAt && task?.status === 'ready' && task.patches?.length &&
+const canVerify = (goal: Objective, task?: Task) => goal.criterion && !goal.completedAt && !goal.canceledAt && task?.status === 'ready' && task.patches?.length &&
   (mergedTask(task) || task.patches.every(patch => !patch.origin));
-function cancellableRow(row, action, id, label = 'Annuler') {
-  return isPreview ? row : '<div class="decision-row">' + row + button(label, action, '', 'secondary', id) + '</div>';
+function cancellableRow(row: VNodeChild, action: string, id: string, label = 'Annuler') {
+  return isPreview ? row : h('div', { class: 'decision-row' }, [row, button(label, action, '', 'secondary', id)]);
 }
-function goalRows(goals, decisions = false) {
+function goalRows(goals: Run[], decisions = false) {
   return goals.map(run => {
-    const row = '<a class="data-row interactive" href="#' + detailRoute('objectif', run.id) + '"><span class="tile mint">' +
-    icon('layers') + '</span><span class="row-text"><strong>' + esc(run.title) + '</strong><small>' + esc(jobAgent(run.agent)?.name) +
-    '</small></span>' + chip(goalState(run)[1]) + icon('chevron') + '</a>';
+    const row = h('a', { class: 'data-row interactive', href: '#' + detailRoute('objectif', run.id) }, [
+        h('span', { class: 'tile mint' }, [glyph('layers')]),
+        h('span', { class: 'row-text' }, [
+          h('strong', null, [textValue(run.title)]),
+          h('small', null, [textValue(jobAgent(run.agent)?.name)])
+        ]),
+        chip(goalState(run)[1]),
+        glyph('chevron')
+      ]);
     return decisions ? cancellableRow(row, 'goal-cancel', run.id) : row;
-  }).join('');
+  });
 }
-function objectivePage(run) {
+function objectivePage(run: Run) {
   const goal = run.objective;
   const task = items('tasks').find(item => item.id === goal.task);
   const waiting = !isPreview && !task && run.status === 'done' && !goal.canceledAt;
@@ -92,7 +139,7 @@ function objectivePage(run) {
     verify: canVerify(goal, task), command: mergedTask(task) && goal.criterionCommand && !goal.criterionCheck,
     check: goal.criterionCheck && [goal.criterionCheck.note, goal.criterionCheck.output].filter(Boolean).join('\n'),
     retry: goal.criterionCheck && mergedTask(task),
-    deliveries: (goal.deliveries || []).map(delivery => ({
+    deliveries: (goal.deliveries || []).map((delivery: { date: string; result: string; verification: string; plan: string; task: string }) => ({
       label: dateLabel(delivery.date) + ' · ' + (delivery.result === 'met' ? 'Critère atteint' : delivery.result === 'closed' ? 'PR fermée sans fusion' : 'Suite demandée'),
       result: delivery.verification, plan: prose(delivery.plan), href: '#' + workspaceRoute(detailRoute('mission', delivery.task)),
     })),
@@ -103,44 +150,59 @@ function objectivePage(run) {
   };
 }
 
-const discussionDrafts = new Map();
-const discussionTurns = id => items('runs').filter(run => run.discussion?.id === id);
-const discussionBusy = turns => turns.some(turn => ['queued', 'running'].includes(turn.status));
+const discussionDrafts = new Map<string, string>();
+const discussionTurns = (id?: string) => items('runs').filter(run => run.discussion?.id === id);
+const discussionBusy = (turns: Run[]) => turns.some(turn => ['queued', 'running'].includes(turn.status));
 // Issues whose publication choice was unticked, kept across renders.
-const intakeDeclined = new Set();
+const intakeDeclined = new Set<string>();
 // Offered before publication: hand the issue to the project's workflow, or publish it only.
-function intakeField(repoId, key) {
-  const config = view.project.autonomy;
-  if (!['draft', 'merge'].includes(config?.mode) || !config.repos.includes(repoId)) {
-    return '<p class="note">Non éligible à la prise en charge automatique.</p>';
+function intakeField(repoId: string, key?: string) {
+  const config = view.project!.autonomy;
+  if (!config || !['draft', 'merge'].includes(config.mode) || !config.repos.includes(repoId)) {
+    return h('p', { class: 'note' }, ['Non éligible à la prise en charge automatique.']);
   }
   const unassigned = config.issueSource === 'unassigned';
-  return '<label class="check-field"><input name="intake" type="checkbox" data-intake="' + esc(key) + '"' + (intakeDeclined.has(key) ? '' : ' checked') + '> ' +
-    esc(unassigned ? 'Confier à l’équipe dès la publication' : 'Confier à l’équipe dès la publication avec le label ' + config.label) + '</label>' +
-    '<p class="note">' + esc('Éligible à la prise en charge automatique' +
+  return [
+      h('label', { class: 'check-field' }, [
+      h('input', { name: 'intake', type: 'checkbox', 'data-intake': key, checked: !(intakeDeclined.has(key!)) }),
+      ' ',
+      textValue(unassigned ? 'Confier à l’équipe dès la publication' : 'Confier à l’équipe dès la publication avec le label ' + config.label)
+    ]),
+      h('p', { class: 'note' }, [
+      textValue('Éligible à la prise en charge automatique' +
       (unassigned ? ' si ton compte GitHub a des droits sur le dépôt et que l’issue reste non assignée.' : '.') +
-      (config.paused ? ' Le workflow est en pause : la prise en charge attendra sa reprise.' : '')) + '</p>';
+      (config.paused ? ' Le workflow est en pause : la prise en charge attendra sa reprise.' : ''))
+    ])
+    ];
 }
 
 // Issues the agent prepared in a reply: the person publishes each one on GitHub from the thread, or sets it aside.
-function discussionIssues(turn) {
-  const issues = turn.discussion.issues || [];
+function discussionIssues(turn: Run) {
+  const issues: IssueDraft[] = turn.discussion.issues || [];
   if (!issues.length) return '';
-  const issueButton = (label, status, issue, style = 'secondary') => '<button class="btn ' + style + '" type="button" data-action="discussion-issue" data-id="' +
-    esc(turn.id) + '" data-issue="' + esc(issue.id) + '" data-status="' + status + '">' + esc(label) + '</button>';
+  const issueButton = (label: string, status: string, issue: IssueDraft, style = 'secondary') => h('button', { class: 'btn ' + style, type: 'button', 'data-action': 'discussion-issue', 'data-id': turn.id, 'data-issue': issue.id, 'data-status': status }, [textValue(label)]);
   return issues.map(issue => {
     const repo = items('repos').find(item => item.id === issue.repo);
-    const state = { draft: chip('À publier'), sending: chip('Publication…'), done: chip('Publiée', 'success'), dismissed: chip('Écartée'), failed: chip('Échec', 'danger') }[issue.status] || '';
-    const actions = issue.status === 'done' ? '<a class="text-link" href="' + esc(issue.url) + '" target="_blank" rel="noopener">Voir sur GitHub' + icon('arrow') + '</a>'
+    const state = ({ draft: chip('À publier'), sending: chip('Publication…'), done: chip('Publiée', 'success'), dismissed: chip('Écartée'), failed: chip('Échec', 'danger') } as Record<string, VNodeChild>)[issue.status!] || '';
+    const actions = issue.status === 'done' ? h('a', { class: 'text-link', href: issue.url, target: '_blank', rel: 'noopener' }, ['Voir sur GitHub', glyph('arrow')])
       : issue.status === 'sending' ? ''
       : issue.status === 'dismissed' ? issueButton('Reprendre', 'draft', issue)
-      : issue.origin ? issueButton(issue.status === 'failed' ? 'Réessayer la publication' : 'Publier sur GitHub', 'publish', issue, 'primary') + issueButton('Écarter', 'dismissed', issue) : '';
-    return '<details class="discussion-issue"' + (issue.status === 'draft' || issue.status === 'failed' ? ' open' : '') + '><summary>' + icon('branch') + '<strong>Issue · ' + esc(issue.title) + '</strong> ' +
-      [repo?.name || issue.origin].filter(Boolean).map(name => chip(name)).join('') + state + '</summary>' + prose(issue.text) +
-      (issue.error ? '<p class="form-error">' + esc(issue.error) + '</p>' : '') +
-      (issue.origin && ['draft', 'failed'].includes(issue.status) ? intakeField(issue.repo, issue.id) : '') +
-      (issue.status === 'done' && issue.intake ? '<p class="note">Confiée à la prise en charge automatique.</p>' : '') + (actions ? '<div class="form-actions">' + actions + '</div>' : '') + '</details>';
-  }).join('');
+      : issue.origin ? [issueButton(issue.status === 'failed' ? 'Réessayer la publication' : 'Publier sur GitHub', 'publish', issue, 'primary'), issueButton('Écarter', 'dismissed', issue)] : '';
+    return h('details', { class: 'discussion-issue', open: Boolean(issue.status === 'draft' || issue.status === 'failed') }, [
+        h('summary', null, [
+          glyph('branch'),
+          h('strong', null, ['Issue · ', textValue(issue.title)]),
+          ' ',
+          [repo?.name || issue.origin].filter(Boolean).map(name => chip(name)),
+          state
+        ]),
+        prose(issue.text),
+        (issue.error ? h('p', { class: 'form-error' }, [textValue(issue.error)]) : ''),
+        (issue.origin && ['draft', 'failed'].includes(issue.status!) ? intakeField(issue.repo, issue.id) : ''),
+        (issue.status === 'done' && issue.intake ? h('p', { class: 'note' }, ['Confiée à la prise en charge automatique.']) : ''),
+        (actions ? h('div', { class: 'form-actions' }, [actions]) : '')
+      ]);
+  });
 }
 
 export interface Discussion {
@@ -153,21 +215,21 @@ export interface Discussion {
   agent?: string;
   busy: boolean;
   draft: string;
-  turns: { id: string, prompt: string, reply?: string, status: string, retry: boolean, attachments: string }[];
+  turns: { id: string, prompt: VNodeChild, reply?: VNodeChild, status: string, retry: boolean, attachments: VNodeChild }[];
 }
 
-function discussionPage(first): Discussion {
+function discussionPage(first: Run): Discussion {
   const turns = discussionTurns(first.id);
   const agent = jobAgent(first.agent);
   const repo = items('repos').find(item => item.id === first.discussion.repo);
   const goal = items('runs').find(run => run.objective?.discussionId === first.id);
   const busy = discussionBusy(turns);
   const deckId = turns.find(item => item.discussion.deck)?.id;
-  const exportSlides = view.project.documentsEnabled && agent?.capabilities?.includes('documents');
+  const exportSlides = view.project!.documentsEnabled && agent?.capabilities?.includes('documents');
   return {
     id: first.id, back: '#' + workspaceRoute('discussions'), title: first.title,
     subtitle: [agent?.name || 'Agent supprimé', agent?.role, repo?.name || (first.discussion.repo ? 'Dépôt dissocié'
-      : view.project.type === 'assistant' ? 'Mon assistant' : 'Contexte du projet')].filter(Boolean).join(' · '),
+      : view.project!.type === 'assistant' ? 'Mon assistant' : 'Contexte du projet')].filter(Boolean).join(' · '),
     goal: goal && '#' + workspaceRoute(detailRoute('objectif', goal.id)),
     deliver: Boolean(hasDev() && agent && !busy && turns.some(turn => turn.status === 'done')),
     agent: agent?.name, busy, draft: discussionDrafts.get(first.id) || '',
@@ -175,84 +237,109 @@ function discussionPage(first): Discussion {
       id: turn.id, prompt: prose(turn.instructions), reply: turn.discussion.reply && prose(turn.discussion.reply),
       status: turn.error || (turn.status === 'queued' ? quotaNote(turn) || 'En attente de l’agent…' : 'Réponse en cours…'),
       retry: Boolean(!turn.discussion.reply && agent && !busy && turn.id === turns[0].id && turn.status === 'failed'),
-      attachments: discussionIssues(turn) + deckPanel('run', turn, { auto: turn.id === deckId,
-        actions: exportSlides ? button('Créer dans Google Slides', 'discussion-slides', '', 'secondary', turn.id) : '' }) +
-        scriptPanel(turn.script) + memoryPanel(turn.memoryUsed),
+      attachments: [discussionIssues(turn), deckPanel('run', turn, { auto: turn.id === deckId,
+        actions: exportSlides ? button('Créer dans Google Slides', 'discussion-slides', '', 'secondary', turn.id) : '' }), scriptPanel(turn.script), memoryPanel(turn.memoryUsed)],
     })),
   };
 }
 
-function comparisonTable(task) {
-  const variants = task.comparisonResults;
+function comparisonTable(task: Task) {
+  const variants: Variant[] | undefined = task.comparisonResults;
   if (!variants?.length) return '';
-  const teamMember = (id, model) => [items('agents').find(agent => agent.id === id)?.name || id, model].filter(Boolean).join(' · ');
-  const rows: [string, (variant) => string | number][] = [
+  const teamMember = (id?: string, model?: string) => [items('agents').find(agent => agent.id === id)?.name || id, model].filter(Boolean).join(' · ');
+  const rows: [string, (variant: Variant) => string | number | undefined][] = [
     ['Développeur', variant => teamMember(variant.developer, variant.developerModel)],
     ['Relecteur', variant => teamMember(variant.reviewer, variant.reviewerModel)],
     ['État', variant => variant.selected ? 'Retenue et publiée' : taskLabels[variant.status]?.[0]],
-    ['Revue', variant => ({ ready: 'Validée', changes: 'Corrections demandées' })[variant.verdict]],
+    ['Revue', variant => ({ ready: 'Validée', changes: 'Corrections demandées' })[variant.verdict!]],
     ['Tests', variant => variant.tests.map(test => test.infrastructure ? 'Bloqués' : ({ passed: 'Réussis', failed: 'Échec', skipped: 'Ignorés' })[test.state]).join(', ')],
     ['Diff', ({ diff }) => diff.files + ' fichier(s) · +' + diff.added + ' / −' + diff.removed],
     ['Appels', variant => variant.calls],
     ['Durée', variant => (variant.durationMs / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' s'],
   ];
-  return '<div class="comparison-table"><h3>Comparaison des équipes</h3><p>Commit de départ <code>' + esc(task.comparison.base.slice(0, 12)) +
-    '</code></p><table><thead><tr><th scope="col">Résultat</th>' + variants.map(variant => '<th scope="col">' +
-      route(detailRoute('mission', variant.id), variant.id === task.comparison.original ? 'Équipe d’origine' : 'Seconde équipe') + '</th>').join('') +
-    '</tr></thead><tbody>' + rows.map(([label, value]) => '<tr><th scope="row">' + esc(label) + '</th>' +
-      variants.map(variant => {
+  return h('div', { class: 'comparison-table' }, [
+      h('h3', null, ['Comparaison des équipes']),
+      h('p', null, ['Commit de départ ', h('code', null, [textValue(task.comparison!.base.slice(0, 12))])]),
+      h('table', null, [
+        h('thead', null, [
+          h('tr', null, [
+            h('th', { scope: 'col' }, ['Résultat']),
+            variants.map(variant => h('th', { scope: 'col' }, [
+        route(detailRoute('mission', variant.id), variant.id === task.comparison!.original ? 'Équipe d’origine' : 'Seconde équipe')
+      ]))
+          ])
+        ]),
+        h('tbody', null, [
+          rows.map(([label, value]) => h('tr', null, [
+        h('th', { scope: 'row' }, [textValue(label)]),
+        variants.map(variant => {
         const cell = value(variant);
-        return '<td>' + esc(cell === '' ? '—' : cell ?? '—') + '</td>';
-      }).join('') + '</tr>').join('') +
-    '</tbody></table></div>';
+        return h('td', null, [textValue(cell === '' ? '—' : cell ?? '—')]);
+      })
+      ]))
+        ])
+      ])
+    ]);
 }
 
 /** The path of a mission, with the time of each step; past attempts stay one click away. */
-function steps(task) {
-  const events = task.events || [];
+function steps(task: Task) {
+  const events: Step[] = task.events || [];
   if (!events.length) return '';
   const start = Math.max(0, events.findLastIndex(event => event.label === 'Mise en file'));
-  const list = entries => '<ol class="timeline">' + entries.map(event => '<li title="' + esc(dateLabel(event.date)) + '"><strong>' + esc(event.label) + '</strong><time>' +
-    esc(new Date(event.date).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })) + '</time></li>').join('') + '</ol>';
-  return list(events.slice(start)) + (start ? '<details><summary class="note">Passages précédents</summary>' + list(events.slice(0, start)) + '</details>' : '');
+  const list = (entries: Step[]) => h('ol', { class: 'timeline' }, [
+      entries.map(event => h('li', { title: dateLabel(event.date) }, [
+      h('strong', null, [textValue(event.label)]),
+      h('time', null, [
+        textValue(new Date(event.date).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }))
+      ])
+    ]))
+    ]);
+  return [list(events.slice(start)), (start ? h('details', null, [h('summary', { class: 'note' }, ['Passages précédents']), list(events.slice(0, start))]) : '')];
 }
-const changed = (diff, sign) => (diff || '').split('\n').filter(line => line.startsWith(sign) && !line.startsWith(sign.repeat(3))).length;
-const diffSize = diff => ' · +' + changed(diff, '+') + ' −' + changed(diff, '-');
-const diffLines = diff => (diff || '').split('\n').map(line => {
+const changed = (diff: string | undefined, sign: string) => (diff || '').split('\n').filter(line => line.startsWith(sign) && !line.startsWith(sign.repeat(3))).length;
+const diffSize = (diff?: string) => ' · +' + changed(diff, '+') + ' −' + changed(diff, '-');
+const diffLines = (diff?: string) => (diff || '').split('\n').map(line => {
   const kind = /^(diff |index |\+\+\+|---)/.test(line) ? 'meta' : line.startsWith('@@') ? 'hunk' : line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : '';
   return { kind, line };
 });
 /** How many times the work went back to the developer, and where each blocking point stands. */
-function roundTrips(task) {
+function roundTrips(task: Task) {
   if (task.kind !== 'code') return '';
   const total = task.correctionRounds ?? task.fixRounds ?? 0;
   const groups = [['resolved', 'Résolus'], ['persisting', 'Persistants'], ['new', 'Nouveaux']].map(([status, label]) => {
     const points = (task.blockers || []).filter(point => point.status === status);
-    return points.length ? '<h4>' + label + ' (' + points.length + ')</h4><ul>' + points.map(point => '<li>' + esc(point.text) + '</li>').join('') + '</ul>' : '';
-  }).join('');
-  return '<div class="round-trips"><p><strong>Allers-retours : ' + total + '</strong>' +
-    '</p>' +
-    (task.loop ? '<p class="note question">' + (task.loop.state === 'paused'
+    return points.length ? [
+        h('h4', null, [label, ' (', points.length, ')']),
+        h('ul', null, [points.map(point => h('li', null, [textValue(point.text)]))])
+      ] : '';
+  });
+  return h('div', { class: 'round-trips' }, [
+      h('p', null, [h('strong', null, ['Allers-retours : ', total])]),
+      (task.loop ? h('p', { class: 'note question' }, [
+        (task.loop.state === 'paused'
       ? 'La limite d’allers-retours est atteinte et le tech lead bloque encore. Autorise un nouveau cycle, avec ou sans consignes, ou arrête la mission.'
-      : 'Mission arrêtée : la proposition n’est pas validée, le travail réalisé est conservé.') + '</p>' : '') +
-    (groups ? '<details' + (task.loop ? ' open' : '') + '><summary>Points bloquants</summary>' + groups + '</details>' : '') + '</div>';
+      : 'Mission arrêtée : la proposition n’est pas validée, le travail réalisé est conservé.')
+      ]) : ''),
+      (groups ? h('details', { open: Boolean(task.loop) }, [h('summary', null, ['Points bloquants']), groups]) : '')
+    ]);
 }
-function taskDetail(task) {
+function taskDetail(task: Task) {
   const { id } = task;
   const label = taskState(task)[1];
-  const patches = task.kind === 'pull' ? (task.pull ? [task.pull] : []) : (task.patches || []);
+  const patches: Patch[] = task.kind === 'pull' ? (task.pull ? [task.pull] : []) : (task.patches || []);
   const links = Object.values<string>(task.publication?.links || {}).filter(url => /^https:\/\/github\.com\//.test(url || ''));
-  const peerPublication = task.comparisonResults?.find(variant => variant.id !== id)?.publication;
-  const canPublish = task.status === 'ready' && !peerPublication && !view.project.sample && !['done', 'sending'].includes(task.publication?.state);
+  const peerPublication = task.comparisonResults?.find((variant: Variant) => variant.id !== id)?.publication;
+  const canPublish = task.status === 'ready' && !peerPublication && !view.project!.sample && !['done', 'sending'].includes(task.publication?.state);
   const paused = task.status === 'changes' && Boolean(task.correctionPause);
   const retry = !task.loop && !paused && !task.publication && ['failed', 'ready', 'changes'].includes(task.status);
-  const looping = task.autoFix && task.fixRounds > 0 && (task.status === 'queued' || activeStatus(task));
-  const retryWorkflow = task.status !== 'canceled' && ['blocked', 'error'].includes(task.automatic?.stage) && view.project.autonomy?.id === task.automatic?.policy && !view.project.autonomy?.paused;
+  const looping = task.autoFix && task.fixRounds! > 0 && (task.status === 'queued' || activeStatus(task));
+  const retryWorkflow = task.status !== 'canceled' && ['blocked', 'error'].includes(task.automatic?.stage) && view.project!.autonomy?.id === task.automatic?.policy && !view.project!.autonomy?.paused;
   const blocked = task.status === 'failed' || task.status === 'changes' || task.publication?.state === 'failed';
   // A PR the team opened first stays open to corrections and new reviews until it is merged.
   const openPull = !isPreview && task.publication?.early && ['ready', 'changes', 'failed'].includes(task.status) &&
     task.automatic?.stage !== 'merged' && !Object.values<{ state: string }>(task.outcomes || {}).some(outcome => outcome.state === 'merged');
-  const tests = task.tests?.length ? task.tests : (task.feedback?.tests || []);
+  const tests: NonNullable<Task['tests']> = task.tests?.length ? task.tests : (task.feedback?.tests || []);
   const reviewComment = task.review?.comment || task.feedback?.review;
   const failure = [task.error, ...tests.map(test => test.note || test.output)].join(' ');
   const recovery = task.retryTests
@@ -276,12 +363,12 @@ function taskDetail(task) {
   if (!isPreview && task.loop) add(projectLimit() ? 'Continuer pour ' + projectLimit() + (projectLimit() === 1 ? ' boucle' : ' boucles') : 'Corriger une fois', 'task-new-cycle', 'play', 'primary');
   if (!isPreview && task.loop?.state === 'paused') add('Arrêter et conserver le travail', 'task-stop', '', 'secondary');
   if (openPull && !task.loop && (task.review || task.feedback?.verdict)) add('Traiter les remarques du TL', 'task-address-review', 'edit', 'secondary');
-  if (openPull && [...(task.tests || []), ...(task.feedback?.tests || [])].some(test => test.sha === task.publication?.sha)) add('Redemander une revue', 'task-request-review', 'check', 'secondary');
+  if (openPull && [...(task.tests || []), ...(task.feedback?.tests || [])].some((test: { sha?: string }) => test.sha === task.publication?.sha)) add('Redemander une revue', 'task-request-review', 'check', 'secondary');
   if (canPublish) add(task.publication ? 'Reprendre la publication' : deliversLocally(task) ? 'Intégrer dans le dépôt' : 'Préparer la publication', 'task-publish', 'check', 'primary');
-  const worker = { building: task.developer, testing: task.developer, reviewing: task.reviewer }[task.status];
-  const doing = { building: 'développe', testing: 'attend le résultat des tests', reviewing: 'relit les changements' }[task.status];
+  const worker = ({ building: task.developer, testing: task.developer, reviewing: task.reviewer } as Partial<Record<Task['status'], string>>)[task.status];
+  const doing = ({ building: 'développe', testing: 'attend le résultat des tests', reviewing: 'relit les changements' } as Partial<Record<Task['status'], string>>)[task.status];
   return {
-    id, title: task.title, actions, sample: view.project.sample,
+    id, title: task.title, actions, sample: view.project!.sample,
     subtitle: [label, 'Passage ' + (task.attempt ?? 1), loopLabel(task), task.developerModelUsed, task.reviewerModelUsed].filter(Boolean).join(' · '),
     objective: task.objectiveId && '#' + workspaceRoute(detailRoute('objectif', task.objectiveId)),
     timeline: steps(task), progress: doing && (jobAgent(worker)?.name || 'L’équipe') + ' ' + doing + '. La page se met à jour toute seule.',
@@ -303,7 +390,8 @@ function taskDetail(task) {
       open: canPublish && (patch.diff || '').length < 6000,
       label: 'Modifications · ' + patch.name + (patch.branch ? ' · branche visée ' + patch.branch : '') + diffSize(patch.diff),
       lines: diffLines(patch.diff),
-      href: !view.project.sample && task.kind === 'code' && '/api/patch?' + new URLSearchParams({ task: id, repo: patch.id, sha: patch.sha }),
+      href: !view.project!.sample && task.kind === 'code' && id && patch.id && patch.sha
+        ? '/api/patch?' + new URLSearchParams({ task: id, repo: patch.id, sha: patch.sha }) : undefined,
     })),
     links,
   };

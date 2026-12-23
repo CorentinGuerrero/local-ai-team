@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { Home } from './src/dashboard';
-import Glyph from './Glyph.vue';
-import RichContent from './RichContent';
-defineProps<{ home: Home, icon: (name: string) => string }>();
+import Glyph from './src/glyph.js';
+import ViewContent from './ViewContent';
+defineProps<{ home: Home }>();
 const faces = ['mint', 'apricot', 'iris'];
 const steps = [
   ['folder', 'Choisir un dépôt', 'Utilise un clone local ou importe un dépôt GitHub.'],
@@ -16,19 +16,19 @@ const intents = [['auto', 'Laisser choisir'], ['question', 'Question'], ['object
     <div class="studio-copy">
       <h1>{{ home.title }}</h1><p v-if="home.description">{{ home.description }}</p>
       <template v-if="home.first">
-        <button v-if="!home.preview" class="btn primary" data-action="welcome"><Glyph :icon="icon" name="users"/>Composer mon équipe</button>
-        <button class="btn secondary" data-action="project"><Glyph :icon="icon" name="plus"/>Créer mon projet</button>
+        <button v-if="!home.preview" class="btn primary" data-action="welcome"><Glyph name="users"/>Composer mon équipe</button>
+        <button class="btn secondary" data-action="project"><Glyph name="plus"/>Créer mon projet</button>
       </template>
-      <button v-if="home.prepare" class="btn primary" data-action="prepare-assistant"><Glyph :icon="icon" name="users"/>Préparer mon assistant</button>
-      <button v-if="home.audit" class="btn primary" data-action="first-audit" :data-id="home.audit"><Glyph :icon="icon" name="book"/>Examiner mon dépôt</button>
-      <a v-if="home.link" class="text-link" :href="home.link.href">{{ home.link.label }}<Glyph :icon="icon" name="arrow"/></a>
+      <button v-if="home.prepare" class="btn primary" data-action="prepare-assistant"><Glyph name="users"/>Préparer mon assistant</button>
+      <button v-if="home.audit" class="btn primary" data-action="first-audit" :data-id="home.audit"><Glyph name="book"/>Examiner mon dépôt</button>
+      <a v-if="home.link" class="text-link" :href="home.link.href">{{ home.link.label }}<Glyph name="arrow"/></a>
     </div>
     <div class="studio-art" aria-hidden="true"><div class="studio-orbit"></div><div class="crew">
       <span v-for="face in faces" :key="face" class="pod"><span class="robot" :class="face"><i class="antenna"></i><i class="visor"></i><i class="robot-foot"></i></span></span>
     </div></div>
   </section>
   <ol v-if="home.first" class="first-steps">
-    <li v-for="[glyph, title, hint] of steps" :key="glyph"><span class="step-icon"><Glyph :icon="icon" :name="glyph"/></span><h2>{{ title }}</h2><p>{{ hint }}</p></li>
+    <li v-for="[glyph, title, hint] of steps" :key="glyph"><span class="step-icon"><Glyph :name="glyph"/></span><h2>{{ title }}</h2><p>{{ hint }}</p></li>
   </ol>
   <form v-if="home.ask" id="ask-form" class="panel ask-box">
     <label for="ask-text"><strong>Que veux-tu faire ?</strong></label>
@@ -38,7 +38,7 @@ const intents = [['auto', 'Laisser choisir'], ['question', 'Question'], ['object
       <select v-if="home.ask.dev" name="intent" aria-label="Type de demande">
         <option v-for="[id, label] in intents" :key="id" :value="id" :selected="home.ask.intent === id">{{ label }}</option>
       </select>
-      <button class="btn primary" type="submit" aria-keyshortcuts="Control+Enter Meta+Enter" title="Envoyer (Ctrl ou ⌘ + Entrée)"><Glyph :icon="icon" name="arrow"/>Envoyer</button>
+      <button class="btn primary" type="submit" aria-keyshortcuts="Control+Enter Meta+Enter" title="Envoyer (Ctrl ou ⌘ + Entrée)"><Glyph name="arrow"/>Envoyer</button>
     </div>
     <p class="form-error" role="alert" hidden></p>
   </form>
@@ -48,25 +48,25 @@ const intents = [['auto', 'Laisser choisir'], ['question', 'Question'], ['object
       <p v-else>Associe d’abord un dépôt, puis prépare l’équipe et les tests en un seul écran.</p>
     </div></div>
     <div class="page-actions">
-      <button v-if="home.setup === 'team'" class="btn primary" data-action="setup-project"><Glyph :icon="icon" name="users"/>Préparer le projet</button>
-      <button v-else class="btn primary" data-action="repo"><Glyph :icon="icon" name="branch"/>Associer un dépôt</button>
-      <button class="btn secondary" data-action="diagnostics"><Glyph :icon="icon" name="check"/>Diagnostic local</button>
+      <button v-if="home.setup === 'team'" class="btn primary" data-action="setup-project"><Glyph name="users"/>Préparer le projet</button>
+      <button v-else class="btn primary" data-action="repo"><Glyph name="branch"/>Associer un dépôt</button>
+      <button class="btn secondary" data-action="diagnostics"><Glyph name="check"/>Diagnostic local</button>
     </div>
   </section>
-  <RichContent v-if="home.portfolio" :html="home.portfolio"/>
+  <ViewContent v-if="home.portfolio" :nodes="home.portfolio"/>
   <template v-if="home.lanes">
     <div v-for="(lanes, index) in [home.lanes.slice(0, 1), home.lanes.slice(1)]" :key="index" :class="{columns: index}">
       <div v-for="lane in lanes" :key="lane.key" class="lane" :class="'lane-' + lane.key">
         <section class="panel">
           <div class="panel-heading"><div><h2>{{ lane.title }}</h2><p>{{ lane.subtitle }}</p></div><span class="lane-count">{{ lane.total }}</span></div>
-          <RichContent v-if="lane.rows" :html="lane.rows"/><p v-else class="quiet">{{ lane.fallback }}</p>
+          <ViewContent v-if="lane.rows" :nodes="lane.rows"/><p v-else class="quiet">{{ lane.fallback }}</p>
         </section>
       </div>
     </div>
   </template>
-  <RichContent v-if="home.metrics" :html="home.metrics"/>
+  <ViewContent v-if="home.metrics" :nodes="home.metrics"/>
   <section v-if="home.team?.length" class="team-deck">
-    <div class="deck-head"><h2>L’équipe</h2><a class="text-link" href="#agents">Gérer les agents<Glyph :icon="icon" name="arrow"/></a></div>
+    <div class="deck-head"><h2>L’équipe</h2><a class="text-link" href="#agents">Gérer les agents<Glyph name="arrow"/></a></div>
     <div class="team-scroll">
       <button v-for="(member, i) of home.team" :key="member.id" class="member-card" data-action="agent" :data-id="member.id">
         <span aria-hidden="true" class="robot" :class="faces[i % faces.length]"><i class="antenna"></i><i class="visor"></i><i class="robot-foot"></i></span>

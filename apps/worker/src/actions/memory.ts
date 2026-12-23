@@ -1,3 +1,4 @@
+import type { ActionContext, Services } from '../../../../packages/core/types.js';
 import { randomUUID } from 'node:crypto';
 import { renameSync, writeFileSync } from 'node:fs';
 import { lessonPaths, parseSharedMemory, sharedMemoryPath } from '../../../../packages/core/project-memory.js';
@@ -6,14 +7,14 @@ import { draftContext, withContext } from '../../../../packages/agents/project-c
 import { sourcesFor } from '../../../../packages/communication/sources.js';
 import { localGit, validPath } from '../../../../packages/development/git.js';
 
-export function memoryActions({ clean, required, commit, belongs, getState, now, memoryPath, projectNotes, addJournal, reviewLessons, scopedRepos }) {
-  const writeNotes = (projectId, text) => {
+export function memoryActions({ clean, required, commit, belongs, getState, now, memoryPath, projectNotes, addJournal, reviewLessons, scopedRepos }: Pick<Services, 'clean' | 'required' | 'commit' | 'belongs' | 'getState' | 'now' | 'memoryPath' | 'projectNotes' | 'addJournal' | 'reviewLessons' | 'scopedRepos'>) {
+  const writeNotes = (projectId: string, text: string) => {
     const file = memoryPath(projectId);
     writeFileSync(file + '.tmp', text + '\n', { mode: 0o600 });
     renameSync(file + '.tmp', file);
   };
   return {
-    lesson({ input, projectId, id }) {
+    lesson({ input, projectId, id }: ActionContext) {
       if (!['accepted', 'dismissed'].includes(input.status)) throw new Error('Décision invalide.');
       commit(next => {
         const lesson = belongs(next.lessons, id, projectId);
@@ -27,25 +28,25 @@ export function memoryActions({ clean, required, commit, belongs, getState, now,
         if (input.status === 'accepted') addJournal(next, projectId, { kind: 'lesson', title: 'Leçon retenue', detail: text });
       });
     },
-    lessonRelate({ input, projectId, id }) {
+    lessonRelate({ input, projectId, id }: ActionContext) {
       commit(next => {
-        const keeper = belongs(next.lessons, id, projectId);
-        const other = belongs(next.lessons, input.target, projectId);
+        const keeper = belongs(next.lessons, id, projectId)!;
+        const other = belongs(next.lessons, input.target, projectId)!;
         relateLessons(next.lessons, keeper, other, input.relation, now());
         addJournal(next, projectId, { kind: 'lesson',
-          title: { merge: 'Leçons fusionnées', replace: 'Leçon remplacée', contradict: 'Contradiction entre leçons' }[input.relation],
+          title: { merge: 'Leçons fusionnées', replace: 'Leçon remplacée', contradict: 'Contradiction entre leçons' }[input.relation as 'merge' | 'replace' | 'contradict'],
           detail: keeper.text + ' · ' + other.text });
       });
     },
-    lessonRestore({ projectId, id }) {
+    lessonRestore({ projectId, id }: ActionContext) {
       commit(next => {
-        const lesson = belongs(next.lessons, id, projectId);
+        const lesson = belongs(next.lessons, id, projectId)!;
         restoreLesson(lesson);
         addJournal(next, projectId, { kind: 'lesson', title: 'Leçon rétablie, à valider', detail: lesson.text });
       });
     },
     // Confirms a stale lesson: its files are compared again from now on.
-    lessonConfirm({ projectId, id }) {
+    lessonConfirm({ projectId, id }: ActionContext) {
       commit(next => {
         const lesson = belongs(next.lessons, id, projectId);
         if (!lesson?.review?.stale || lesson.replacedBy) throw new Error('Cette leçon n’est pas à revalider.');
@@ -54,11 +55,11 @@ export function memoryActions({ clean, required, commit, belongs, getState, now,
         addJournal(next, projectId, { kind: 'lesson', title: 'Leçon confirmée', detail: lesson.text, repo: lesson.repo });
       });
     },
-    async lessonReview({ projectId }) {
+    async lessonReview({ projectId }: ActionContext) {
       await reviewLessons(projectId, { force: true });
     },
     // A lesson proposed from an agent session outside Local AI Team waits for validation like the others.
-    lessonPropose({ input, projectId }) {
+    lessonPropose({ input, projectId }: ActionContext) {
       const text = required(input.text, 'La leçon', 300);
       const repo = clean(input.repo, 120);
       commit(next => {
@@ -73,13 +74,13 @@ export function memoryActions({ clean, required, commit, belongs, getState, now,
     },
     // Reads the shared memory versioned at HEAD of a repository. Lessons arrive pending; notes only
     // fill empty notes, so nothing the person wrote is overwritten.
-    async memoryImport({ input, projectId, reply }) {
+    async memoryImport({ input, projectId, reply }: ActionContext) {
       const repo = belongs(getState().repos, input.repo, projectId);
       if (!repo?.path) throw new Error('Choisis un dépôt cloné sur cette machine.');
       const text = await localGit(repo.path, ['show', 'HEAD:' + sharedMemoryPath], { maxBytes: 200_000 })
         .catch(() => { throw new Error('Aucun fichier ' + sharedMemoryPath + ' au dernier commit de ' + repo.name + '.'); });
       const shared = parseSharedMemory(text);
-      const key = value => value.toLowerCase().replace(/\s+/g, ' ').trim();
+      const key = (value: string) => value.toLowerCase().replace(/\s+/g, ' ').trim();
       const local = projectNotes(projectId).trim();
       const notes = !shared.notes ? 'absent' : !local ? 'imported' : key(local).includes(key(shared.notes)) ? 'identical' : 'kept';
       let added = 0;
@@ -105,7 +106,7 @@ export function memoryActions({ clean, required, commit, belongs, getState, now,
       return reply(200, { added, notes, message: added + ' leçon(s) à valider. ' + ({ absent: 'Le fichier ne contient pas de notes.', imported: 'Notes importées.',
         identical: 'Les notes sont déjà à jour.', kept: 'Tes notes diffèrent du fichier et restent inchangées.' })[notes] });
     },
-    lessonAdd({ input, project, projectId, id }) {
+    lessonAdd({ input, project, projectId, id }: ActionContext) {
       const text = required(input.text, 'La leçon', 300);
       commit(next => {
         const files = [...new Set(lessonPaths(text))].slice(0, 8);
@@ -113,26 +114,26 @@ export function memoryActions({ clean, required, commit, belongs, getState, now,
         addJournal(next, projectId, { kind: 'lesson', title: 'Leçon ajoutée', detail: text });
       });
     },
-    memory({ input, projectId }) {
+    memory({ input, projectId }: ActionContext) {
       writeNotes(projectId, clean(input.text, 24_000));
     },
     /** Reads the sources and returns a sheet to review: nothing is remembered yet. */
-    async contextDraft({ input, project, projectId, reply }) {
+    async contextDraft({ input, project, projectId, reply }: ActionContext) {
       const agent = belongs(getState().agents, input.agent, projectId);
       if (!agent) throw new Error('Choisis un agent pour l’analyse.');
       const about = clean(input.about, 6000);
       const sources = sourcesFor(input);
       if (!about && !sources) throw new Error('Donne au moins un site, un dépôt ou une explication.');
       // The inputs are kept even if the analysis fails, to start again from them.
-      commit(next => { next.projects.find(item => item.id === projectId).context = { about, sources, agent: agent.id }; });
+      commit(next => { next.projects.find(item => item.id === projectId)!.context = { about, sources, agent: agent.id }; });
       return reply(200, await draftContext({ project, agent, repos: scopedRepos(project, agent), about, sources, notes: projectNotes(projectId) }));
     },
-    contextSave({ input, projectId }) {
+    contextSave({ input, projectId }: ActionContext) {
       const text = withContext(projectNotes(projectId), required(input.text, 'La fiche', 6000));
       if (text.length > 24_000) throw new Error('Les notes dépassent 24 000 caractères. Raccourcis-les dans Mémoire.');
       writeNotes(projectId, text);
       commit(next => {
-        const project = next.projects.find(item => item.id === projectId);
+        const project = next.projects.find(item => item.id === projectId)!;
         project.context = { ...project.context, saved: now() };
         addJournal(next, projectId, { kind: 'decision', title: 'Contexte du projet mis à jour' });
       });

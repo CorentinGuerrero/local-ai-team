@@ -1,3 +1,4 @@
+import type { Project, Scene } from '../../core/types.js';
 // The service sends these labels to the editor. The model never supplies drawing instructions.
 const videoThemes = {
   auto: 'Automatique',
@@ -18,12 +19,12 @@ const videoAnimations = {
   branch: 'Branches Git', sprout: 'Jeune pousse', sun: 'Soleil', bag: 'Sac de shopping',
   orbit: 'Orbites', layers: 'Plans superposés', team: 'Équipe de robots', robot: 'Robot',
 };
-const themeScenes = {
+const themeScenes: Record<string, string[]> = {
   agents: ['robot', 'team', 'chat'], trace: ['flow', 'parcel', 'route'], sport: ['timer', 'route', 'steps'],
   data: ['network', 'bars', 'flow'], dev: ['code', 'branch', 'steps'], nature: ['sprout', 'sun', 'layers'],
   shop: ['bag', 'parcel', 'chat'], editorial: ['page', 'voice', 'chat'], abstract: ['orbit', 'layers', 'steps'],
 };
-const videoWords = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[-_./]+/g, ' ');
+const videoWords = (value: unknown) => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[-_./]+/g, ' ');
 const noRobots = /\b(?:sans|pas de|aucun|eviter?|retirer?|enlever?|supprimer?|no)\s+(?:(?:les|des|de|aucun|le|petits?)\s+)*robots?\b/;
 
 const videoTopics: Array<[string, RegExp]> = [
@@ -35,12 +36,12 @@ const videoTopics: Array<[string, RegExp]> = [
   ['dev', /\b(?:developpement logiciel|developpeurs?|code source|github|git|pull requests?|commits?|logiciels?|programmation|deploiement)\b/],
   ['editorial', /\b(?:edition|ecriture|podcasts?|journalisme|medias?|redaction|newsletters?|livres?)\b/],
 ];
-function videoTopic(value) {
+function videoTopic(value: unknown) {
   const words = videoWords(value);
   return videoTopics.find(([, pattern]) => pattern.test(words))?.[0];
 }
 
-function chooseVideoTheme(project, source = '', direction = '', choice = 'auto', suggestion = '') {
+function chooseVideoTheme(project: Project, source = '', direction = '', choice = 'auto', suggestion = '') {
   if (typeof choice !== 'string' || !Object.hasOwn(videoThemes, choice)) throw new Error('Univers vidéo inconnu.');
   if (choice !== 'auto') return choice;
   const brand = project.brand || {};
@@ -65,13 +66,13 @@ function chooseVideoTheme(project, source = '', direction = '', choice = 'auto',
     (videoTopics.some(([key]) => key === suggestion) && suggestion) || 'abstract';
 }
 
-function videoSceneChoice(theme, scene, index, previous) {
+function videoSceneChoice(theme: string, scene: Scene, index: number, previous: string | undefined) {
   const style = scene.style ?? 'auto';
   if (typeof style !== 'string' || !Object.hasOwn(videoAnimations, style)) throw new Error('Animation inconnue.');
   const phrase = scene.title + ' ' + scene.text;
   const words = videoWords(phrase);
   const number = phrase.match(/(?<![\p{L}\d])\d+(?:[.,]\d+)?(?:\s?%|\s?PR\b)?/iu)?.[0];
-  const value = number?.length <= 12 ? number : undefined;
+  const value = number && number.length <= 12 ? number : undefined;
   const cycle = themeScenes[theme];
   if (!Object.hasOwn(themeScenes, theme)) throw new Error('Univers vidéo inconnu.');
   const contextual = {
@@ -88,7 +89,7 @@ function videoSceneChoice(theme, scene, index, previous) {
       : /test|etape|valid|verifi|liste/.test(words) ? 'steps'
       : /\?/.test(words) && ['abstract','agents','editorial'].includes(theme) ? 'chat' : cycle[index % cycle.length]);
   if (style !== 'auto') kind = style;
-  else if (kind === previous) kind = cycle.find(candidate => candidate !== previous);
+  else if (kind === previous) kind = cycle.find(candidate => candidate !== previous)!;
   return { style, kind, value };
 }
 

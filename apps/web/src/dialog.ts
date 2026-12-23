@@ -1,3 +1,4 @@
+import type { VNodeChild } from 'vue';
 export interface VideoDraft {
   scenes: { title: string, text: string, style?: string, motion?: { layers: { type: string }[] } }[];
   direction: string;
@@ -23,14 +24,13 @@ export interface DialogContent {
   video?: VideoDraft;
   title: string;
   subtitle: string;
-  body: string;
+  body: VNodeChild;
   submit?: string;
-  icon: (name: string) => string;
 }
 
 type DialogRenderer = (content?: DialogContent) => void;
 let renderer: DialogRenderer;
-export let replaceFields: (target: HTMLElement, html: string) => void;
+export let replaceFields: (target: HTMLElement, nodes: VNodeChild) => void;
 export function registerDialog(render: DialogRenderer, updateFields: typeof replaceFields) {
   replaceFields = updateFields;
   renderer = render;

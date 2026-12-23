@@ -1,3 +1,6 @@
+import type { Repository } from '../development/git.js';
+import type { RepoContext } from '../development/evidence.js';
+import type { Agent, Backlog, Engine, MessageTurn, Project, Repo, Services } from '../core/types.js';
 import { quotaFailure, startUsage } from '../core/usage.js';
 import { awakeTimeout } from '../core/process.js';
 import { analysisFiles, boundedPaths, listingBudget, safeAnalysisPath, selectionSchema } from '../development/evidence.js';
@@ -10,24 +13,41 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 
+type MemoryContext = Awaited<ReturnType<Services['memoryContext']>>;
+/** What a call needs from an agent: its engine, and its settings when it has some. */
+export type EngineAgent = Pick<Agent, 'cli'> & Partial<Agent>;
+/** Usage reported by an engine for one call. */
+interface MeasuredUsage {
+  input?: number;
+  output?: number;
+  cached?: number;
+  usd?: number;
+}
+export interface Conversation {
+  id: string;
+  cwd: string;
+  started: boolean;
+  cost?: number;
+}
+
 const exec = promisify(execFile);
 // ls-tree on a large monorepo easily exceeds a few MB.
 
 const gitOptions: { encoding: 'utf8', timeout: number, maxBuffer: number } = { encoding: 'utf8', timeout: 8000, maxBuffer: 64_000_000 };
-const adapters = {
+const adapters: Partial<Record<Engine, [string, string[]]>> = {
   claude: ['claude', ['-p', '--strict-mcp-config', '--setting-sources', '', '--no-session-persistence', '--disable-slash-commands']],
   codex: ['codex', ['--ask-for-approval', 'never', '--disable', 'shell_tool', '--disable', 'hooks', 'exec', '--ignore-user-config', '--skip-git-repo-check', '--sandbox', 'read-only', '--ephemeral', '--color', 'never']],
   copilot: ['copilot', ['--silent', '--stream=off', '--disable-builtin-mcps', '--available-tools=ask_user', '--no-ask-user', '--no-custom-instructions', '--no-auto-update', '--no-bash-env', '--no-color']],
 };
 
-export async function gitRoot(path) {
+export async function gitRoot(path: string) {
   const { stdout } = await exec('git', ['-C', path, 'rev-parse', '--show-toplevel'], gitOptions);
   return stdout.trim();
 }
 
 // Repository overview; file contents are added by analysisFiles. `revision` pins the commit they are read at.
-async function snapshot(repo, share = 1) {
-  const git = async (...args) => (await exec('git', ['-C', repo.path, ...args], gitOptions)).stdout;
+async function snapshot(repo: Repository, share = 1) {
+  const git = async (...args: string[]) => (await exec('git', ['-C', repo.path, ...args], gitOptions)).stdout;
   const sha = (await git('rev-parse', repo.revision?.sha || 'HEAD')).trim();
   const names = (await git('ls-tree', '-r', '-z', '--name-only', sha)).split('\0').filter(Boolean).filter(safeAnalysisPath);
   return { repository: repo.name, revision: sha, commit: (await git('rev-parse', '--short', sha)).trim(),
@@ -38,27 +58,27 @@ async function snapshot(repo, share = 1) {
 const lockfileName = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|poetry\.lock|uv\.lock|Pipfile\.lock|Cargo\.lock|composer\.lock|Gemfile\.lock|go\.sum|gradle\.lockfile|packages\.lock\.json)$/i;
 const sourceName = /\.(?:[cm]?[jt]sx?|py|rb|php|go|rs|java|scala|kt|cs|c|cpp|h|swift|sql|ya?ml|tf)$/i;
 
-export async function scheduledSnapshot(repo, previous, github, security = false) {
-  const git = async (args, maxBuffer = 200_000) => (await exec('git', ['-C', repo.path, ...args], { ...gitOptions, maxBuffer })).stdout;
+export async function scheduledSnapshot(repo: Repository, previous: string | null | undefined, github: Record<string, any>, security = false) {
+  const git = async (args: string[], maxBuffer = 200_000) => (await exec('git', ['-C', repo.path, ...args], { ...gitOptions, maxBuffer })).stdout;
   const sha = (await git(['rev-parse', repo.revision?.sha || 'HEAD'])).trim();
   const ancestor = /^[a-f0-9]{40,64}$/.test(previous || '') &&
-    await git(['merge-base', '--is-ancestor', previous, sha]).then(() => true, () => false);
+    await git(['merge-base', '--is-ancestor', previous!, sha]).then(() => true, () => false);
   const range = ancestor ? previous + '..' + sha : sha;
   const commits = await git(['log', '-30', '--format=%h %s', range]);
-  const paths = ancestor ? (await git(['diff', '--no-ext-diff', '--name-only', '-z', previous, sha, '--'], 2_000_000)).split('\0').filter(Boolean) : [];
+  const paths = ancestor ? (await git(['diff', '--no-ext-diff', '--name-only', '-z', previous!, sha, '--'], 2_000_000)).split('\0').filter(Boolean) : [];
   const context = { repository: repo.name, sha, previous: ancestor ? previous : null,
     baseline: ancestor ? undefined : previous ? 'Historique divergent, nouveau point de départ.' : 'Premier passage, point de départ.',
     commits, changed: paths.slice(0, 100), github };
   if (!security) return ancestor ? context : { ...await snapshot({ ...repo, revision: { ...repo.revision, sha } }), ...context };
   const names = (await git(['ls-tree', '-rz', '--name-only', sha], 64_000_000)).split('\0').filter(Boolean);
-  const alerts = new Map<string, number>((github?.codeScanning?.items || []).filter(alert => alert.commit === sha && alert.path)
-    .map(alert => [alert.path, alert.line]));
+  const alerts = new Map<string, number>((github?.codeScanning?.items || []).filter((alert: Record<string, any>) => alert.commit === sha && alert.path)
+    .map((alert: Record<string, any>) => [alert.path, alert.line]));
   const changedSources = paths.filter(path => sourceName.test(path) && safeAnalysisPath(path));
   const sources = [...new Set([...alerts.keys(), ...changedSources])].filter(safeAnalysisPath).slice(0, 8);
   const evidence = [];
   for (const path of sources) {
     const [diff, content] = await Promise.all([
-      ancestor ? git(['--literal-pathspecs', 'diff', '--no-ext-diff', '--no-textconv', '-U3', previous, sha, '--', path]).catch(() => '') : '',
+      ancestor ? git(['--literal-pathspecs', 'diff', '--no-ext-diff', '--no-textconv', '-U3', previous!, sha, '--', path]).catch(() => '') : '',
       git(['cat-file', 'blob', sha + ':' + path], 100_000).catch(() => ''),
     ]);
     const changedLine = alerts.get(path) || Number(/^@@ -\d+(?:,\d+)? \+(\d+)/m.exec(diff)?.[1] || 1);
@@ -71,7 +91,7 @@ export async function scheduledSnapshot(repo, previous, github, security = false
     sourceTotal: changedSources.length, evidence };
 }
 
-export function limitAnalysisProposals(text, limit) {
+export function limitAnalysisProposals(text: string, limit: number) {
   const proposals = analysisProposals(text);
   if (proposals.length <= limit) return text;
   const headings = [...text.matchAll(/^(#{1,6})[ \t]+Proposition[ \t]+[1-9]\d*[ \t]*[:–—-]/gm)];
@@ -87,17 +107,17 @@ export function limitAnalysisProposals(text, limit) {
 
 const text = { type: 'string' };
 const strings = { type: 'array', items: text };
-const object = (properties) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
+const object = (properties: Record<string, object>) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
 // Strict-mode compatible: every property is required and no keyword beyond type, items and enum.
 export const analysisSchema = object({ summary: text, proposals: { type: 'array', items: object({ title: text, repo: text, body: text }) }, lessons: strings });
 export const planSchema = object({ plan: text, question: text });
 
-const oneLine = value => String(value ?? '').replace(/\s+/g, ' ').trim();
+const oneLine = (value: unknown) => String(value ?? '').replace(/\s+/g, ' ').trim();
 // Proposal bodies cannot open a heading that would end their section early.
-const nested = value => String(value ?? '').trim().replace(/^#{1,2}(?=[ \t])/gm, '###');
+const nested = (value: unknown) => String(value ?? '').trim().replace(/^#{1,2}(?=[ \t])/gm, '###');
 
 // Renders a structured answer as the Markdown the inbox, issue drafts and lessons already read.
-export function structuredAnalysis(answer, { objective = false, proposalLimit = 3 } = {}) {
+export function structuredAnalysis(answer: string, { objective = false, proposalLimit = 3 } = {}) {
   let value;
   try { value = JSON.parse(answer); } catch { return null; }
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -107,15 +127,15 @@ export function structuredAnalysis(answer, { objective = false, proposalLimit = 
     return value.plan.trim().replace(/^QUESTION\s*:.*$/gim, '').trim() + (question ? '\n\nQUESTION: ' + question : '');
   }
   if (typeof value.summary !== 'string' || !Array.isArray(value.proposals)) return null;
-  const proposals = value.proposals.filter(item => oneLine(item?.title) && String(item?.body ?? '').trim()).slice(0, proposalLimit)
-    .map((item, index) => ['## Proposition ' + (index + 1) + ' : ' + oneLine(item.title).slice(0, 120),
+  const proposals = value.proposals.filter((item: Record<string, any> | null) => oneLine(item?.title) && String(item?.body ?? '').trim()).slice(0, proposalLimit)
+    .map((item: Record<string, any>, index: number) => ['## Proposition ' + (index + 1) + ' : ' + oneLine(item.title).slice(0, 120),
       oneLine(item.repo) ? '- Dépôt : ' + oneLine(item.repo) : '', nested(item.body)].filter(Boolean).join('\n'));
   const lessons = (Array.isArray(value.lessons) ? value.lessons : []).map(oneLine).filter(Boolean).slice(0, 3);
-  return [nested(value.summary), ...proposals, lessons.length ? '## À retenir\n' + lessons.map(line => '- ' + line).join('\n') : '']
+  return [nested(value.summary), ...proposals, lessons.length ? '## À retenir\n' + lessons.map((line: string) => '- ' + line).join('\n') : '']
     .filter(Boolean).join('\n\n');
 }
 
-export async function runAnalysis({ agent, project, repos, memory, prior, title, instructions, backlog, objective, evidence, proposalLimit = 3, scheduled = false, security = false, delta = false, onCoverage = undefined }) {
+export async function runAnalysis({ agent, project, repos, memory, prior, title, instructions, backlog, objective, evidence, proposalLimit = 3, scheduled = false, security = false, delta = false, onCoverage = undefined }: { memory: MemoryContext; agent: Agent; project: Project; repos: Repository[]; prior: object[]; title: string; instructions: string; backlog: Backlog[] | undefined; objective: Record<string, any> | null | undefined; evidence: RepoContext[] | undefined; proposalLimit?: number; scheduled?: boolean; security?: boolean; delta?: boolean; onCoverage?: (coverage: object[]) => void }) {
   const selectedRepos = repos.slice(0, 12);
   const pm = !security && !objective && /^(product manager|pm)$/i.test(agent.role?.trim() ?? '');
   let context = evidence || await Promise.all(selectedRepos.map(repo => snapshot(repo, selectedRepos.length)));
@@ -184,7 +204,7 @@ const mailAccess = {
 // Issues an agent asks to propose in a Dev discussion: a trailing ```issue block of JSON, one object or a list.
 // The reply keeps only the text; each issue is shown in the thread, where the person publishes it on GitHub.
 const issueBlock = /```issue[ \t]*\r?\n([\s\S]*?)```/gi;
-export function discussionIssues(reply) {
+export function discussionIssues(reply: string) {
   const issues = [];
   for (const [, body] of String(reply ?? '').matchAll(issueBlock)) {
     let parsed;
@@ -198,7 +218,7 @@ export function discussionIssues(reply) {
   return { text: String(reply ?? '').replace(issueBlock, '').trim(), issues: issues.slice(0, 3) };
 }
 
-export async function runDiscussion({ agent, project, memory, messages, evidence, module = 'dev', access = '', scriptResult, failure, repos = [], guide = '' }) {
+export async function runDiscussion({ agent, project, memory, messages, evidence, module = 'dev', access = '', scriptResult, failure, repos = [], guide = '' }: { memory: MemoryContext; agent: Agent; project: Project; messages: MessageTurn[]; evidence: object | undefined; module?: string; access?: string; scriptResult: string | undefined; failure: string | undefined; repos?: Pick<Repo, 'id' | 'name'>[]; guide?: string }) {
   const dev = module === 'dev';
   const pm = dev && /^(product manager|pm)$/i.test(agent.role?.trim() ?? '');
   const prompt = [
@@ -219,7 +239,7 @@ export async function runDiscussion({ agent, project, memory, messages, evidence
       'Ne prétends pas avoir modifié des fichiers, exécuté des tests ou publié quoi que ce soit.'
       : 'Tu ne modifies rien directement, sauf un événement d’agenda que la personne demande explicitement : tu proposes des actions qu’elle valide dans la boîte de réception. Ne prétends pas avoir envoyé, publié ou modifié quoi que ce soit, sauf proposition ou événement effectivement créé (identifiant dans scriptResult).',
     guide,
-    !dev && mailAccess[access] || (module === 'assistant' && access === 'none'
+    !dev && mailAccess[access as keyof typeof mailAccess] || (module === 'assistant' && access === 'none'
       ? 'Aucun compte Google n’est connecté : si la question porte sur des mails ou l’agenda, indique de connecter Google dans Mon assistant › Comptes.' : ''),
     JSON.stringify({ project: project.name, description: project.description, module, role: agent.role,
       ...(dev && repos.length ? { repos } : {}), agentInstructions: agent.instructions, memory, messages, evidence, scriptResult, readFailure: failure?.slice(0, 500) }),
@@ -227,9 +247,9 @@ export async function runDiscussion({ agent, project, memory, messages, evidence
   return (await runPrompt(agent, prompt)).slice(0, 12_000);
 }
 
-export function analysisProposals(text) {
+export function analysisProposals(text: string) {
   const headings = [...text.matchAll(/^(#{1,6})[ \t]+(.+)$/gm)];
-  const proposals = [];
+  const proposals: { number: string; title: string; body: string; repo?: string }[] = [];
   for (const [index, heading] of headings.entries()) {
     const match = /^Proposition[ \t]+([1-9]\d*)[ \t]*[:–—-][ \t]*(.+)$/i.exec(heading[2].trim());
     if (!match || proposals.some(proposal => proposal.number === match[1])) continue;
@@ -244,10 +264,10 @@ export function analysisProposals(text) {
 }
 
 // Reads the bullets of a trailing "À retenir" section written by an analysis.
-export function analysisLessons(text) {
+export function analysisLessons(text: string) {
   const match = /^#{1,4}\s*À retenir\s*$([\s\S]*?)(?=^#{1,4}\s|(?![\s\S]))/imu.exec(String(text ?? ''));
   if (!match) return [];
-  return match[1].split('\n').map(line => /^\s*[-*]\s+(.+)$/.exec(line)?.[1].trim()).filter(Boolean).map(line => line.slice(0, 300)).slice(0, 3);
+  return match[1].split('\n').map(line => /^\s*[-*]\s+(.+)$/.exec(line)?.[1].trim()).filter(Boolean).map(line => line!.slice(0, 300)).slice(0, 3);
 }
 
 // Engines able to constrain their final answer to a JSON Schema and to report measured usage.
@@ -259,7 +279,7 @@ const providers = new Map([
   ['copilot', { schema: false, invoke: invokeCli }],
   ['ollama', { schema: true, invoke: invokeOllama }],
 ]);
-export const supportsSchema = agent => providers.get(agent?.cli)?.schema ?? false;
+export const supportsSchema = (agent: Agent) => providers.get(agent?.cli)?.schema ?? false;
 
 // A Claude Code conversation kept between prompts: a follow-up sends only what is new and the model reads
 // the rest from the prompt cache, where separate prompts would each pay for the whole context again.
@@ -279,10 +299,10 @@ export async function claudeConversation() {
 /**
  * Sends a prompt to the agent's engine and records its usage.
  */
-export async function runPrompt(agent: Pick<import('../core/types.js').Agent, 'cli'> & Partial<import('../core/types.js').Agent>, prompt: string, { schema, claudeWorkspace, conversation }: { schema?: object, claudeWorkspace?: string, conversation?: { id: string, cwd: string, started: boolean, cost?: number } } = {}): Promise<string> {
+export async function runPrompt(agent: EngineAgent, prompt: string, { schema, claudeWorkspace, conversation }: { schema?: object, claudeWorkspace?: string, conversation?: Conversation } = {}): Promise<string> {
   const settle = startUsage(agent, prompt);
   let result = '';
-  let usage;
+  let usage: MeasuredUsage | undefined;
   try {
     const provider = providers.get(agent.cli);
     if (!provider) throw new Error('CLI inconnu.');
@@ -295,11 +315,11 @@ export async function runPrompt(agent: Pick<import('../core/types.js').Agent, 'c
   }
 }
 
-const count = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 
 // Reads the JSON envelope of `claude --output-format json` or the JSONL events of `codex exec --json`.
 // Returns null when stdout is not such an envelope, so plain-text answers keep working.
-export function cliEnvelope(cli, stdout) {
+export function cliEnvelope(cli: string, stdout: string) {
   const text = String(stdout ?? '').trim();
   if (cli === 'claude') {
     let value;
@@ -332,7 +352,7 @@ export function cliEnvelope(cli, stdout) {
   return null;
 }
 
-async function invokeOllama({ agent, prompt, measure, schema }) {
+async function invokeOllama({ agent, prompt, measure, schema }: { agent: EngineAgent; prompt: string; measure: (usage: MeasuredUsage) => void; schema: object | undefined }) {
   if (!agent.model) throw new Error('Choisis un modèle installé dans Ollama.');
   const response = await fetch('http://127.0.0.1:11434/api/generate', {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout((agent.timeoutMinutes || 5) * 60_000),
@@ -346,7 +366,7 @@ async function invokeOllama({ agent, prompt, measure, schema }) {
   return answer.trim();
 }
 
-async function invokeCli({ agent, prompt, measure, schema, claudeWorkspace, conversation }) {
+async function invokeCli({ agent, prompt, measure, schema, claudeWorkspace, conversation }: { agent: EngineAgent; prompt: string; measure: (usage: MeasuredUsage) => void; schema: object | undefined; claudeWorkspace: string | undefined; conversation: Conversation | undefined }) {
   const adapter = adapters[agent.cli];
   if (!adapter) throw new Error('CLI inconnu.');
   const workspace = agent.cli === 'claude' ? claudeWorkspace : undefined;
@@ -377,8 +397,8 @@ async function invokeCli({ agent, prompt, measure, schema, claudeWorkspace, conv
       const child = spawn(file, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
       let stdout = '';
       let stderr = '';
-      let failure;
-      let spawnError;
+      let failure: string | undefined;
+      let spawnError: string | undefined;
       const minutes = agent.timeoutMinutes || 5;
       const cancelTimeout = awakeTimeout(() => {
         failure = 'Le CLI a dépassé le délai de ' + minutes + ' min. Augmente le délai de l’agent ou découpe la mission.';

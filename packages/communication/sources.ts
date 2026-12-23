@@ -1,9 +1,14 @@
+import type { Repo, SourceSelection } from '../core/types.js';
+import { errorMessage } from '../core/errors.js';
 import { videoTopic } from './video/style.js';
 import { get } from 'node:https';
 import { lookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 import { repoBase, localGit } from '../development/git.js';
 import { baseDocuments, boundedPaths, readablePaths, readFiles } from '../development/evidence.js';
+
+type FetchPage = (href: string) => Promise<{ text: string; html?: string }>;
+type Resolve = (hostname: string) => Promise<{ address: string }>;
 
 const reserved = new BlockList();
 for (const subnet of ['0.0.0.0/8','10.0.0.0/8','100.64.0.0/10','127.0.0.0/8','169.254.0.0/16',
@@ -13,7 +18,7 @@ for (const subnet of ['0.0.0.0/8','10.0.0.0/8','100.64.0.0/10','127.0.0.0/8','16
   reserved.addSubnet(address, Number(bits));
 }
 
-export function publicPage(value) {
+export function publicPage(value: string) {
   const url = URL.parse(value);
   if (!url || url.protocol !== 'https:' || url.username || url.password || url.port || url.href.length > 2000 ||
     !url.hostname.includes('.') || url.hostname.includes(':') || isIP(url.hostname) || /\.(localhost|local|internal)\.?$/i.test(url.hostname)) {
@@ -23,13 +28,13 @@ export function publicPage(value) {
   return url.href;
 }
 
-function groupSites(pages) {
-  const sites = new Map();
+function groupSites(pages: string[]) {
+  const sites = new Map<string, string[]>();
   for (const href of pages) {
     const host = new URL(href).origin;
     if (!sites.has(host)) sites.set(host, []);
     if (sites.size > 3) throw new Error('Choisis trois sites maximum.');
-    if (sites.get(host).push(href) > 5) throw new Error('Choisis cinq liens maximum par site.');
+    if (sites.get(host)!.push(href) > 5) throw new Error('Choisis cinq liens maximum par site.');
   }
   return sites;
 }
@@ -40,13 +45,13 @@ export function sourcesFor({ sourceRepo = '', sourcePages = '' }) {
   return sourceRepo || pages.length ? { repo: String(sourceRepo), pages, explore: true } : undefined;
 }
 
-export function pageText(body) {
+export function pageText(body: string) {
   return body.replace(/<(script|style|svg|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
     .replace(/<[^<>]*>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&')
     .replace(/&quot;/gi, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim().slice(0, 6000);
 }
 
-async function download(href, types, resolve = hostname => lookup(hostname, { family: 4 })) {
+async function download(href: string, types: string[], resolve: Resolve = hostname => lookup(hostname, { family: 4 })) {
   const url = new URL(publicPage(href));
   const signal = AbortSignal.timeout(10000);
   const { address } = await Promise.race([resolve(url.hostname), new Promise<never>((_, reject) =>
@@ -57,7 +62,7 @@ async function download(href, types, resolve = hostname => lookup(hostname, { fa
     get({ hostname: address, servername: url.hostname, headers: { Host: url.hostname, Accept: types.join(', ') },
       path: url.pathname + url.search, agent: false, signal }, accept).on('error', reject);
   });
-  const type = response.headers['content-type']?.split(';')[0].trim().toLowerCase();
+  const type = response.headers['content-type']?.split(';')[0].trim().toLowerCase() || '';
   if (response.statusCode !== 200 || !types.includes(type)) {
     response.destroy();
     throw new Error('Page inaccessible ou format refusé (' + response.statusCode + '). Utilise le lien direct.');
@@ -73,7 +78,7 @@ async function download(href, types, resolve = hostname => lookup(hostname, { fa
   return { body: type.startsWith('image/') ? '' : bytes.toString('utf8'), type, url, bytes };
 }
 
-export async function readPage(href, resolve = undefined) {
+export async function readPage(href: string, resolve?: Resolve) {
   const { body, type, url } = await download(href, ['text/html','text/plain','text/markdown'], resolve);
   const text = type === 'text/html' ? pageText(body) : body.trim().slice(0, 6000);
   if (!text) throw new Error('Aucun texte lisible.');
@@ -81,7 +86,7 @@ export async function readPage(href, resolve = undefined) {
 }
 
 // One hop from the supplied URLs. Never follow forms, query links or other hosts.
-function relatedLinks(html, href) {
+function relatedLinks(html: string, href: string) {
   const base = new URL(href);
   const links = new Map();
   for (const tag of html.match(/<a\s[^<>]*>/gi) || []) {
@@ -103,7 +108,7 @@ function relatedLinks(html, href) {
   return [...links];
 }
 
-async function readSite(seeds, explore, fetchPage) {
+async function readSite(seeds: string[], explore: boolean, fetchPage: FetchPage) {
   const pages = [];
   const candidates = new Map();
   for (const href of seeds) {
@@ -113,7 +118,7 @@ async function readSite(seeds, explore, fetchPage) {
       if (explore) for (const [link, rank] of relatedLinks(html, href)) {
         if (!seeds.includes(link)) candidates.set(link, rank);
       }
-    } catch (error) { throw new Error(new URL(href).hostname + ' · ' + error.message); }
+    } catch (error) { throw new Error(new URL(href).hostname + ' · ' + errorMessage(error)); }
   }
   const selected = [...candidates].sort((a,b) => a[1] - b[1]).slice(0, 5 - pages.length);
   for (const [href] of selected) {
@@ -124,7 +129,7 @@ async function readSite(seeds, explore, fetchPage) {
   return pages.map(({ href, text }) => ({ href, text: text.slice(0, budget) }));
 }
 
-export async function collectSources(sources, repos, fetchPage = readPage) {
+export async function collectSources(sources: SourceSelection | undefined, repos: Repo[], fetchPage: FetchPage = readPage) {
   if (!sources) return;
   let git;
   if (sources.repo) {
@@ -142,19 +147,19 @@ export async function collectSources(sources, repos, fetchPage = readPage) {
   return { git, pages: pages.flat() };
 }
 
-function attribute(tag, name) {
+function attribute(tag: string, name: string) {
   const match = new RegExp('\\s' + name + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))', 'i').exec(tag);
   return match && (match[1] || match[2] || match[3]);
 }
 
-export function detectBrand(html, styles = '') {
+export function detectBrand(html: string, styles = '') {
   const tags = html.match(/<meta\b[^<>]*>/gi) || [];
   const theme = tags.find(tag => attribute(tag, 'name') === 'theme-color');
   const css = styles + '\n' + [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map(m => m[1]).join('\n') +
     '\nbody{' + (attribute(html.match(/<body\b[^<>]*>/i)?.[0] || '', 'style') || '') + '}';
   const variables = new Map([...css.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)].map(m => [m[1], m[2]]));
   const expanded = css.replace(/var\(\s*(--[\w-]+)\s*\)/g, (all, key) => variables.get(key) || all);
-  const color = value => {
+  const color = (value: string | null | undefined) => {
     const hex = value?.match(/#([\da-f]{6}|[\da-f]{3})\b/i)?.[1];
     if (hex) return '#' + (hex.length === 3 ? [...hex].map(c => c+c).join('') : hex).toLowerCase();
     const rgb = value?.match(/rgb\(\s*(\d{1,3})[,\s]+(\d{1,3})[,\s]+(\d{1,3})\s*\)/i)?.slice(1).map(Number);
@@ -173,9 +178,9 @@ export function detectBrand(html, styles = '') {
   return { background, accent, font };
 }
 
-export async function importBrand(site, load = download) {
+export async function importBrand(site: string, load = download) {
   const { body, url } = await load(publicPage(site), ['text/html']);
-  const sheets = new Set();
+  const sheets = new Set<string>();
   for (const tag of body.match(/<link\b[^<>]*>/gi) || []) {
     if (!/\bstylesheet\b/i.test(attribute(tag, 'rel') || '')) continue;
     const href = attribute(tag, 'href');
@@ -196,7 +201,7 @@ export async function importBrand(site, load = download) {
   }
 }
 
-async function findLogo(html, url, load) {
+async function findLogo(html: string, url: URL, load: typeof download) {
   for (const tag of html.match(/<img\b[^<>]*>/gi) || []) {
     const src = attribute(tag, 'src');
     if (!src || !/logo/i.test([src, attribute(tag, 'class'), attribute(tag, 'alt')].join(' '))) continue;

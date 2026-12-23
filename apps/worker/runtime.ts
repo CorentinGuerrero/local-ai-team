@@ -1,3 +1,6 @@
+import type { Assistant } from '../../packages/assistant/assistant.js';
+import type { ActionContext, ActionHandler, ActionInput, Agent, InboxEntry, Project, Repo, Run, Services, State, Task } from '../../packages/core/types.js';
+import { asError, errorMessage } from '../../packages/core/errors.js';
 import { createQueue } from './queue.js';
 import { scheduleSlot, localStamp } from './schedule.js';
 import { createReads, acceptsHost, responseHeaders, refusal } from '../api/reads.js';
@@ -56,19 +59,19 @@ mkdirSync(data, { recursive: true, mode: 0o700 });
 const store = openStateStore(data, { worker: dedicated });
 const memory = createMemory(store);
 const now = () => new Date().toISOString();
-const memoryPath = id => join(data, id + '.md');
-const journalPath = id => join(data, id + '-journal.md');
+const memoryPath = (id: string) => join(data, id + '.md');
+const journalPath = (id: string) => join(data, id + '-journal.md');
 const missionDir = join(data, 'missions');
 const revisionsDir = join(data, 'revisions');
 const intakeDir = join(data, 'intake');
 const testDir = join(data, 'test-runs');
 mkdirSync(missionDir, { recursive: true, mode: 0o700 });
-let state;
+let state: State;
 const streams = createStreams();
-if (dedicated) streams.announceChange = () => { if (process.connected) process.send({ type: 'change' }); };
+if (dedicated) streams.announceChange = () => { if (process.connected) process.send!({ type: 'change' }); };
 // The state is immutable between commits: an update copies only what it changes, and only that is
 // serialized. Never modify an object returned by getState() outside commit().
-function commit(update) {
+function commit(update: (next: State) => void) {
   const updated = produce(state, next => {
     update(next);
     compactHistory(next);
@@ -90,7 +93,7 @@ function commit(update) {
 // Keep interactive history bounded. Published missions retain their summaries and recent output.
 const keptRuns = 200;
 const keptPublishedTasks = 30;
-function compactHistory(next) {
+function compactHistory(next: State) {
   for (const { id } of next.projects || []) {
     const finished = (next.runs || []).filter(run => run.project === id && !run.objective && !run.discussion && !['queued', 'running'].includes(run.status));
     if (finished.length > keptRuns) {
@@ -121,8 +124,8 @@ function revisionPaths() {
   ]).filter(Boolean);
 }
 // Drop the bare repositories behind patches nobody can publish anymore.
-function releaseRevisions(patches = []) {
-  const dirs = new Set(patches.map(patch => patch.path).filter(Boolean).map(path => dirname(path)).filter(dir => dirname(dir) === revisionsDir));
+function releaseRevisions(patches: { path?: string }[] = []) {
+  const dirs = new Set(patches.flatMap(patch => patch.path || []).map(path => dirname(path)).filter(dir => dirname(dir) === revisionsDir));
   const retained = new Set(revisionPaths().map(path => dirname(path)));
   for (const dir of dirs) if (!retained.has(dir)) void rm(dir, { recursive: true, force: true }).catch(() => {});
 }
@@ -189,15 +192,15 @@ function initialize() {
   // Only directories created before this start can be orphans; newer ones belong to running missions.
   void pruneRevisions(revisionsDir, revisionPaths(), { olderThan: Date.now() }).catch(() => {});
 }
-const clean = (value, max = 160) => String(value ?? '').trim().slice(0, max);
-const required = (value, label, max) => {
+const clean = (value: unknown, max = 160) => String(value ?? '').trim().slice(0, max);
+const required = (value: unknown, label: string, max: number) => {
   const result = clean(value, max);
   if (!result) throw new Error(label + ' est obligatoire.');
   return result;
 };
-const belongs = (items, id, project) => items.find(item => item.id === id && item.project === project);
+const belongs: Services['belongs'] = (items, id, project) => items.find(item => item.id === id && item.project === project);
 const agentModels = { claude: 'Claude Code', codex: 'Codex', copilot: 'Copilot', ollama: 'Ollama local' };
-function modelName(value) {
+function modelName(value: unknown) {
   const model = clean(value, 120);
   if (model && !/^[\w][\w.:@/-]*$/u.test(model)) throw new Error('Saisis un identifiant de modèle valide.');
   return model;
@@ -207,12 +210,12 @@ async function codexModels() {
   try {
     const directory = process.env.CODEX_HOME || join(homedir(), '.codex');
     const { models } = JSON.parse(await readFile(join(directory, 'models_cache.json'), 'utf8'));
-    return [...new Set(models.filter(model => model?.visibility === 'list' && typeof model.slug === 'string').map(model => model.slug))];
+    return [...new Set((models as ({ visibility?: string; slug?: string } | null)[]).filter(model => model?.visibility === 'list' && typeof model.slug === 'string').map(model => model!.slug!))];
   } catch {
     return [];
   }
 }
-function scopedRepos(project, agent) {
+function scopedRepos(project: Project, agent: Agent) {
   if (!hasDev(project) || !allowed(agent, 'github')) return [];
   return state.repos.filter(repo => repo.project === project.id && (repo.path || project.sample) && (!agent.repoIds || agent.repoIds.includes(repo.id)));
 }
@@ -222,20 +225,20 @@ const { lazyReviewer, reserveReviewer, releaseReviewer, awaitedReviewers, wakeRe
 const drainQueue = createQueue({
   leases: store.leases,
   getState: () => state, commit, belongs, now, reservations, lazyReviewer, awaitedReviewers, wakeReviews,
-  executeRun: run => executeRun(run), executeTask: task => executeTask(task),
+  executeRun: (run: Run) => executeRun(run), executeTask: (task: Task) => executeTask(task),
 });
 
-function nextQueueOrder(next) {
+function nextQueueOrder(next: State) {
   next.queueOrder = (next.queueOrder || 0) + 1;
   return next.queueOrder;
 }
 
-const discussionBusy = turns => turns.some(turn => ['queued', 'running'].includes(turn.status));
-function taskUpdate(id, changes) {
+const discussionBusy = (turns: Run[]) => turns.some(turn => ['queued', 'running'].includes(turn.status));
+function taskUpdate(id: string, changes: Record<string, any>) {
   commit(next => {
-    const task = next.tasks.find(item => item.id === id);
+    const task = next.tasks.find(item => item.id === id)!;
     if (changes.review) rememberReview(task, changes.review);
-    const labels = { building: 'Développement', testing: 'Tests', reviewing: 'Revue', ready: 'Prêt à valider',
+    const labels: Record<string, string> = { building: 'Développement', testing: 'Tests', reviewing: 'Revue', ready: 'Prêt à valider',
       changes: 'Corrections demandées', failed: 'Échec', sending: 'Publication en cours', done: 'Publié', queued: 'En attente du quota' };
     const stage = changes.status || changes.publication?.state;
     if (stage && stage !== (changes.status ? task.status : task.publication?.state)) {
@@ -246,13 +249,13 @@ function taskUpdate(id, changes) {
     task.blockedSince = deliveryBlocked(task) ? task.blockedSince || now() : null;
   });
 }
-const activeTask = task => ['queued', 'building', 'testing', 'reviewing'].includes(task.status) || task.publication?.state === 'sending';
-const issueVersion = issue => createHash('sha256').update(JSON.stringify([issue.title, issue.body])).digest('hex');
+const activeTask = (task: Task) => ['queued', 'building', 'testing', 'reviewing'].includes(task.status) || task.publication?.state === 'sending';
+const issueVersion = (issue: { title: string; body: string }) => createHash('sha256').update(JSON.stringify([issue.title, issue.body])).digest('hex');
 
 function tick(clock?: Date) {
   for (const project of state.projects) if (moduleEnabled(project, 'communication')) communication.announce(project.id);
   for (const schedule of state.schedules.filter(item => item.active)) {
-    const slot = schedule.day === 'available' ? 'available' : scheduleSlot(schedule, clock);
+    const slot = schedule.day === 'available' ? 'available' : scheduleSlot({ day: schedule.day, time: schedule.time! }, clock);
     if (schedule.lastSlot === slot || (slot !== 'available' && slot <= localStamp(schedule.changed))) continue;
     if (state.runs.some(run => run.scheduleId === schedule.id && run.status === 'queued')) continue;
     const project = state.projects.find(item => item.id === schedule.project);
@@ -262,11 +265,11 @@ function tick(clock?: Date) {
       launch(project, agent, schedule.title, schedule.instructions, schedule, slot);
     } catch (error) {
       commit(next => {
-        const saved = next.schedules.find(item => item.id === schedule.id);
+        const saved = next.schedules.find(item => item.id === schedule.id)!;
         saved.lastSlot = slot;
         if (slot === 'available') saved.active = false;
         next.runs.unshift({ id: randomUUID(), project: project.id, agent: agent.id, title: schedule.title, date: now(), scheduleId: schedule.id, module: schedule.module,
-          trigger: slot === 'available' ? 'À la disponibilité' : 'Planifié', status: 'failed', error: error.message });
+          trigger: slot === 'available' ? 'À la disponibilité' : 'Planifié', status: 'failed', error: errorMessage(error) });
       });
     }
   }
@@ -290,33 +293,35 @@ const { launch, discussionTurns, discussionMessages, executeRun, issueDraft, rec
 const { automationPolls, automationAllowed, configureAutomation, pollAutomation } = createAutomation({
   getState, commit, belongs, now, clean, scopedRepos, activeTask, issueVersion, sendTask, taskFromIssue, journalEntry, releaseRevisions,
   engineBlocked: cli => Boolean(quotaBlock(state, cli)),
-  async runCorrection(task, repo, access, feedback, claim) {
+  async runCorrection(task: Task, repo: Repo, access, feedback, claim) {
     const agents = [task.developer, task.reviewer];
-    if (agents.some(id => reservations.has(id) || quotaBlock(state, belongs(state.agents, id, task.project)?.cli))) return;
+    if (agents.some(id => reservations.has(id!) || quotaBlock(state, belongs(state.agents, id, task.project)?.cli!))) return;
     if (agents.some(id => belongs(state.agents, id, task.project)?.cli !== 'ollama') && dailyBlock(state, task.project)) return;
-    for (const agent of agents) reservations.add(agent);
+    for (const agent of agents) reservations.add(agent!);
     try {
       claim();
       return await keepAwake(() => withUsage({ getState, commit, project: task.project, id: task.id, now },
         () => prepareGithubCorrection(task, repo, access, feedback)));
-    } catch (error) {
+    } catch (caught) {
+      const error = asError(caught);
       if (!error.quota && !error.daily) throw error;
       // A quota pause or the daily limit must not consume the single correction attempt.
       commit(next => {
-        const current = belongs(next.tasks, task.id, task.project);
+        const current = belongs(next.tasks, task.id, task.project)!;
         delete current.githubRepair;
         if (current.automatic) current.automatic.detail = error.message.slice(0, 500);
       });
     } finally {
-      for (const agent of agents) reservations.delete(agent);
+      for (const agent of agents) reservations.delete(agent!);
       drainQueue();
     }
   },
 });
 // Google returns to this address after consent: it must be declared as is in the OAuth client.
-const assistants = new Map();
-function assistantFor(id) {
-  if (assistants.has(id)) return assistants.get(id);
+const assistants = new Map<string, Assistant>();
+function assistantFor(id: string): Assistant {
+  const existing = assistants.get(id);
+  if (existing) return existing;
   const directory = id === assistantId ? data : join(data, 'accounts', Buffer.from(id).toString('hex'));
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const instance = createAssistant({ directory, now,
@@ -326,7 +331,7 @@ function assistantFor(id) {
   assistants.set(id, instance);
   return instance;
 }
-function documentSettings(id) {
+function documentSettings(id: string) {
   const { google, connection, documentsEnabled } = assistantFor(id).summary();
   return { google, connection, documentsEnabled };
 }
@@ -335,8 +340,8 @@ const capabilitiesFor = createCapabilities({ getState, commit, now, required, sc
   communication: () => ({ create: communication.create, voiceExamples: communication.voiceExamples }) });
 const communication = createCommunication({ scopedRepos, getState, commit, now, notify, addJournal, capabilitiesFor });
 // Decisions taken in the inbox on proposals that have their own effect: graph links, post drafts.
-function onDecision(item, status, next) {
-  if (['graph.link', 'calendar.event'].includes(item.kind) && status === 'accepted') assistantFor(item.project).applyProposal(item);
+function onDecision(item: InboxEntry, status: 'accepted' | 'dismissed', next: State) {
+  if (['graph.link', 'calendar.event'].includes(item.kind!) && status === 'accepted') assistantFor(item.project).applyProposal(item);
   if (item.kind === 'post.draft') communication.decide(next, item, status);
 }
 const { repo, repoRemove, repoTest, repoGithub, ...projects } = projectsActions({ serverMode: auth.serverMode, clean, required, commit, belongs, getState, releaseRevisions, memoryPath, journalPath, clearMemory: memory.clear, automationPolls, activeTask, tick });
@@ -355,36 +360,38 @@ const actions = {
   ...welcomeActions({ commit, required, modelName, agentModels }),
   ...projects, ...agents, ...memoryRoutes, retryAnalysis, ...documentActions({ assistantFor, getState, commit, now, belongs, decision }), discussionSend, discussionRemove,
   ...Object.fromEntries(Object.keys(assistantActions({ assistant, commit, getState, now, tick })).map(name =>
-    [name, ctx => assistantActions({ assistant: assistantFor(ctx.projectId), commit, getState, now, tick })[name](ctx)])),
+    [name, (context: ActionContext) => (assistantActions({ assistant: assistantFor(context.projectId), commit, getState, now, tick }) as Record<string, ActionHandler>)[name](context)])),
   ...communicationActions({ communication, commit, belongs, getState, clean, required }),
-  ...askActions({ required, getState, scopedRepos, belongs, handlers: () => ({ ...actions, ...devActions }) }),
-  projectBudget({ input, projectId, project }) {
+  ...askActions({ required, getState, scopedRepos, belongs, handlers: (): Record<string, ActionHandler> => ({ ...actions, ...devActions }) }),
+  projectBudget({ input, projectId, project }: { input: ActionInput; projectId: string; project: Project }) {
     const dailyCalls = dailyCallLimit(input.dailyCalls, project.budget?.dailyCalls);
-    commit(next => { next.projects.find(item => item.id === projectId).budget = { dailyCalls }; });
+    commit(next => { next.projects.find(item => item.id === projectId)!.budget = { dailyCalls }; });
   },
   // Lifts a quota pause early, for instance after a plan upgrade or an earlier reset.
-  resumeEngine({ input }) {
+  resumeEngine({ input }: { input: ActionInput }) {
     if (!Object.hasOwn(state.engineQuota || {}, input.engine)) throw new Error('Ce moteur n’est pas en pause.');
-    commit(next => { delete next.engineQuota[input.engine]; });
+    commit(next => { delete next.engineQuota![input.engine]; });
     drainQueue();
   },
 };
 
 const reads = createReads({ getState, usageHistory: () => store.usageHistory(), projectNotes, auth });
-const reply = (status, body) => ({ status, body });
+const reply = (status: number, body?: unknown) => ({ status, body });
 
-async function snapshot(scope = undefined) {
+/** Project and page a client displays, to send it only what it needs. */
+type Scope = { project?: string | null; page?: string | null };
+async function snapshot(scope?: Scope) {
   const models = await codexModels();
   return projectSnapshot(state, models, scope);
 }
 
-function projectSnapshot(state, models, scope) {
+function projectSnapshot(state: State, models: string[], scope?: Scope) {
   // Keep the cross-project decision view and the v0.4 client intact.
   if (scope && scope.page !== 'inbox' && scope.page !== 'overview' && state.projects.some(p => p.id === scope.project)) {
     const id = scope.project;
     state = { ...state, scopedProject: id };
     for (const key of ['tasks', 'runs', 'journal', 'lessons', 'posts', 'schedules', 'inbox', 'agents', 'repos']) {
-      state[key] = (state[key] || []).filter(item => item.project === id);
+      state[key] = (state[key] || []).filter((item: { project: string }) => item.project === id);
     }
   }
   const inbox = state.inbox.map(item => ({ ...item, recoverableProposals: recoverableProposals(item).map(({ number, title }) => ({ number, title })) }));
@@ -403,13 +410,13 @@ function projectSnapshot(state, models, scope) {
     videoEngine: videos.summary(), codexModels: models, skills: skillCatalog, onboardingVersion: 1, boardAvailable, ...(auth.serverMode ? { serverMode: true } : {}) };
 }
 
-async function contextFor(params) {
+async function contextFor(params: URLSearchParams) {
   const project = state.projects.find(item => item.id === params.get('project'));
   if (!project) return reply(404, { error: 'Projet introuvable.' });
-  const repos = state.repos.filter(repo => repo.project === project.id && (!params.get('repo') || [repo.id, repo.name].includes(params.get('repo'))));
+  const repos = state.repos.filter(repo => repo.project === project.id && (!params.get('repo') || [repo.id, repo.name].includes(params.get('repo')!)));
   const files = params.getAll('file').map(file => clean(file, 300)).filter(Boolean).slice(0, 40);
   const context = await memoryContext(project.id, clean(params.get('brief'), 2000), repos, files);
-  const inScope = item => item.project === project.id && (!item.repo || repos.some(repo => repo.id === item.repo));
+  const inScope = (item: { project: string; repo?: string }) => item.project === project.id && (!item.repo || repos.some(repo => repo.id === item.repo));
   return reply(200, { project: { id: project.id, name: project.name }, context, trace: context.trace,
     lessons: state.lessons.filter(item => inScope(item) && activeLesson(item))
       .map(({ id, text, repo, files: paths, review }) => ({ id, text, repo, files: paths, stale: Boolean(review?.stale) })),
@@ -418,7 +425,7 @@ async function contextFor(params) {
       .map(({ date, kind, title, detail, repo }) => ({ date, kind, title, detail, repo })) });
 }
 
-function exportMemory(projectId) {
+function exportMemory(projectId: string) {
   const project = state.projects.find(item => item.id === projectId);
   if (!project) return reply(404, { error: 'Projet introuvable.' });
   return reply(200, formatSharedMemory({ project: project.name, notes: projectNotes(project.id), date: now().slice(0, 10),
@@ -426,29 +433,29 @@ function exportMemory(projectId) {
     repos: state.repos.filter(repo => repo.project === project.id) }));
 }
 
-function findPatch(params) {
+function findPatch(params: URLSearchParams) {
   const task = state.tasks.find(task => task.id === params.get('task'));
   const patch = task?.patches?.find(patch => patch.id === params.get('repo') && patch.sha === params.get('sha'));
   return patch && { sha: patch.sha, diff: patch.diff };
 }
 
-async function completeGoogle(params) {
+async function completeGoogle(params: URLSearchParams) {
   const [id, assistant] = [...assistants].find(([, service]) => service.ownsState(params.get('state'))) ?? [assistantId, assistantFor(assistantId)];
-  await assistant.completeGoogle(params).then(() => assistant.connectionResult(null), error => assistant.connectionResult(error.message));
+  await assistant.completeGoogle(params).then(() => assistant.connectionResult(null), (error: unknown) => assistant.connectionResult(errorMessage(error)));
   return id === assistantId ? '/#assistant/accounts' : '/#accounts/' + encodeURIComponent(id);
 }
 
-async function dispatch(input) {
+async function dispatch(input: ActionInput) {
   const project = state.projects.find(item => item.id === input.project);
   const id = clean(input.id) || randomUUID();
   const devAction = Object.hasOwn(devActions, input.action);
   if (!devAction && !Object.hasOwn(actions, input.action)) throw new Error('Action inconnue.');
   if (!project && !['project', 'importBrand', 'chooseFolder', 'welcome', 'detectEngines', 'ollamaModels'].includes(input.action)) throw new Error('Projet introuvable.');
-  const projectId = project?.id;
+  const projectId = project?.id!;
   const agent = project && belongs(state.agents, input.agent, projectId);
   if (devAction && !hasDev(project)) throw new Error('Cette action requiert le module Dev.');
-  const handlers = devAction ? devActions : actions;
-  const result = await handlers[input.action]({ input, reply, project, projectId, id, agent });
+  const handlers = (devAction ? devActions : actions) as Record<string, ActionHandler>;
+  const result = await handlers[input.action]({ input, reply, project: project!, projectId: projectId!, id, agent });
   return result ?? reply(200, { ok: true });
 }
 
@@ -469,7 +476,7 @@ export function startJobs() {
 }
 
 export const apiRuntime = {
-  videoProject: project => {
+  videoProject: (project: string) => {
     const item = state.projects.find(p => p.id === project);
     return item && { id: item.id, modules: item.modules, type: item.type, videos: item.videos?.map(({ id, status }) => ({ id, status })) };
   },
@@ -478,7 +485,7 @@ export const apiRuntime = {
     return { online: true, at: Date.now(), queued: pending.length, waitingQuota: pending.filter(item => item.waiting).length, busyAgents: reservations.size };
   },
   host: auth.host, port, reads, auth, streams, responseHeaders, refusal,
-  acceptsHost: host => acceptsHost(auth, port, host),
+  acceptsHost: (host: string | undefined) => acceptsHost(auth, port, host),
   snapshot, contextFor, exportMemory, findPatch, completeGoogle, dispatch,
   serveVideo: videos.serve, publicDir: join(root, 'apps/web/dist'), boardAvailable,
 };

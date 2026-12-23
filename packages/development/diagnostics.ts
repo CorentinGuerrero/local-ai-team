@@ -1,3 +1,4 @@
+import { errorMessage } from '../core/errors.js';
 import { containerEngine } from './containers.js';
 import { command } from '../core/process.js';
 
@@ -21,7 +22,7 @@ export async function diagnostics() {
   try {
     results.push('Conteneurs · disponible (' + await containerEngine() + ')');
   } catch (error) {
-    results.push('Conteneurs · à vérifier. ' + error.message);
+    results.push('Conteneurs · à vérifier. ' + errorMessage(error));
   }
   try {
     await import('quickjs-emscripten-core');

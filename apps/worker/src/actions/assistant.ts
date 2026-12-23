@@ -1,3 +1,5 @@
+import type { Assistant } from '../../../../packages/assistant/assistant.js';
+import type { ActionContext, Project, Services } from '../../../../packages/core/types.js';
 import { randomUUID } from 'node:crypto';
 import { moduleEnabled } from '../../../../packages/core/project-modules.js';
 
@@ -18,39 +20,39 @@ export const assistantRoutines = Object.freeze([
     'Renvoie la liste des relances préparées.'].join('\n') },
 ]);
 
-export function assistantActions({ assistant, commit, getState, now, tick }) {
-  const only = project => {
+export function assistantActions({ assistant, commit, getState, now, tick }: Pick<Services, 'commit' | 'getState' | 'now' | 'tick'> & { assistant: Assistant }) {
+  const only = (project: Project) => {
     if (!moduleEnabled(project, 'assistant')) throw new Error('Cette action est réservée à Mon assistant.');
   };
-  const list = value => String(value || '').split(/[\s,;]+/).map(item => item.trim().toLowerCase()).filter(Boolean).slice(0, 200);
+  const list = (value: unknown) => String(value || '').split(/[\s,;]+/).map(item => item.trim().toLowerCase()).filter(Boolean).slice(0, 200);
   return {
-    googleClient({ input, project }) {
+    googleClient({ input, project }: ActionContext) {
       assistant.saveGoogleClient({ clientId: input.clientId, clientSecret: input.clientSecret });
     },
-    async googleCheck({ project, reply }) {
+    async googleCheck({ project, reply }: ActionContext) {
       only(project);
       return reply(200, { checks: await assistant.checkGoogle() });
     },
-    googleConnect({ project, reply }) {
+    googleConnect({ project, reply }: ActionContext) {
       only(project);
       return reply(200, { url: assistant.startGoogle() });
     },
-    async googleDisconnect({ input, project, reply }) {
+    async googleDisconnect({ input, project, reply }: ActionContext) {
       only(project);
       const revoked = await assistant.disconnect(String(input.account || ''));
       return reply(200, { ok: true, revoked });
     },
-    mailMark({ input, project }) {
+    mailMark({ input, project }: ActionContext) {
       only(project);
       assistant.mark({ message: input.message, waitDays: input.waitDays, confidential: input.confidential, project: input.linkProject });
     },
-    assistantPrivacy({ input, project }) {
+    assistantPrivacy({ input, project }: ActionContext) {
       only(project);
       const addresses = list(input.addresses).filter(item => item.includes('@'));
       const domains = list(input.domains).map(item => item.replace(/^@/, '')).filter(item => /^[\w.-]+\.[a-z]{2,}$/.test(item));
-      commit(next => { next.projects.find(p => p.id === project.id).confidential = { addresses, domains }; });
+      commit(next => { next.projects.find(p => p.id === project.id)!.confidential = { addresses, domains }; });
     },
-    prepareAssistant({ input, project, reply }) {
+    prepareAssistant({ input, project, reply }: ActionContext) {
       only(project);
       const connected = assistant.summary().accounts.length > 0;
       const engine = ['claude', 'codex', 'copilot', 'ollama'].includes(input.cli) ? input.cli : 'claude';

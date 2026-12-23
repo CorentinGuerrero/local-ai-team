@@ -7,7 +7,7 @@ import { command as run } from '../core/process.js';
  * Official images the tests may fall back to when a tool is missing on this machine, with the tool, its
  * approximate download size and how to install it locally instead. Only these may be pulled by Local AI Team.
  */
-export const officialImages = {
+export const officialImages: Record<string, { tool: string; label: string; size: string; brew: string }> = {
   'node:22-alpine': { tool: 'npm', label: 'Node.js', size: '≈ 160 Mo', brew: 'brew install node' },
   'python:3.12-slim': { tool: 'python3', label: 'Python', size: '≈ 150 Mo', brew: 'brew install python' },
   'maven:3-eclipse-temurin-21': { tool: 'mvn', label: 'Maven', size: '≈ 500 Mo', brew: 'brew install maven' },
@@ -17,7 +17,7 @@ export const officialImages = {
 };
 
 /** Whether a tool of the list above is installed on this machine. */
-export const hasTool = tool => /^[a-z0-9]+$/.test(tool)
+export const hasTool = (tool: string) => /^[a-z0-9]+$/.test(tool)
   ? run('/bin/sh', ['-c', 'command -v ' + tool], { timeout: 5000 }).then(() => true, () => false) : Promise.resolve(false);
 
 /** What the planner is told about the tools of this machine, so it chooses a stack whose tests run here. */
@@ -38,10 +38,10 @@ const npmPlaceholder = /no test specified/i;
  * A repository Local AI Team created runs them on this machine; any other one in a container without network,
  * since nobody vetted its code. Returns null when nothing is recognized.
  */
-export async function detectTests(path, sha, { trusted = false, available = hasTool } = {}) {
+export async function detectTests(path: string, sha: string, { trusted = false, available = hasTool } = {}) {
   const names = (await localGit(path, ['ls-tree', '-r', '-z', '--name-only', sha], { maxBytes: 64_000_000 })).split('\0').filter(Boolean);
   const root = new Set(names.filter(name => !name.includes('/')));
-  const read = file => localGit(path, ['show', sha + ':' + file], { maxBytes: 2_000_000 }).catch(() => '');
+  const read = (file: string) => localGit(path, ['show', sha + ':' + file], { maxBytes: 2_000_000 }).catch(() => '');
   const found = async () => {
     if (root.has('package.json')) {
       let script = '';
@@ -103,14 +103,14 @@ const containerInstalls: [string, (names: Set<string>) => string][] = [
   ['go.mod', () => 'go test -run \'^$\' ./...'],
   ['Cargo.toml', () => 'cargo fetch'],
 ];
-const declares = text => text.split('\n').some(line => line.trim() && !line.trim().startsWith('#'));
+const declares = (text: string) => text.split('\n').some(line => line.trim() && !line.trim().startsWith('#'));
 
 /**
  * The command that installs the dependencies declared at `sha`, and a key of their manifests, or an empty
  * command when there is nothing to install. Node packages are installed without their install scripts;
  * Python ones from requirements files, as published wheels only, so no package code runs during installation.
  */
-export async function detectInstall(path, sha, { mode = 'local' } = {}) {
+export async function detectInstall(path: string, sha: string, { mode = 'local' } = {}) {
   const names = new Set((await localGit(path, ['ls-tree', '-z', '--name-only', sha], { maxBytes: 4_000_000 })).split('\0').filter(Boolean));
   const files = Object.fromEntries(await Promise.all(manifests.filter(file => names.has(file))
     .map(async file => [file, await localGit(path, ['show', sha + ':' + file], { maxBytes: 20_000_000 }).catch(() => '')])));
