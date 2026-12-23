@@ -79,7 +79,7 @@ function quotaNote(item: Pick<Run | Task, 'waiting'>) {
   return 'Quota ' + (engines[wait.engine] || wait.engine) + ' atteint. Reprise automatique vers ' + dateLabel(wait.until) + '.';
 }
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const view = { askDrafts: new Map<string, { text: string, intent?: string }>(), searches: new Map<string, string>(), state: null as State | null, project: null as Project | null, inboxScope: 'project', page: 'overview', filter: 'pending', menuOpen: false, activeForm: null as import('./dialog.js').FormAction | null };
+const view = { askDrafts: new Map<string, { text: string, intent?: string }>(), searches: new Map<string, string>(), state: null as State | null, project: null as Project | null, inboxScope: 'project', since: null as number | null, page: 'overview', filter: 'pending', menuOpen: false, activeForm: null as import('./dialog.js').FormAction | null };
 let timer: ReturnType<typeof setTimeout>;
 const dialog = globalThis.document?.getElementById('dialog') as HTMLDialogElement;
 type Collection = 'repos' | 'tasks' | 'runs' | 'agents' | 'schedules' | 'lessons' | 'inbox' | 'journal' | 'posts' | 'videos';

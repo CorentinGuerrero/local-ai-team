@@ -1,9 +1,11 @@
-import type { InboxEntry, Post, Project, Run } from '../../../packages/core/types.js';
+import type { InboxEntry, Post, Project, Run, Task } from '../../../packages/core/types.js';
+import type { RecapKind } from './recap.js';
 import type { VNodeChild } from 'vue';
 import { h } from 'vue';
 import { glyph } from './glyph.js';
 import { brandReady, prose, visualTools } from './ui.js';
 import { cancellableRow, detailRoute, goalRows, goalState, taskRows, taskState } from './missions.js';
+import { recapEntries } from './recap.js';
 import { avatar, button, chip, dateLabel, textValue, isPreview, items, jobAgent, inboxItems, hasDev, moduleLabels, modulesOf, pageGroups, workspaceById, workspaceRoute, section, view } from './ui.js';
 
 type Titled = { id: string; title: string };
@@ -52,6 +54,9 @@ export interface Home {
   title: string;
   description: string;
   preview: boolean;
+  /** Work has started: the banner makes room for what matters. */
+  compact?: boolean;
+  recap?: VNodeChild;
   first?: boolean;
   setup?: 'repo' | 'team';
   audit?: string;
@@ -61,7 +66,7 @@ export interface Home {
   ask?: { dev: boolean, text?: string, intent?: string, hint: string, placeholder: string };
   team?: { id: string, name?: string, role?: string, occupied: boolean, status: string }[];
   portfolio?: VNodeChild;
-  lanes?: { key: string, title: string, subtitle: string, rows: VNodeChild, total: number, fallback: string }[];
+  lanes?: { key: string, title: string, subtitle: string, rows: VNodeChild, total: number, fallback: string, more?: { href: string, label: string } }[];
   metrics?: VNodeChild;
 }
 
@@ -90,13 +95,17 @@ function overview(): Home {
   const standalone = items('tasks').filter(task => !task.objectiveId);
   const pending = items('inbox').filter(item => item.status === 'pending');
   const board = (key: string, title: string, subtitle: string, fallback: string) => {
-    const tasks = standalone.filter(task => taskState(task)[0] === key);
+    const all = standalone.filter(task => taskState(task)[0] === key);
+    // Deliveries pile up: the home page shows the latest, Travaux keeps them all.
+    const tasks = key === 'delivered' ? [...all].sort((a, b) => lastChange(b) - lastChange(a)).slice(0, HOME_DELIVERIES) : all;
     const decisions = key === 'decision';
     const proposals = decisions ? pending.map(item => proposalDecisionRow(item)) : '';
-    const goals = goalRows(grouped[key], decisions);
+    const shown = key === 'delivered' ? [...grouped[key]].sort((a, b) => Date.parse(b.date) - Date.parse(a.date)).slice(0, HOME_DELIVERIES) : grouped[key];
+    const goals = goalRows(shown, decisions);
     const rows = [(goals.length ? h('div', { class: 'rows' }, [goals]) : ''), (tasks.length ? taskRows(tasks, decisions) : ''), (proposals.length ? h('div', { class: 'rows' }, [proposals]) : '')];
-    const total = grouped[key].length + tasks.length + (key === 'decision' ? pending.length : 0);
-    return { key, title, subtitle, rows: total ? rows : null, total, fallback };
+    const total = grouped[key].length + all.length + (key === 'decision' ? pending.length : 0);
+    return { key, title, subtitle, rows: total ? rows : null, total, fallback,
+      more: total > shown.length + tasks.length + proposals.length ? link('work', 'Tout voir dans Travaux') : undefined };
   };
   const ready = items('repos').length && items('agents').length >= 2;
   const started = items('runs').length || items('tasks').length || pending.length;
@@ -104,17 +113,49 @@ function overview(): Home {
   else if (ready && !items('runs').length && !items('tasks').length) home.audit = items('repos')[0].id;
   if (ready || isPreview) home.ask = askBox();
   else if (!project.sample) home.setup = items('repos').length ? 'team' : 'repo';
+  home.compact = Boolean(started);
+  home.recap = recapSection();
   home.portfolio = decisionPortfolio();
-  if (ready || started || isPreview) {
+  // Before the first mission, three empty lists would only hide what to do next.
+  if (started || isPreview) {
     home.lanes = [
       board('decision', 'À décider', 'Les réponses et validations attendues.', 'Aucune décision en attente.'),
       board('active', 'En cours', 'Le travail pris en charge par les agents.', 'L’équipe est disponible.'),
       board('delivered', 'Livré', 'Les missions publiées.', 'Les premières livraisons apparaîtront ici.'),
     ];
-    if (started) home.metrics = [deliveryMetrics(), weeklyReviewSection()];
+    home.metrics = [deliveryMetrics(), weeklyReviewSection()];
   }
   home.team = teamDeck();
   return home;
+}
+const HOME_DELIVERIES = 5;
+const lastChange = (task: Task) => Date.parse(task.events?.at(-1)?.date ?? task.date) || 0;
+const recapGroups: [RecapKind, string, string][] = [
+  ['blocked', 'mission à débloquer', 'missions à débloquer'],
+  ['ready', 'mission prête à valider', 'missions prêtes à valider'],
+  ['delivered', 'livraison', 'livraisons'],
+];
+const RECAP_ROWS = 20;
+// What happened on every development project since the previous visit.
+function recapSection() {
+  if (isPreview || !view.since) return '';
+  const entries = recapEntries(view.state!, view.since, taskState, blockedLabels);
+  const subtitle = 'Tous tes projets, depuis le ' + dateLabel(view.since);
+  if (!entries.length) return h('p', { class: 'quiet recap-empty' }, 'Rien de nouveau depuis ta dernière visite, le ' + dateLabel(view.since) + '.');
+  const groups = recapGroups.map(([kind, one, many]) => {
+    const found = entries.filter(entry => entry.kind === kind);
+    if (!found.length) return null;
+    const rows = found.slice(0, RECAP_ROWS).map(entry => h('a', { key: entry.type + entry.id, class: 'data-row interactive', href: '#' + detailRoute(entry.type, entry.id, entry.project.id) }, [
+      h('span', { class: 'row-text' }, [h('strong', entry.title), h('small', [entry.project.name, entry.label, dateLabel(entry.date)].join(' · '))]),
+      glyph('chevron'),
+    ]));
+    return h('details', { key: kind, class: 'recap-group recap-' + kind }, [
+      h('summary', [h('span', { class: 'lane-count' }, String(found.length)), ' ' + (found.length > 1 ? many : one)]),
+      h('div', { class: 'rows' }, rows),
+      found.length > RECAP_ROWS ? h('p', { class: 'quiet' }, 'Les ' + RECAP_ROWS + ' plus récentes sont affichées.') : null,
+    ]);
+  });
+  return section('Depuis ta dernière visite', subtitle, h('div', { class: 'recap' }, groups));
 }
 // What a decision is, what waiting costs and what the person can choose.
 const decisionKinds: Record<DecisionEntry['kind'], [string, string, string]> = {

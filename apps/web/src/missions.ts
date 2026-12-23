@@ -24,6 +24,15 @@ interface Variant {
   publication?: Task['publication'];
 }
 
+// The first useful line of what stopped the mission, short enough for a list.
+function stopReason(task: Task) {
+  const text: unknown = task.error || (['blocked', 'error'].includes(task.automatic?.stage) && task.automatic.detail) ||
+    (task.status === 'changes' && task.review?.comment);
+  const line = typeof text === 'string' ? text.split('\n').map(part => part.trim()).find(Boolean) ?? '' : '';
+  return line.length > 160 ? line.slice(0, 159).trimEnd() + '…' : line;
+}
+const canRestart = (task: Task) => !isPreview && !task.loop && !task.publication && (task.status === 'failed' || (task.status === 'changes' && task.retryTests));
+
 function taskRows(list: Task[], decisions = false, grouped = true) {
   if (!list.length) return empty('changes', 'Aucune mission de code', 'Confie une évolution à deux agents ou ouvre une revue sur une PR existante.');
   const rows = list.map(task => {
@@ -34,6 +43,7 @@ function taskRows(list: Task[], decisions = false, grouped = true) {
       task.automatic?.stage === 'waiting' ? ['CI et règles GitHub', 'lilac'] : task.publication?.state === 'done' ? ['Publié', 'green'] :
       task.publication?.state === 'sending' ? ['Publication', 'lilac'] :
       task.status === 'changes' && task.retryTests ? ['Tests bloqués', 'peach'] : task.status === 'changes' && task.correctionPause ? ['En pause', 'peach'] : task.status === 'ready' && task.unverified ? ['Validée sans test', 'peach'] : taskLabels[task.status];
+    const note = decisions ? stopReason(task) : quotaNote(task);
     const row = h('button', { class: 'data-row interactive', 'data-action': 'task-detail', 'data-id': task.id }, [
         h('span', { class: 'tile lilac' }, [glyph(task.kind === 'pull' ? 'branch' : 'changes')]),
         h('span', { class: 'row-text' }, [
@@ -41,12 +51,13 @@ function taskRows(list: Task[], decisions = false, grouped = true) {
           h('small', null, [
             textValue([task.automatic ? 'Autonome' : task.issue ? 'Issue GitHub' : task.kind === 'pull' ? 'Revue GitHub' : 'Développement',
         jobAgent(task.developer)?.name, jobAgent(task.reviewer)?.name, loopLabel(task), dateLabel(task.date)].filter(Boolean).join(' · '))
-          ])
+          ]),
+          note && h('small', { class: 'row-note' }, [textValue(note)])
         ]),
         chip(label, color),
         glyph('chevron')
       ]);
-    return decisions ? cancellableRow(row, 'task-cancel', task.id) : row;
+    return decisions ? cancellableRow(row, 'task-cancel', task.id, 'Annuler', canRestart(task) && button(task.retryTests ? 'Relancer les tests' : 'Relancer', 'task-retry', '', 'secondary', task.id)) : row;
   });
   return grouped ? h('div', { class: 'rows' }, rows) : rows;
 }
@@ -106,16 +117,18 @@ function detailRoute(kind: string, id: string, projectId = view.project!.id) {
 }
 const canVerify = (goal: Objective, task?: Task) => goal.criterion && !goal.completedAt && !goal.canceledAt && task?.status === 'ready' && task.patches?.length &&
   (mergedTask(task) || task.patches.every(patch => !patch.origin));
-function cancellableRow(row: VNodeChild, action: string, id: string, label = 'Annuler') {
-  return isPreview ? row : h('div', { class: 'decision-row' }, [row, button(label, action, '', 'secondary', id)]);
+function cancellableRow(row: VNodeChild, action: string, id: string, label = 'Annuler', first: VNodeChild = null) {
+  return isPreview ? row : h('div', { class: 'decision-row' }, [row, first, button(label, action, '', 'secondary', id)]);
 }
 function goalRows(goals: Run[], decisions = false) {
   return goals.map(run => {
+    const note = decisions ? run.error || run.objective.question : quotaNote(run);
     const row = h('a', { class: 'data-row interactive', href: '#' + detailRoute('objectif', run.id) }, [
         h('span', { class: 'tile mint' }, [glyph('layers')]),
         h('span', { class: 'row-text' }, [
           h('strong', null, [textValue(run.title)]),
-          h('small', null, [textValue(jobAgent(run.agent)?.name)])
+          h('small', null, [textValue(jobAgent(run.agent)?.name)]),
+          note && h('small', { class: 'row-note' }, [textValue(note)])
         ]),
         chip(goalState(run)[1]),
         glyph('chevron')

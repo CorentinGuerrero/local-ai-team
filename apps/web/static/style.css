@@ -528,3 +528,21 @@ a.data-row { color: inherit; text-decoration: none; }
   #sidebar { overscroll-behavior:contain; }
   .ask-box textarea, .list-search input, .discussion-form textarea { font-size:16px; }
 }
+
+/* Home: recap since the last visit, folded figures and a banner that shrinks once work has started. */
+.studio-cover.compact { min-height:0; margin-bottom:16px; }
+.studio-cover.compact .studio-copy { padding-block:22px; }
+.studio-cover.compact h1 { font-size:clamp(24px,3vw,32px); margin:0; }
+.studio-cover.compact .studio-art { display:none; }
+.row-text .row-note { color:var(--ink); }
+.recap { padding:0 17px 8px; }
+.recap .rows { padding:0; }
+.recap-group { border-top:1px solid var(--line); }
+.recap-group > summary, .home-stats > summary { cursor:pointer; padding:11px 1px; font-size:13px; font-weight:700; }
+.recap-group .lane-count { display:inline-block; margin-inline:4px; }
+.recap-ready .lane-count { background:#ece5ff; color:#625085; }
+.recap-delivered .lane-count { background:#dbf0e4; color:#386047; }
+.home-recap { margin-bottom:16px; }
+.recap-empty { padding:0 4px; margin:0; font-size:13px; }
+.home-others { margin-top:16px; }
+.home-stats { margin:18px 0; }
