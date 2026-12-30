@@ -8,7 +8,7 @@ Première version publique. Elle se concentre sur le développement et la mémoi
 
 ### Ajouté
 
-- **Développer directement** : un seul agent fait un petit changement, sans plan ni revue. Une revue peut être demandée ensuite.
+- **Développer directement** : par défaut, un seul agent réalise une demande, sans plan ni revue, et tu relis. **Avec l’équipe** ajoute un plan et une revue pour un changement sensible. Un projet réglé pour aller jusqu’à la PR brouillon garde l’équipe.
 - **Recherche de secrets** avant toute publication, sans agent ni token. Une valeur signalée renvoie la mission au développeur avant de payer une revue.
 - **Contrôle des dépendances ajoutées** : paquet inexistant, malveillant ou avec une faille grave connue. Il lit les fichiers de npm, pnpm, Yarn, Python, Rust et Go. Il interroge des services publics et se coupe par dépôt.
 - **Ce que la mémoire a apporté** : chaque revue dit quelles leçons du projet ont été appliquées ou oubliées.
@@ -26,6 +26,7 @@ Première version publique. Elle se concentre sur le développement et la mémoi
 
 ### Corrigé
 
+- En copie Git native, Claude Code ne peut plus lire ni modifier de fichiers hors de cette copie, liens symboliques compris.
 - La première installation et la première mission décrites dans le README, désormais rejouées dans un navigateur à chaque changement.
 - La reprise du travail après une mise en veille de la machine.
 - Une réponse illisible d’un agent ne fait plus perdre le travail déjà fait.
@@ -35,4 +36,4 @@ Première version publique. Elle se concentre sur le développement et la mémoi
 
 - L’interface et la documentation détaillée sont en français.
 - Les modules Communication et Assistant restent disponibles, sans évolution prévue pour le moment.
-- Le banc d’essai n’a pas encore montré que la revue par un second agent améliore le résultat sur de petits changements.
+- Sans revue, c’est à toi de lire les modifications avant de les intégrer. Le banc d’essai n’a pas encore montré que la revue par un second agent améliore le résultat, ni prouvé le contraire.

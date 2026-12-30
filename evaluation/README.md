@@ -11,7 +11,7 @@ Cette commande **consomme des appels réels** et demande Docker avec l’image `
 
 Le juge est testé sans appel dans `tests/unit/evaluation.test.mjs` : pour chaque tâche, il accepte la variante `good/` et refuse la variante `wrong/`, plausible mais fausse.
 
-Les tâches 5 et 6 sont plus exigeantes : plusieurs règles se croisent, et une réponse plausible en oublie facilement une. Elles servent à voir si la revue relève ce que le développeur a manqué. **Elles n’ont pas encore été mesurées** : les deux essais ci-dessous portent sur les quatre premières.
+Les tâches 5 et 6 sont plus exigeantes : plusieurs règles se croisent, et une réponse plausible en oublie facilement une. Elles servent à voir si la revue relève ce que le développeur a manqué. Le troisième essai porte sur elles, les deux premiers sur les quatre autres.
 
 ```bash
 node evaluation/run.mjs --yes --out /tmp/mesure --max-calls 40 --case 5-return --case 6-import
@@ -64,3 +64,27 @@ Mêmes tâches, même version de Claude Code et même modèle, un seul essai par
 - Tests ajoutés par les agents : l’agent seul en a écrit pour deux tâches sur quatre, l’équipe pour une, le mode direct pour aucune. Les tests cachés passent, mais le projet n’en garde pas de trace. Dans ces deux essais, les agents de l’application n’avaient pas les compétences de leur rôle, dont **Tests et cas limites** : l’équipe préparée par défaut ne les recevait pas. C’est corrigé depuis, et pas encore remesuré.
 - La revue n’a encore demandé aucune correction : son apport n’est toujours pas démontré. Il faudrait des tâches plus difficiles.
 - Un essai par tâche reste une tendance, pas une preuve.
+
+## Troisième essai, 30 décembre 2026
+
+Tâches 5 et 6 seulement, Claude Code 2.1.358, un seul essai par tâche. Les agents de l’application ont maintenant les compétences de leur rôle. L’alias `sonnet` désignait `claude-sonnet-5-6` pour l’agent seul, et non plus `claude-sonnet-5-5` : ces chiffres ne se comparent pas à ceux des essais précédents.
+
+| Tâche | Agent seul | Direct | Équipe |
+| --- | --- | --- | --- |
+| Retour partiel d’une commande | Réussi, 39 s | Réussi, 35 s | Réussi, 64 s |
+| Import CSV de clients | Réussi, 44 s | Réussi, 40 s | Réussi, 69 s |
+
+| Deux tâches | Agent seul | Direct | Équipe |
+| --- | --- | --- | --- |
+| Appels | 2 | 2 | 24 |
+| Entrée hors cache (tokens) | 28 047 | 25 132 | 55 316 |
+| Entrée lue dans le cache (tokens) | 126 141 | 65 711 | 164 398 |
+| Sortie (tokens) | 14 152 | 11 947 | 16 212 |
+| Coût indiqué par Claude Code | 0,27 $ | 0,19 $ | 0,32 $ |
+| Tests ajoutés | 6 | 8 | 9 |
+
+- Le premier jet était déjà correct partout, selon les tests cachés. La revue n’avait donc aucun défaut connu à trouver : cet essai ne dit pas si elle en attraperait un.
+- Elle n’a demandé aucune correction. Sur l’import, elle a signalé un risque réel non couvert par les tests : Excel peut retirer le zéro initial d’un numéro de téléphone.
+- L’équipe a coûté 1,7 fois le mode direct, pour le même verdict.
+- Le mode direct a écrit des tests pour les deux tâches, contre aucune au deuxième essai. Les compétences ont pu y contribuer, mais les tâches et le modèle ont changé aussi.
+- Pour juger la revue, il faudrait lui soumettre des changements qui contiennent un défaut connu, comme les variantes `wrong/`.

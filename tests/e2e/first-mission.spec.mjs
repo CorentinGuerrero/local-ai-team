@@ -58,7 +58,6 @@ else if (prompt.includes('Une seule action JSON') || prompt.includes('ta derniè
   await form.locator('[type=submit]').click();
   await page.locator('#ask-text').fill('Afficher « Jour de repos » quand le planning est vide');
   await click('Envoyer');
-  await click('Lancer le développement');
   await click('Intégrer dans le dépôt');
   await form.locator('[name=approved]').check();
   await form.locator('[type=submit]').click();
@@ -68,6 +67,6 @@ else if (prompt.includes('Une seule action JSON') || prompt.includes('ta derniè
   delete env.NODE_TEST_CONTEXT;
   execFileSync(process.execPath, ['--test'], { cwd: repo, env });
   assert.equal(execFileSync('git', ['-C', repo, 'status', '--porcelain'], { encoding: 'utf8' }), '');
-  assert.deepEqual((await readFile(join(bin, 'steps'), 'utf8')).trim().split('\n'), ['check', 'plan', 'develop', 'develop', 'develop', 'review']);
+  assert.deepEqual((await readFile(join(bin, 'steps'), 'utf8')).trim().split('\n'), ['check', 'develop', 'develop', 'develop']);
   assert.deepEqual(errors, []);
 });

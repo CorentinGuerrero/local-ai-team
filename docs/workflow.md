@@ -20,11 +20,11 @@ flowchart TD
 
 ### Développer directement, sans revue
 
-Pour un petit changement, choisis **Développer directement** dans **Que veux-tu faire ?**, ou **Directe : un seul agent, sans revue** dans le formulaire d’une mission de code. Un seul agent développe, sans plan du PM ni revue du tech lead. Il reçoit la mémoire du projet, et les tests configurés tournent comme d’habitude : un échec lui revient, dans la limite de corrections du projet.
+C’est le choix par défaut de **Que veux-tu faire ?** et du formulaire d’une mission de code, sauf si le projet est réglé pour que l’équipe aille jusqu’à la PR brouillon. Un seul agent développe, sans plan du PM ni revue du tech lead. Il reçoit la mémoire du projet, et les tests configurés tournent comme d’habitude : un échec lui revient, dans la limite de corrections du projet.
 
 La mission indique **Non relue par un agent**. Tu lis les modifications avant de les intégrer ou de publier la PR, ou tu choisis **Demander une revue** : le relecteur vérifie alors la même version, sans nouveau développement. Sans relecteur, la mission liste les leçons transmises, mais pas celles qui ont été appliquées.
 
-Sur un seul dépôt, Codex et Claude Code travaillent en une session dans une copie Git, sauf si tu as choisi une autre **Façon de développer** pour l’agent. Claude Code y est moins isolé (voir plus bas) : réserve ce choix aux dépôts de confiance. Ses tests ne tournent qu’en **Conteneur**. Une correction de sécurité confidentielle passe toujours par une revue, et le workflow GitHub automatique n’utilise pas ce mode.
+Sur un seul dépôt, Codex et Claude Code travaillent en une session dans une copie Git, sauf si tu as choisi une autre **Façon de développer** pour l’agent. Si les tests du dépôt tournent sur ta machine et non en **Conteneur**, Claude Code avance outil par outil pour qu’ils soient bien lancés, avec plus d’appels. Une correction de sécurité confidentielle passe toujours par une revue, et le workflow GitHub automatique n’utilise pas ce mode.
 
 ### Comparer deux équipes
 
@@ -38,13 +38,13 @@ Colle le lien de la PR dans **Que veux-tu faire ?**, ou, dans **Travaux → Reli
 
 ### Façon de développer
 
-Dans **Agents › Options avancées**, **Façon de développer** vaut **Automatique** pour un nouvel agent : sur une mission à un seul dépôt, Codex travaille dans une copie Git, dont le bac à sable n’a pas de réseau. Les autres moteurs, et Codex sur une mission à plusieurs dépôts, avancent outil par outil. Le mode natif de Claude Code, moins isolé, n’est jamais choisi automatiquement, sauf dans une mission directe que tu lances toi-même. Un agent enregistré avant ce réglage garde son comportement, affiché dans le formulaire, jusqu’à ce que tu le changes.
+Dans **Agents › Options avancées**, **Façon de développer** vaut **Automatique** pour un nouvel agent : sur une mission à un seul dépôt, Codex travaille dans une copie Git, dont le bac à sable n’a pas de réseau. Les autres moteurs, et Codex sur une mission à plusieurs dépôts, avancent outil par outil. Le mode natif de Claude Code n’est choisi automatiquement que dans une mission directe. Un agent enregistré avant ce réglage garde son comportement, affiché dans le formulaire, jusqu’à ce que tu le changes.
 
 ### Développer dans une copie Git
 
 Pour un agent Codex ou Claude Code, choisis **Copie Git native**, ou **Automatique** pour Codex. Ce mode s’applique aux missions à un seul dépôt ; les autres passent outil par outil. L’agent natif modifie une copie temporaire du commit de départ. Local AI Team extrait le diff de la copie et le soumet aux tests et à la revue habituels. Aucun push n’est effectué depuis cette copie.
 
-Codex peut lancer des tests dans son bac à sable d’écriture, avec le réseau coupé. Claude Code s’exécute sur l’hôte avec les seuls outils Read, Edit, Write, Glob et Grep. Son isolation est plus faible que celle de Codex. En l’absence de bac à sable système, ses outils de fichiers peuvent accéder à des chemins hors de la copie Git. Claude Code ne dispose d’aucun shell, même pour lancer les tests. Configure le mode de test **Conteneur** du dépôt pour que Local AI Team vérifie ensuite le diff dans Docker ou Podman sans réseau. Réserve ce mode aux dépôts de confiance.
+Codex peut lancer des tests dans son bac à sable d’écriture, avec le réseau coupé. Claude Code s’exécute sur l’hôte avec les seuls outils Read, Edit, Write, Glob et Grep. Ses permissions limitent la lecture et l’écriture à la copie Git ; un chemin extérieur est refusé, même à travers un lien symbolique. C’est Claude Code qui applique cette limite, pas un bac à sable du système : l’isolation reste plus faible que celle de Codex. Claude Code ne dispose d’aucun shell, même pour lancer les tests. Configure le mode de test **Conteneur** du dépôt pour que Local AI Team vérifie ensuite le diff dans Docker ou Podman sans réseau. Réserve ce mode aux dépôts de confiance.
 
 En mode natif Claude Code, les tests configurés en mode **Local** sont ignorés (`skipped`). Sur une PR ouverte par l’équipe, les Check Runs renseignés dans **Tests et CI** les remplacent alors (voir **Niveaux d’autonomie**). Une correction déclenchée depuis une PR GitHub existante échoue alors à l’étape des tests, car elle exige un résultat `passed`.
 

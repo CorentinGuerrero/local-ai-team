@@ -395,7 +395,10 @@ async function invokeCli({ agent, prompt, measure, schema, claudeWorkspace, conv
     if (agent.cli === 'claude') {
       const tools = workspace ? 'Read,Edit,Write,Glob,Grep' : '';
       args.push('--tools', tools);
-      if (workspace) args.push('--allowedTools', tools, '--permission-mode', 'dontAsk');
+      // Reading inside the working folder needs no permission, and dontAsk refuses everything else: naming the tools
+      // without a path would open the whole disk to them, links included. The folder is given under both its
+      // names, because the temporary folder of macOS is itself a link.
+      if (workspace) args.push('--allowedTools', 'Edit(./**),Edit(/' + workspace + '/**)', '--permission-mode', 'dontAsk');
       args.push('--output-format', 'json', ...(schema ? ['--json-schema', JSON.stringify(schema)] : []));
     }
     if (agent.cli === 'codex') {
