@@ -86,6 +86,16 @@ Avant d’activer le merge autonome, configure une branche GitHub protégée, au
 
 **Mettre en pause** bloque les nouvelles actions GitHub du workflow. Les opérations déjà lancées peuvent terminer. Le workflow revérifie l’éligibilité et le contenu de l’issue avant de publier ou de fusionner. En mode **Issues ouvertes non assignées**, assigner l’issue pendant son traitement bloque la publication autonome. Une modification de politique exige également un nouveau déclenchement pour les anciennes missions.
 
+### Recherche de secrets
+
+Après les tests de chaque mission de code, Local AI Team cherche des clés et des mots de passe dans les lignes ajoutées. Il refait cette recherche juste avant de publier une PR ou d’intégrer le changement dans un dépôt local. Il n’utilise ni agent, ni token, ni réseau, et rien n’est à installer.
+
+- **Secret possible** : rien n’est publié et le tech lead n’est pas appelé. Le développeur reçoit le fichier, la ligne et le type de secret, puis corrige selon tes réglages. Si c’est une vraie clé, change-la aussi chez son fournisseur : l’agent l’a déjà vue.
+- **Fausse alerte** : **Ce ne sont pas des secrets** reprend la mission sans nouveau développement. La valeur n’est plus signalée dans ce dépôt. Seule son empreinte est conservée.
+- **Recherche inachevée** : elle ne compte jamais comme un succès. Rien n’est publié tant qu’elle n’aboutit pas.
+
+La recherche reconnaît les formats courants (GitHub, GitLab, AWS, Google, Slack, Stripe, Anthropic, OpenAI, npm, SendGrid, clés privées), les mots de passe dans une adresse et les valeurs aléatoires données à un nom comme `password` ou `apiKey`. Ces deux derniers cas sont ignorés dans les tests et la documentation. Elle ne lit ni les lignes déjà présentes, ni l’historique Git, ni les PR ouvertes par d’autres, et ne cherche pas les failles du code : garde la protection contre l’envoi de secrets de GitHub si elle est disponible.
+
 ### Plusieurs développeurs
 
 Le workflow peut avoir une équipe de développeurs et un seul relecteur. Chaque issue prise en charge est confiée à un développeur disponible : il ne travaille pas déjà, son moteur n’est pas au quota de l’abonnement et il peut lire le dépôt. Le workflow préfère un moteur que les autres missions n’utilisent pas, puis garde le même développeur jusqu’à la fin de la mission, corrections comprises. La mission indique qui l’a prise.

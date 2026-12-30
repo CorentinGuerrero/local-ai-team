@@ -355,6 +355,7 @@ function taskDetail(task: Task) {
   const tests: NonNullable<Task['tests']> = task.tests?.length ? task.tests : (task.feedback?.tests || []);
   const reviewComment = task.review?.comment || task.feedback?.review;
   const failure = [task.error, ...tests.map(test => test.note || test.output)].join(' ');
+  const secrets = task.secretCheck?.state === 'found' && task.status === 'changes' ? task.secretCheck.findings : [];
   const recovery = task.retryTests
     ? 'Le patch a passé la revue. Corrige la configuration ou choisis les tests sur cette machine, puis relance les tests sur ce patch.'
     : /docker|podman|conteneur|image/i.test(failure)
@@ -371,6 +372,7 @@ function taskDetail(task: Task) {
       action: 'task-announce', glyph: '', style: 'secondary', announce: task.announce ? 'off' : 'on' });
   }
   if (retry) add(task.retryTests ? 'Relancer les tests' : task.status === 'changes' ? 'Renvoyer au développeur' : 'Relancer', 'task-retry', 'play', 'secondary');
+  if (!isPreview && secrets.length && (!task.publication || task.publication.early)) add('Ce ne sont pas des secrets', 'task-allow-secrets', 'check', 'secondary');
   if (!isPreview && task.canCompare) add('Comparer avec une autre équipe', 'task-compare', 'users', 'secondary');
   if (retryWorkflow) add('Revérifier le workflow', 'workflow-retry', 'clock', 'secondary');
   if (!isPreview && task.loop) add(projectLimit() ? 'Continuer pour ' + projectLimit() + (projectLimit() === 1 ? ' boucle' : ' boucles') : 'Corriger une fois', 'task-new-cycle', 'play', 'primary');
@@ -387,17 +389,17 @@ function taskDetail(task: Task) {
     objective: task.objectiveId && '#' + workspaceRoute(detailRoute('objectif', task.objectiveId)),
     timeline: steps(task), progress: doing && (jobAgent(worker)?.name || 'L’équipe') + ' ' + doing + '. La page se met à jour toute seule.',
     direct: task.direct && task.status === 'ready' && !task.publication, pause: pausePanel(task), unverified: task.status === 'ready' && task.unverified && !isPreview,
-    repo: task.repos?.[0], error: task.error, recovery: blocked && recovery, developer: task.developer,
+    repo: task.repos?.[0], error: task.error, secrets, recovery: blocked && !secrets.length && recovery, developer: task.developer,
     queued: task.status === 'queued' && (quotaNote(task) || 'La mission démarrera quand les agents affectés seront disponibles.'),
     resume: task.status === 'queued' && task.waiting && !task.waiting.daily && !isPreview && task.waiting.engine,
     detail: task.automatic?.detail, corrections: roundTrips(task), summary: task.summary && prose(task.summary),
     testTitle: task.tests?.length ? 'Tests' : 'Tests du passage précédent',
     tests: tests.map(test => ({
-      label: test.repo + ' · ' + (test.infrastructure ? 'Bloqués' : { passed: 'Réussis', failed: 'Échec', skipped: 'À configurer' }[test.state]) +
+      label: test.source === 'secrets' ? test.repo + ' · Recherche de secrets · ' + (test.infrastructure ? 'Inachevée' : 'À corriger') : test.repo + ' · ' + (test.infrastructure ? 'Bloqués' : { passed: 'Réussis', failed: 'Échec', skipped: 'À configurer' }[test.state]) +
         (test.state !== 'skipped' ? ' · ' + (test.mode === 'local' ? 'Sur cette machine' : 'Conteneur') : ''),
       output: [test.command, test.note, test.output].filter(Boolean).join('\n\n'),
     })),
-    reviewTitle: task.review ? 'Revue du tech lead' : 'Revue du passage précédent',
+    secretsClean: task.secretCheck?.state === 'clean', reviewTitle: task.review ? 'Revue du tech lead' : 'Revue du passage précédent',
     review: reviewComment && prose(reviewComment), comments: task.review?.comments || [],
     comparison: comparisonTable(task),
     memoryUse: task.review ? memoryUsePanel(task.memoryUse, task.memoryUsed?.lessons?.length) : memoryUsePanel(task.memoryUse),

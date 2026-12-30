@@ -20,6 +20,11 @@ defineProps<{ task: Mission }>();
     <p v-if="task.direct" class="note question">Non relue par un agent : lis les modifications ci-dessous avant de les intégrer, ou demande une revue.</p>
     <p v-if="task.unverified" class="note question">Aucun test n’a vérifié cette proposition. Configure la commande de test, puis relance la mission, ou vérifie toi-même les modifications ci-dessous.</p>
     <p v-if="task.error" class="form-error">{{ task.error }}</p>
+    <div v-if="task.secrets.length" class="note question">
+      <strong>Secret possible dans les lignes ajoutées. Cette version n’a pas été publiée.</strong>
+      <ul class="review-lines"><li v-for="(item, index) in task.secrets" :key="index"><code>{{ item.path }}:{{ item.line }}</code> {{ item.kind }}</li></ul>
+      Renvoie la mission au développeur pour qu’il retire la valeur. Si c’est une vraie clé, change-la aussi chez son fournisseur : l’agent l’a déjà vue.
+    </div>
     <template v-if="task.recovery">
       <p class="note">{{ task.recovery }}</p>
       <button class="btn secondary" data-action="diagnostics"><Glyph name="check"/>Diagnostic local</button>
@@ -35,6 +40,7 @@ defineProps<{ task: Mission }>();
       <h3>{{ task.testTitle }}</h3>
       <details v-for="(test, index) in task.tests" :key="index" class="diff"><summary>{{ test.label }}</summary><pre>{{ test.output }}</pre></details>
     </div>
+    <p v-if="task.secretsClean" class="note">Recherche de secrets : rien trouvé dans les lignes ajoutées.</p>
     <div v-if="task.review">
       <h3>{{ task.reviewTitle }}</h3><ViewContent :nodes="task.review"/>
       <ul v-if="task.comments.length" class="review-lines">
