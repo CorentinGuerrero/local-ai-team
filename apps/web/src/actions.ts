@@ -581,6 +581,17 @@ export function start(ui: Interface) {
     if (view.activeForm?.action === 'publishIssue' && sourceElement.name === 'repo') {
       replaceFields(sourceElement.form.querySelector<HTMLElement>('[data-intake-field]')!, intakeField(sourceElement.value, view.activeForm.id));
     }
+    if (sourceElement.name === 'intent' && sourceElement.form?.id === 'ask-form') {
+      const direct = sourceElement.value === 'direct';
+      sourceElement.form.querySelector<HTMLElement>('[data-direct-hint]')!.hidden = !direct;
+      sourceElement.form.querySelector<HTMLElement>('[data-ask-hint]')!.hidden = direct;
+    }
+    if (sourceElement.name === 'direct' && sourceElement.form?.id === 'action-form') {
+      const direct = sourceElement.value === 'on';
+      sourceElement.form.querySelector<HTMLElement>('[data-direct-note]')!.hidden = !direct;
+      const review = sourceElement.form.querySelector<HTMLElement>('[data-review-fields]');
+      if (review) review.hidden = direct;
+    }
     if (view.activeForm?.action === 'videoPlan' && ['sourceMode', 'motionMode'].includes(sourceElement.name)) {
       const form = sourceElement.form;
       const creative = form.elements.sourceMode?.value === 'creative';
@@ -938,6 +949,7 @@ export function start(ui: Interface) {
       else if (config.action === 'discussionRemove') { location.hash = workspaceRoute('discussions'); toast('Discussion supprimée.'); }
       else if (config.action === 'recoverDraft') detail('proposal', config.id);
       else if (config.action === 'draftDecision') detail('proposal', config.id);
+      else if (config.action === 'taskReviewDirect') toast('Revue demandée');
       else if (config.action === 'taskCompare') toast(missionToast(result.id, 'tasks'));
       else if (config.action === 'objectiveApprove') location.hash = detailRoute('mission', result.id);
       else if (['postIdea','campaign'].includes(config.action)) { location.hash = 'communication'; toast('Idée notée : le brouillon est en rédaction.'); }

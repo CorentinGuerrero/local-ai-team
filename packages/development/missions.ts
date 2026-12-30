@@ -11,7 +11,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isMerged, modifiesCI } from './delivery.js';
 import { verifyPatch } from './containers.js';
-import { develop, escalatedTimeout, nextTimeoutBoost, resolveDevelopment, review, usesNativeDevelopment } from './development.js';
+import { develop, escalatedTimeout, nextTimeoutBoost, resolveDevelopment, singleSession, review, usesNativeDevelopment } from './development.js';
 import { checkoutPull } from './review-context.js';
 import { autoFixEnabled, LOOPS_PER_SERIES, recordCorrection } from './correction-loops.js';
 import { correctionLimit, trackBlockers } from './review-loop.js';
@@ -98,14 +98,17 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     if (previous && (previous.status === 'canceled' || activeTask(previous) || (previous.publication && !openPull))) throw new Error('Cette mission ne peut plus être relancée.');
     const kind = previous?.kind || input.kind;
     if (!['code', 'pull'].includes(kind)) throw new Error('Type de mission invalide.');
-    const reviewer = belongs(getState().agents, previous?.reviewer || input.reviewer, project.id);
+    // A direct mission has no tech lead: one agent develops, the tests run, and a person reads the diff.
+    const direct = kind === 'code' && !objective && !automatic && !original && !securityUpdate && (previous ? previous.direct === true : input.direct === 'on');
+    const reviewer = direct ? undefined : belongs(getState().agents, previous?.reviewer || input.reviewer, project.id);
     const developer = belongs(getState().agents, previous?.developer || input.developer, project.id);
-    if (!reviewer || (kind === 'code' && (!developer || developer.id === reviewer.id))) throw new Error('Choisis deux agents distincts pour développer et relire, ou un relecteur pour une PR existante.');
+    if (direct && !developer) throw new Error('Choisis l’agent qui développe.');
+    if (!direct && (!reviewer || (kind === 'code' && (!developer || developer.id === reviewer.id)))) throw new Error('Choisis deux agents distincts pour développer et relire, ou un relecteur pour une PR existante.');
     const reviewModel = previous?.reviewModel ?? modelName(input.reviewModel);
     const devModel = previous?.devModel ?? modelName(input.devModel);
-    const lead = { ...reviewer, model: reviewModel || reviewer.model || '' };
+    const lead = reviewer && { ...reviewer, model: reviewModel || reviewer.model || '' };
     const dev = developer && { ...developer, model: devModel || developer.model || '' };
-    const allowed = scopedRepos(project, reviewer).filter(repo => kind === 'pull' || scopedRepos(project, developer!).some(other => other.id === repo.id));
+    const allowed = scopedRepos(project, reviewer || developer!).filter(repo => kind === 'pull' || scopedRepos(project, developer!).some(other => other.id === repo.id));
     const requested = previous?.repos || original?.repos || Object.keys(input).filter(key => key.startsWith('repo:') && input[key] === 'on').map(key => key.slice(5));
     const repos = kind === 'pull' ? allowed.filter(repo => repo.id === (previous?.repos[0] || input.repo)) : allowed.filter(repo => requested.includes(repo.id));
     if (!repos.length || (kind === 'code' && (repos.length !== requested.length || repos.length > 6))) throw new Error('Sélectionne jusqu’à six dépôts auxquels tous les agents de la mission ont accès.');
@@ -114,7 +117,8 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     const source = belongs(getState().inbox, input.source, project.id);
     const confidential = Boolean(securityUpdate || previous?.confidential || original?.confidential || source?.confidential);
     const externalSecurity = confidential && (previous || original || securityUpdate || source)?.externalSecurity === true;
-    if (confidential && (kind !== 'code' || (!externalSecurity && (developer!.cli !== 'ollama' || reviewer.cli !== 'ollama')))) {
+    if (confidential && direct) throw new Error('Une correction de sécurité demande une revue.');
+    if (confidential && (kind !== 'code' || (!externalSecurity && (developer!.cli !== 'ollama' || reviewer!.cli !== 'ollama')))) {
       throw new Error('Choisis deux agents Ollama pour traiter le constat confidentiel.');
     }
 
@@ -123,8 +127,8 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       title: confidential ? 'Correction de sécurité confidentielle' : previous?.title || original?.title || (kind === 'pull' ? 'Revue de la PR #' + number : required(input.title, 'Le titre')),
       instructions: previous?.instructions ?? original?.effectiveInstructions ?? original?.instructions ?? [clean(input.instructions, 6000), source ? source.text.slice(0, 6000) : ''].filter(Boolean).join('\n\n'),
       objectiveId: previous?.objectiveId || objective?.id,
-      reviewer: reviewer.id, developer: developer?.id, repos: repos.map(repo => repo.id), number,
-      reviewModel, devModel, reviewerModelUsed: lead.model, developerModelUsed: dev?.model,
+      reviewer: reviewer?.id || '', direct: direct || undefined, singleSession: (previous ? previous.singleSession : direct) || undefined, developer: developer?.id, repos: repos.map(repo => repo.id), number,
+      reviewModel, devModel, reviewerModelUsed: lead?.model, developerModelUsed: dev?.model,
       autoFix: previous?.autoFix ?? original?.autoFix ?? autoFixEnabled(input),
       blockers: previous?.blockers,
       fixHistory: previous?.fixRounds! > 1 ? previous!.fixHistory : undefined,
@@ -258,24 +262,24 @@ export function createMissions({ getState, commit, belongs, now, clean, required
   function setUp(run: MissionRun) {
     const { task, from } = run;
     const project = getState().projects.find(item => item.id === task.project);
-    const reviewer = belongs(getState().agents, task.reviewer, task.project);
+    const reviewer = belongs(getState().agents, task.reviewer, task.project)!;
     const developer = task.kind === 'code' ? belongs(getState().agents, task.developer, task.project) : null;
-    if (!project || !reviewer || (task.kind === 'code' && !developer)) throw new Error('Le projet ou les agents de la mission sont introuvables.');
+    if (!project || (!reviewer && !task.direct) || (task.kind === 'code' && !developer)) throw new Error('Le projet ou les agents de la mission sont introuvables.');
     if (task.confidential && !task.externalSecurity && (developer?.cli !== 'ollama' || reviewer.cli !== 'ollama')) {
       throw new Error('Les agents d’une correction confidentielle doivent utiliser Ollama.');
     }
-    const allowed = scopedRepos(project, reviewer).filter(repo => !developer || scopedRepos(project, developer).some(other => other.id === repo.id));
+    const allowed = scopedRepos(project, task.direct ? developer! : reviewer).filter(repo => !developer || scopedRepos(project, developer).some(other => other.id === repo.id));
     const repos = allowed.filter(repo => task.repos.includes(repo.id));
     if (repos.length !== task.repos.length) throw new Error('Un dépôt en attente est devenu inaccessible aux agents.');
     const brief = { ...task };
     const relatedMemory: MissionRun['relatedMemory'] = async (files, indexByPath = false) => {
-      const context = await memoryContext(project.id, [brief.title, brief.instructions].join(' '), repos, files, indexByPath, [developer!, reviewer], task.id);
+      const context = await memoryContext(project.id, [brief.title, brief.instructions].join(' '), repos, files, indexByPath, [developer!, reviewer].filter(Boolean), task.id);
       recordMemory(task.id, context);
       return context;
     };
     Object.assign(run, { project, reviewer, developer, repos, brief, relatedMemory,
       lead: { ...reviewer, model: task.reviewerModelUsed },
-      dev: developer && escalatedTimeout(resolveDevelopment({ ...developer, model: task.developerModelUsed }, repos.length), task.timeoutBoost) });
+      dev: developer && escalatedTimeout(resolveDevelopment(singleSession(task, { ...developer, model: task.developerModelUsed }), repos.length), task.timeoutBoost) });
     const tested = ['test', 'review', 'publish'].includes(from!);
     taskUpdate(task.id, { status: task.kind === 'pull' ? 'reviewing' : tested || task.retryTests || task.resumeReview ? 'testing' : 'building',
       step: from || (task.resumeReview ? 'review' : task.retryTests ? 'test' : 'prepare'), resumeFrom: null,
@@ -512,7 +516,8 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     const previousApproval = checkpoint && task.retryTests && task.review?.verdict === 'ready' ? task.review : null;
     // A review received before a restart is published without asking the tech lead again.
     const saved = run.from === 'publish' && resumeReview ? task.pendingReview : null;
-    let result = previousApproval || saved;
+    // Nobody reviews a direct mission: its tests decide, then a person reads the diff.
+    let result = task.direct ? { verdict: 'ready', comment: '', comments: [], suggestions: [], blockers: [], lessons: [], consulted: [] } as ReviewResult : previousApproval || saved;
     if (!result) {
       // In the workflow, the tech lead is reserved only now: it may be reviewing another developer's mission.
       if (!await reserveReviewer(task, canceled, () => taskUpdate(task.id, { awaitingReview: true }))) return false;
@@ -567,10 +572,10 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     const pullOutcome = pullUrl ? await reviewOnPull(task, pullUrl, patches[0], result, status === 'ready' && !polishing, reviewer, unverified) : null;
     // The mission may have been stopped while the review was being posted.
     if (run.canceled()) return false;
-    taskUpdate(task.id, { review: result, status, retryTests, unverified, fixHistory, correctionPause, candidate: randomUUID(), step: null, pendingReview: null,
+    taskUpdate(task.id, { review: task.direct ? null : result, status, retryTests, unverified, fixHistory, correctionPause, candidate: randomUUID(), step: null, pendingReview: null,
       loop: paused ? { state: 'paused', date: correctionPause!.date, rounds, limit: maxLoops } : null,
       ...(previousApproval ? {} : { blockers: trackBlockers(task.blockers, result, failedTests.filter(test => !test.infrastructure)) }),
-      ...(previousApproval ? {} : { reviewed: patches.map(({ id, sha, base }) => ({ id, sha, base })) }) });
+      ...(previousApproval || task.direct ? {} : { reviewed: patches.map(({ id, sha, base }) => ({ id, sha, base })) }) });
     if (opened?.blocked) {
       commit(next => {
         const current = belongs(next.tasks, task.id, task.project);
@@ -597,13 +602,13 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     }
     commit(next => {
       if (!task.confidential) addJournal(next, project.id, { kind: 'mission', agent: developer!.id, title: '« ' + task.title + ' » ' +
-        (status === 'ready' ? (unverified ? 'validée sans test' : 'prête à valider') : retryTests ? 'en attente des tests' : paused ? 'en pause après ' + rounds + ' boucles' : 'renvoyée en correction') +
-        (previousApproval ? '' : ' (' + developer!.name + ' → ' + reviewer.name + ')'), detail: plan.summary.slice(0, 400), repo: repos.length === 1 ? repos[0].id : undefined,
+        (status === 'ready' ? (unverified ? (task.direct ? 'à vérifier, sans test' : 'validée sans test') : 'prête à valider') : retryTests ? 'en attente des tests' : paused ? 'en pause après ' + rounds + ' boucles' : 'renvoyée en correction') +
+        (previousApproval ? '' : ' (' + developer!.name + (task.direct ? ', sans revue)' : ' → ' + reviewer.name + ')')), detail: plan.summary.slice(0, 400), repo: repos.length === 1 ? repos[0].id : undefined,
         attention: paused || (status === 'ready' && !task.automatic), path: 'mission/' + project.id + '/' + task.id });
       const source = { origin: task.title, repo: repos.length === 1 ? repos[0].id : undefined, files: patches.flatMap(patch => patch.files || []), missions: [task.id] };
       // Lessons already recorded are not added twice.
       if (!task.confidential && (!checkpoint || resumeReview || restored)) addLessons(next, project.id, plan.lessons, { ...source, agent: developer!.id });
-      if (!task.confidential && !previousApproval) addLessons(next, project.id, result.lessons, { ...source, agent: reviewer.id });
+      if (!task.confidential && !previousApproval && !task.direct) addLessons(next, project.id, result.lessons, { ...source, agent: reviewer.id });
     });
     const goal = getState().runs.find(item => item.id === task.objectiveId)?.objective;
     if (status === 'ready' && task.securityUpdate && !currentTask()!.comparison) {
@@ -725,7 +730,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
 
   function saveHandoff(task: Task, summary: string, result: ReviewResult) {
     writeFileSync(join(missionDir, task.id + '-' + task.attempt + '.md'), [
-      '# ' + task.title, summary, '## Revue', result.comment,
+      '# ' + task.title, summary, '## Revue', task.direct ? 'Aucune : mission directe.' : result.comment,
     ].filter(Boolean).join('\n\n') + '\n', { mode: 0o600 });
   }
 
@@ -913,11 +918,28 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     return task.id;
   }
 
-  return { startTask, compareTask, executeTask, sendTask, prepareGithubCorrection, addressReview, requestReview, continueCorrections, newCycle, stopLoop };
+  // A person wants a second opinion on a direct mission: the tech lead reviews the revision as it stands.
+  function reviewDirect(project: Project, task: Task, reviewerId: string) {
+    if (!task?.direct || task.status !== 'ready' || task.publication || !task.patches?.length) throw new Error('Cette mission n’attend pas de revue.');
+    const reviewer = belongs(getState().agents, reviewerId, project.id);
+    if (!reviewer || reviewer.id === task.developer) throw new Error('Choisis un relecteur différent du développeur.');
+    if (task.repos.some(id => !scopedRepos(project, reviewer).some(repo => repo.id === id))) throw new Error('Ce relecteur n’a pas accès au dépôt.');
+    commit(next => {
+      const current = belongs(next.tasks, task.id, task.project)!;
+      delete current.direct;
+      Object.assign(current, { status: 'queued', reviewer: reviewer.id, reviewerModelUsed: reviewer.model || '', resumeReview: true, retryDevelopment: false,
+        step: null, resumeFrom: null, pendingReview: null, error: null, waiting: null, candidate: null, order: nextQueueOrder(next),
+        interventions: (current.interventions || 0) + 1, events: [...(current.events || []), { label: 'Revue demandée', date: now() }] });
+    });
+    drainQueue();
+    return task.id;
+  }
+
+  return { startTask, reviewDirect, compareTask, executeTask, sendTask, prepareGithubCorrection, addressReview, requestReview, continueCorrections, newCycle, stopLoop };
 }
 
 export function canCompareTask(task: Task) {
-  return Boolean(task?.kind === 'code' && ['ready', 'changes'].includes(task.status) &&
+  return Boolean(task?.kind === 'code' && !task.direct && ['ready', 'changes'].includes(task.status) &&
     !task.publication && !task.comparison && task.repos.length === 1 && task.patches?.length === 1 &&
     task.patches[0].id === task.repos[0] && task.patches[0].path && revisionPattern.test(task.patches[0].base));
 }

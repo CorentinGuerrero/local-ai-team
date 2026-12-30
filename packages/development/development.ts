@@ -75,6 +75,13 @@ export function resolveDevelopment(developer: Agent, repoCount: number) {
 }
 
 /**
+ * A direct mission is one session of one agent. Codex and Claude Code then work natively in a Git copy, unless the
+ * agent was given another way of working on purpose.
+ */
+export const singleSession = (task: Task, developer: Agent): Agent => task.singleSession && ['codex', 'claude'].includes(developer.cli) &&
+  (!developer.developmentMode || developer.developmentMode === 'auto') ? { ...developer, developmentMode: 'workspace' } : developer;
+
+/**
  * A retry that follows a call timeout doubles the timeout for this mission (5, 10, 20 min… up to 60).
  * The CLI, native Codex and Ollama word their timeouts differently.
  */

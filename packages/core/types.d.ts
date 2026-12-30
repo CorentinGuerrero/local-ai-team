@@ -122,7 +122,12 @@ export interface Task {
   title: string;
   status: 'queued' | 'building' | 'testing' | 'reviewing' | 'ready' | 'changes' | 'failed' | 'canceled';
   developer?: string;
+  /** Empty for a direct mission. */
   reviewer: string;
+  /** One agent develops, no tech lead reviews. Removed once a person asks for a review. */
+  direct?: boolean;
+  /** Codex and Claude Code develop in one native session, whatever the later passes are. */
+  singleSession?: boolean;
   repos: string[];
   patches?: Patch[];
   comparison?: { peer: string; original: string; base: string; diff?: { files: number; added: number; removed: number }; seed?: { path: string; sha: string; origin?: string; branch?: string } };
@@ -540,6 +545,7 @@ export interface Services extends CoreServices,
   sendTask(project: Project, task: Task, input: ActionInput, options?: { mayWrite?: () => boolean; human?: boolean }): Promise<void>;
   addressReview(project: Project, task: Task | undefined): string;
   requestReview(project: Project, task: Task | undefined): string;
+  reviewDirect(project: Project, task: Task | undefined, reviewer: string): string;
   continueCorrections(project: Project, task: Task | undefined): string;
   newCycle(project: Project, task: Task | undefined, guidance?: string): string;
   stopLoop(project: Project, task: Task | undefined): void;

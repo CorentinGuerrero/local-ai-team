@@ -18,6 +18,14 @@ flowchart TD
     C -->|Moteur indisponible et revue favorable| F["Relancer les tests sur la même révision"]
 ```
 
+### Développer directement, sans revue
+
+Pour un petit changement, choisis **Développer directement** dans **Que veux-tu faire ?**, ou **Directe : un seul agent, sans revue** dans le formulaire d’une mission de code. Un seul agent développe, sans plan du PM ni revue du tech lead. Il reçoit la mémoire du projet, et les tests configurés tournent comme d’habitude : un échec lui revient, dans la limite de corrections du projet.
+
+La mission indique **Non relue par un agent**. Tu lis les modifications avant de les intégrer ou de publier la PR, ou tu choisis **Demander une revue** : le relecteur vérifie alors la même version, sans nouveau développement. Sans relecteur, la mission liste les leçons transmises, mais pas celles qui ont été appliquées.
+
+Sur un seul dépôt, Codex et Claude Code travaillent en une session dans une copie Git, sauf si tu as choisi une autre **Façon de développer** pour l’agent. Claude Code y est moins isolé (voir plus bas) : réserve ce choix aux dépôts de confiance. Ses tests ne tournent qu’en **Conteneur**. Une correction de sécurité confidentielle passe toujours par une revue, et le workflow GitHub automatique n’utilise pas ce mode.
+
 ### Comparer deux équipes
 
 Sur une mission de code à un seul dépôt, prête à valider ou renvoyée en correction, choisis **Comparer avec une autre équipe** avant toute publication. Sélectionne un autre développeur et un autre relecteur ayant accès au dépôt. La jumelle reprend le brief et le commit de départ de la proposition d’origine, même si la branche a avancé. Elle attend la disponibilité de ses agents, puis passe par le développement, les tests et la revue.
@@ -30,7 +38,7 @@ Colle le lien de la PR dans **Que veux-tu faire ?**, ou, dans **Travaux → Reli
 
 ### Façon de développer
 
-Dans **Agents › Options avancées**, **Façon de développer** vaut **Automatique** pour un nouvel agent : sur une mission à un seul dépôt, Codex travaille dans une copie Git, dont le bac à sable n’a pas de réseau. Les autres moteurs, et Codex sur une mission à plusieurs dépôts, avancent outil par outil. Le mode natif de Claude Code, moins isolé, n’est jamais choisi automatiquement. Un agent enregistré avant ce réglage garde son comportement, affiché dans le formulaire, jusqu’à ce que tu le changes.
+Dans **Agents › Options avancées**, **Façon de développer** vaut **Automatique** pour un nouvel agent : sur une mission à un seul dépôt, Codex travaille dans une copie Git, dont le bac à sable n’a pas de réseau. Les autres moteurs, et Codex sur une mission à plusieurs dépôts, avancent outil par outil. Le mode natif de Claude Code, moins isolé, n’est jamais choisi automatiquement, sauf dans une mission directe que tu lances toi-même. Un agent enregistré avant ce réglage garde son comportement, affiché dans le formulaire, jusqu’à ce que tu le changes.
 
 ### Développer dans une copie Git
 

@@ -42,7 +42,7 @@ function taskRows(list: Task[], decisions = false, grouped = true) {
       ['blocked', 'error'].includes(task.automatic?.stage) ? ['À examiner', 'peach'] :
       task.automatic?.stage === 'waiting' ? ['CI et règles GitHub', 'lilac'] : task.publication?.state === 'done' ? ['Publié', 'green'] :
       task.publication?.state === 'sending' ? ['Publication', 'lilac'] :
-      task.status === 'changes' && task.retryTests ? ['Tests bloqués', 'peach'] : task.status === 'changes' && task.correctionPause ? ['En pause', 'peach'] : task.status === 'ready' && task.unverified ? ['Validée sans test', 'peach'] : taskLabels[task.status];
+      task.status === 'changes' && task.retryTests ? ['Tests bloqués', 'peach'] : task.status === 'changes' && task.correctionPause ? ['En pause', 'peach'] : task.status === 'ready' && task.unverified ? [task.direct ? 'À vérifier, sans test' : 'Validée sans test', 'peach'] : taskLabels[task.status];
     const note = decisions ? stopReason(task) : quotaNote(task);
     const row = h('button', { class: 'data-row interactive', 'data-action': 'task-detail', 'data-id': task.id }, [
         h('span', { class: 'tile lilac' }, [glyph(task.kind === 'pull' ? 'branch' : 'changes')]),
@@ -97,7 +97,7 @@ function taskState(task: Task) {
   if (task.status === 'changes' && task.retryTests) return ['decision', 'Tests bloqués'];
   if (task.status === 'changes' && task.correctionPause) return ['decision', 'En pause'];
   if (task.awaitingReview && activeStatus(task)) return ['active', 'En attente de revue'];
-  if (task.status === 'ready' && task.unverified) return ['decision', 'Validée sans test'];
+  if (task.status === 'ready' && task.unverified) return ['decision', task.direct ? 'À vérifier, sans test' : 'Validée sans test'];
   return [['ready','failed','changes'].includes(task.status) ? 'decision' : 'active', taskLabels[task.status][0]];
 }
 function goalState(run: Run) {
@@ -377,6 +377,7 @@ function taskDetail(task: Task) {
   if (!isPreview && task.loop?.state === 'paused') add('Arrêter et conserver le travail', 'task-stop', '', 'secondary');
   if (openPull && !task.loop && (task.review || task.feedback?.verdict)) add('Traiter les remarques du TL', 'task-address-review', 'edit', 'secondary');
   if (openPull && [...(task.tests || []), ...(task.feedback?.tests || [])].some((test: { sha?: string }) => test.sha === task.publication?.sha)) add('Redemander une revue', 'task-request-review', 'check', 'secondary');
+  if (!isPreview && task.direct && task.status === 'ready' && !task.publication) add('Demander une revue', 'task-review-direct', 'users', 'secondary');
   if (canPublish) add(task.publication ? 'Reprendre la publication' : deliversLocally(task) ? 'Intégrer dans le dépôt' : 'Préparer la publication', 'task-publish', 'check', 'primary');
   const worker = ({ building: task.developer, testing: task.developer, reviewing: task.reviewer } as Partial<Record<Task['status'], string>>)[task.status];
   const doing = ({ building: 'développe', testing: 'attend le résultat des tests', reviewing: 'relit les changements' } as Partial<Record<Task['status'], string>>)[task.status];
@@ -385,7 +386,7 @@ function taskDetail(task: Task) {
     subtitle: [label, 'Passage ' + (task.attempt ?? 1), loopLabel(task), task.developerModelUsed, task.reviewerModelUsed].filter(Boolean).join(' · '),
     objective: task.objectiveId && '#' + workspaceRoute(detailRoute('objectif', task.objectiveId)),
     timeline: steps(task), progress: doing && (jobAgent(worker)?.name || 'L’équipe') + ' ' + doing + '. La page se met à jour toute seule.',
-    pause: pausePanel(task), unverified: task.status === 'ready' && task.unverified && !isPreview,
+    direct: task.direct && task.status === 'ready' && !task.publication, pause: pausePanel(task), unverified: task.status === 'ready' && task.unverified && !isPreview,
     repo: task.repos?.[0], error: task.error, recovery: blocked && recovery, developer: task.developer,
     queued: task.status === 'queued' && (quotaNote(task) || 'La mission démarrera quand les agents affectés seront disponibles.'),
     resume: task.status === 'queued' && task.waiting && !task.waiting.daily && !isPreview && task.waiting.engine,
