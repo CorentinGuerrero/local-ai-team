@@ -293,19 +293,24 @@ const providers = new Map([
 ]);
 export const supportsSchema = (agent: Agent) => providers.get(agent?.cli)?.schema ?? false;
 
+// Claude Code keeps a folder per working directory, even for a single prompt without a saved session. The
+// random name of ours makes sure that no folder of the person is touched.
+async function removeRunFolder(cwd: string) {
+  await rm(cwd, { recursive: true, force: true });
+  const projects = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
+  const suffix = basename(cwd).replace(/[^a-zA-Z0-9]/g, '-');
+  if (!/^local-ai-team-run-.{6}$/.test(suffix)) return;
+  for (const entry of await readdir(projects).catch(() => [])) {
+    if (entry.endsWith(suffix)) await rm(join(projects, entry), { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 // A Claude Code conversation kept between prompts: a follow-up sends only what is new and the model reads
 // the rest from the prompt cache, where separate prompts would each pay for the whole context again.
 // close() removes its directory and the transcript Claude Code saved for it.
 export async function claudeConversation() {
   const cwd = await mkdtemp(join(tmpdir(), 'local-ai-team-run-'));
-  return { id: randomUUID(), cwd, started: false, cost: 0, async close() {
-    await rm(cwd, { recursive: true, force: true });
-    const projects = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
-    const suffix = basename(cwd).replace(/[^a-zA-Z0-9]/g, '-');
-    for (const entry of await readdir(projects).catch(() => [])) {
-      if (entry.endsWith(suffix)) await rm(join(projects, entry), { recursive: true, force: true });
-    }
-  } };
+  return { id: randomUUID(), cwd, started: false, cost: 0, close: () => removeRunFolder(cwd) };
 }
 
 /**
@@ -454,6 +459,6 @@ async function invokeCli({ agent, prompt, measure, schema, claudeWorkspace, conv
       child.stdin.end(prompt);
     });
   } finally {
-    if (!workspace && !conversation) await rm(cwd, { recursive: true, force: true });
+    if (!workspace && !conversation) await (agent.cli === 'claude' ? removeRunFolder(cwd) : rm(cwd, { recursive: true, force: true }));
   }
 }

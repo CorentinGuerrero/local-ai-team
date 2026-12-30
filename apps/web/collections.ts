@@ -9,7 +9,7 @@ export interface Collection {
   kind: string; title: string; description: string; actions: Action[];
   rows: Row[]; empty: [string, string, string]; search?: string; usage?: VNodeChild;
 }
-type Agent = { id: string, name?: string, model?: string, role?: string, cli: string };
+type Agent = { id: string, name?: string, model?: string, role?: string, cli: string, skills?: string[] };
 type Run = {
   id: string, title: string, agent: string, status: string, discussion?: { id: string },
   skipped?: boolean, model?: string, date: string, trigger?: string, scheduleId?: string
@@ -27,6 +27,8 @@ export type Collections = {
   dateLabel: (date: string) => string, discussionStatus: (id: string) => string, discussionLink: (id: string) => string
 };
 const action = (name: string, label: string, glyph: string, secondary = false): Action => ({ name, label, glyph, secondary });
+// Teams prepared before the skills existed never had any: an empty list, on the other hand, is a choice.
+const unskilled = (agent: Agent) => !agent.skills && /lead|revue|relect|qa|review|dev/i.test((agent.role || '').normalize('NFD').replace(/\p{M}/gu, ''));
 const label = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(' · ');
 export function collection(kind: string, data: Collections): Collection {
   const { agents, runs, personal, dev, preview, search, runLabels } = data;
@@ -38,9 +40,10 @@ export function collection(kind: string, data: Collections): Collection {
         actions: [
           ...(!preview ? [action('welcome','Démarrage guidé','users',true)] : []),
           ...(dev && !preview ? [action('prepare-team','Préparer mon équipe','users',true)] : []),
+          ...(dev && !preview && agents.some(unskilled) ? [action('team-skills','Ajouter les compétences des rôles','check',true)] : []),
           personal && !agents.length ? action('prepare-assistant','Préparer mon assistant','users') : action('agent','Ajouter un agent','plus'),
         ], usage: dev ? '' : data.usage(),
-        rows: agents.map(agent => ({ id: agent.id, title: agent.name!, subtitle: label(agent.role, agent.model),
+        rows: agents.map(agent => ({ id: agent.id, title: agent.name!, subtitle: label(agent.role, agent.model, dev && unskilled(agent) ? 'sans compétence' : ''),
           action: 'agent', glyph: 'users', avatar: agent.cli || 'neutral', badge: [data.engines[agent.cli], agent.cli],
           buttons: preview ? [] : [action('discussion-new','Discuter','chat')] })),
         empty: ['users','Ton équipe prend forme ici','Ajoute un agent et choisis les instructions de son rôle.'] };

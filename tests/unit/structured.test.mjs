@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
@@ -88,4 +88,26 @@ test('discussion replies turn ```issue blocks into at most three issues and keep
   assert.equal(discussionIssues('```issue\n' + list + '\n```').issues.length, 3);
   assert.deepEqual(discussionIssues('```issue\nnot json\n```\n```issue\n{"title":"","body":"x"}\n```').issues, []);
   assert.deepEqual(discussionIssues('Sans bloc.'), { text: 'Sans bloc.', issues: [] });
+});
+
+test('a single Claude prompt leaves no folder behind, and touches no other', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-folders-'));
+  const { PATH, CLAUDE_CONFIG_DIR } = process.env;
+  t.after(async () => {
+    process.env.PATH = PATH;
+    if (CLAUDE_CONFIG_DIR === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = CLAUDE_CONFIG_DIR;
+    await rm(dir, { recursive: true, force: true });
+  });
+  await mkdir(join(dir, 'projects', '-Users-me-web'), { recursive: true });
+  await writeFile(join(dir, 'claude'), `#!/bin/sh
+cat > /dev/null
+mkdir -p "$CLAUDE_CONFIG_DIR/projects/$(pwd | sed 's/[^a-zA-Z0-9]/-/g')/memory"
+touch "$CLAUDE_CONFIG_DIR/called"
+echo OK
+`, { mode: 0o700 });
+  process.env.PATH = dir + delimiter + PATH;
+  process.env.CLAUDE_CONFIG_DIR = dir;
+  assert.equal(await runPrompt({ cli: 'claude' }, 'Réponds.'), 'OK');
+  assert.deepEqual((await readdir(dir)).sort(), ['called', 'claude', 'projects']);
+  assert.deepEqual(await readdir(join(dir, 'projects')), ['-Users-me-web']);
 });

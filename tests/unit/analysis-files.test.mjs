@@ -8,7 +8,7 @@ import { delimiter, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { filesPanel } from '../../dist/apps/web/src/ui.js';
-import { contentBudget } from '../../dist/packages/development/evidence.js';
+import { analysisFiles, contentBudget } from '../../dist/packages/development/evidence.js';
 import { runAnalysis } from '../../dist/packages/agents/runner.js';
 
 async function fixture(dir, name, files) {
@@ -148,4 +148,18 @@ test('the analysis page lists read, truncated and excluded files', async () => {
   const html = await renderNodes(filesPanel([
     { repository: 'web', read: ['lu.js'], truncated: ['coupe.js'], excluded: [{ path: 'non.js', reason: 'budget atteint' }] }]));
   assert.match(html, /Lus[\s\S]*lu\.js[\s\S]*Tronqués[\s\S]*coupe\.js[\s\S]*Écartés[\s\S]*non\.js · budget atteint/);
+});
+
+test('a small repository is read whole, without paying for a choice', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-small-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const read = async (name, files) => {
+    let asked = 0;
+    const { context: [context] } = await analysisFiles({ repos: [{ id: 'r', name, path: await fixture(dir, name, files) }], contexts: [{}], mission: {},
+      ask: async () => { asked++; return '{"files":[]}'; } });
+    return { asked, files: context.selectedFiles.map(file => file.path).sort() };
+  };
+  assert.deepEqual(await read('small', { 'README.md': '# Petit', 'a.js': '1', 'package-lock.json': 'x'.repeat(90_000), 'secrets.json': 'non' }), { asked: 0, files: ['README.md', 'a.js'] });
+  assert.equal((await read('heavy', { 'a.js': 'x'.repeat(30_000) })).asked, 1);
+  assert.equal((await read('many', Object.fromEntries(Array.from({ length: 17 }, (_, index) => ['f' + index + '.js', '1'])))).asked, 1);
 });

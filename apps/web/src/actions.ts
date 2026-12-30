@@ -480,6 +480,12 @@ export function start(ui: Interface) {
         await refresh();
         toast(action === 'task-address-review' ? 'Remarques envoyées au développeur. Sa correction arrivera sur la PR.' : 'Revue redemandée au tech lead. Elle sera publiée sur la PR.');
       }
+      else if (action === 'team-skills') {
+        target.disabled = true;
+        const { updated } = await api({ action: 'teamSkills', project: view.project!.id });
+        await refresh();
+        toast(updated + (updated > 1 ? ' agents ont maintenant les compétences de leur rôle.' : ' agent a maintenant les compétences de son rôle.'));
+      }
       else if (action === 'task-stop') {
         target.disabled = true;
         await api({ action: 'taskStop', id, project: view.project!.id });

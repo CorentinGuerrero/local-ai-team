@@ -1,0 +1,29 @@
+name: Bug
+description: Something does not work · Quelque chose ne fonctionne pas
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or French. Remove tokens, private code and personal paths from logs and screenshots.
+        For a vulnerability, use the [private form](https://github.com/CorentinGuerrero/local-ai-team/security/advisories/new).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect? · Que s’est-il passé, et qu’attendais-tu ?
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce · Étapes pour reproduire
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit · Version ou commit
+    validations: { required: true }
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `npm run doctor` · Résultat de `npm run doctor`
+      render: text

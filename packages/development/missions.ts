@@ -2,7 +2,7 @@ import type { ActionInput, Agent, DependencyCheck, IssueRef, ObjectiveLaunch, Pa
 import { mergeMemoryUse } from '../core/memory-use.js';
 import { asError, errorMessage } from '../core/errors.js';
 import { executeSteps, reviewDecision } from '../missions/lifecycle.js';
-import { checkDependencies, describeDependencies } from './dependencies.js';
+import { checkDependencies, dependencyRules, describeDependencies } from './dependencies.js';
 import { checkSecrets, describeSecrets } from './secrets.js';
 import { canPublishUpdate } from './security-updates.js';
 import { deliverLocally } from './local-repo.js';
@@ -497,11 +497,9 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       output: describeSecrets(check.findings.filter(item => item.repo === patch.id)) }));
   }
 
-  // A strictly local mission never names its packages to a public service.
   const searchDependencies = (task: Task, patches: Patch[]) => {
     const repo = (id: string) => getState().repos.find(item => item.id === id);
-    return checkDependencies(patches, { allowed: id => repo(id)?.allowedDependencies || [],
-      online: id => repo(id)?.dependencyCheck !== 'off' && !(task.confidential && !task.externalSecurity) });
+    return checkDependencies(patches, { allowed: id => dependencyRules(task, repo(id)).allowed(), online: id => dependencyRules(task, repo(id)).online() });
   };
   function dependencyReports(check: DependencyCheck, patches: Patch[]): TestReport[] {
     return patches.map(patch => {

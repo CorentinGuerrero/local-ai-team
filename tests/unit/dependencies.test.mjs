@@ -6,7 +6,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { live } from '../support/live.mjs';
-import { checkDependencies, resolveRange } from '../../dist/packages/development/dependencies.js';
+import { checkDependencies, pyprojectRequirements, readLock, resolveRange } from '../../dist/packages/development/dependencies.js';
 
 const registry = { 'good': ['1.0.0', '1.4.0', '2.0.0'], 'risky': ['1.0.0', '1.0.1', '1.0.2'], '@acme/ui': ['1.0.0'] };
 const flaws = { 'risky@1.0.0': ['GHSA-old', 'GHSA-high'], 'risky@1.0.1': ['GHSA-high', 'PYSEC-same', 'GHSA-low'], 'evil@1.0.0': ['MAL-1'] };
@@ -76,6 +76,11 @@ test('missing packages and serious flaws are found, an older flaw is not blamed 
   const accepted = check.findings.map(item => item.fingerprint);
   assert.equal((await checkDependencies([first], { fetcher, allowed: () => accepted })).state, 'clean');
 
+  // With another lock file, its version is the one installed, whatever the range would accept.
+  const pinned = await patch(t, {}, { 'package.json': json({ dependencies: { risky: '^1.0.0' } }),
+    'pnpm-lock.yaml': "lockfileVersion: '9.0'\npackages:\n  risky@1.0.1:\n    resolution: {}\n" });
+  assert.deepEqual(names((await checkDependencies([pinned], { fetcher })).findings), ['risky vulnerable GHSA-high']);
+
   const update = await patch(t, { 'package.json': json({ dependencies: { risky: '1.0.0' } }) }, { 'package.json': json({ dependencies: { risky: '1.0.1' } }) });
   const updated = await checkDependencies([update], { fetcher });
   assert.equal(updated.state, 'clean', JSON.stringify(updated.findings));
@@ -83,16 +88,34 @@ test('missing packages and serious flaws are found, an older flaw is not blamed 
 
 test('private packages are never named outside, and what is not read is said', async t => {
   asked.length = 0;
-  const change = await patch(t, {}, { '.npmrc': '@acme:registry=https://npm.acme.test/\n', 'go.mod': 'module x\n',
+  const change = await patch(t, {}, { '.npmrc': '@acme:registry=https://npm.acme.test/\n', 'pom.xml': '<project/>\n',
     'package.json': json({ dependencies: { '@acme/ui': '^1.0.0', local: 'workspace:*', fork: 'github:a/b', good: '>=1 <2' } }), 'packages/x/package.json': json({ name: 'inside' }),
     'packages/y/package.json': json({ dependencies: { inside: '^1.0.0' } }), 'requirements.txt': '--index-url https://pypi.acme.test/\nsecret-lib==1.0\n' });
   const check = await checkDependencies([change], { fetcher });
   assert.equal(check.state, 'clean', check.error);
-  assert.deepEqual(check.unverified.sort(), ['@acme/ui (registre privé)', 'fork (hors du registre npm)', 'go.mod', 'good >=1 <2 (version non déterminée)', 'secret-lib (index privé)']);
+  assert.deepEqual(check.unverified.sort(), ['@acme/ui (registre privé)', 'fork (hors du registre npm)', 'good >=1 <2 (version non déterminée)', 'pom.xml', 'secret-lib (index privé)']);
   assert.ok(!/acme|secret-lib|inside|fork/.test(asked.join('\n')));
   asked.length = 0;
   assert.deepEqual((await checkDependencies([change], { fetcher, online: () => false })).unverified, ['web : contrôle désactivé']);
   assert.deepEqual(asked, []);
+});
+
+test('lock files of the other tools give their public packages', () => {
+  const read = (file, text) => readLock(file, text).map(item => item.name + '@' + item.version + (item.public ? '' : ' privé'));
+  assert.deepEqual(read('pnpm-lock.yaml', "lockfileVersion: '9.0'\npackages:\n  '@pnpm/exe@12.0.0':\n    resolution: {}\n---\nlockfileVersion: '9.0'\nimporters:\n  .:\npackages:\n\n  '@a/b@1.2.3':\n    resolution: {}\n  c@2.0.0(d@1.0.0):\n    x: 1\nsnapshots:\n  e@1.0.0: {}\n"),
+    ['@pnpm/exe@12.0.0', '@a/b@1.2.3', 'c@2.0.0']);
+  assert.deepEqual(read('yarn.lock', '# yarn lockfile v1\n\n"@a/b@^1.0.0", "@a/b@^1.2.0":\n  version "1.2.3"\n  resolved "https://registry.yarnpkg.com/@a/b/-/b-1.2.3.tgz#x"\n\nalias@npm:c@^2.0.0:\n  version "2.0.0"\n  resolved "https://registry.npmjs.org/c/-/c-2.0.0.tgz"\n\nmine@^1.0.0:\n  version "1.0.0"\n  resolved "https://npm.acme.test/mine.tgz"\n'),
+    ['@a/b@1.2.3', 'c@2.0.0', 'mine@1.0.0 privé']);
+  assert.deepEqual(read('yarn.lock', '__metadata:\n  version: 8\n\n"@a/b@npm:^1.0.0":\n  version: 1.2.3\n  resolution: "@a/b@npm:1.2.3"\n\n"web@workspace:.":\n  version: 0.0.0-use.local\n  resolution: "web@workspace:."\n'), ['@a/b@1.2.3']);
+  assert.deepEqual(read('go.mod', 'module github.com/acme/web\n\ngo 1.24\n\nrequire github.com/x/y/v2 v2.1.0\n\nrequire (\n\tgolang.org/x/net v0.30.0 // indirect\n\tgithub.com/acme/core v1.0.0\n)\n'),
+    ['github.com/x/y/v2@2.1.0', 'golang.org/x/net@0.30.0', 'github.com/acme/core@1.0.0 privé']);
+  assert.deepEqual(read('Cargo.lock', '[[package]]\nname = "web"\nversion = "0.1.0"\n\n[[package]]\nname = "serde"\nversion = "1.0.1"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n'), ['serde@1.0.1']);
+  assert.deepEqual(read('uv.lock', '[[package]]\nname = "web"\nversion = "0.1.0"\nsource = { virtual = "." }\n\n[[package]]\nname = "django"\nversion = "5.0"\nsource = { registry = "https://pypi.org/simple" }\n'), ['django@5.0']);
+  assert.equal(readLock('yarn.lock', '').length, 0);
+  assert.equal(readLock('uv.lock', 'illisible'), null);
+  assert.equal(readLock('pnpm-lock.yaml', '<<<<<<< HEAD'), null);
+  assert.equal(pyprojectRequirements('[project]\nname = "web"\ndependencies = [\n  "django>=5",  # web\n  "rich"\n]\n[tool.ruff]\nselect = ["E"]\n[tool.poetry.dependencies]\npython = "^3.12"\nhttpx = "0.27"\nlocal = { path = "../x" }\n'),
+    'django>=5\nrich\nhttpx==0.27\nlocal @ autre');
 });
 
 test('a service that fails never counts as clean', async t => {

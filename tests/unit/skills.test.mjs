@@ -71,3 +71,14 @@ test('the agent form saves the checked skills of a development team agent', asyn
     projectId: 'project', project: state.projects[0] });
   assert.deepEqual(state.agents.at(-1).skills, ['revue-sans-bruit']);
 });
+
+test('older teams get the skills of their role in one step, without touching a choice already made', async () => {
+  const { agentsActions } = await import('../../dist/apps/worker/src/actions/agents.js');
+  let state = { agents: [{ id: 'dev', project: 'p', role: 'Développeur' }, { id: 'none', project: 'p', role: 'Tech Lead', skills: [] },
+    { id: 'pm', project: 'p', role: 'Product Manager' }, { id: 'other', project: 'q', role: 'Développeur' }] };
+  const { teamSkills } = agentsActions({ getState: () => state, commit(update) { const next = structuredClone(state); update(next); state = next; } });
+  const run = () => { let body; teamSkills({ projectId: 'p', reply: (status, value) => { body = value; } }); return body.updated; };
+  assert.equal(run(), 1);
+  assert.deepEqual(state.agents.map(agent => agent.skills), [['tests-et-cas-limites'], [], undefined, undefined]);
+  assert.equal(run(), 0);
+});

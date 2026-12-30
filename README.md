@@ -17,8 +17,10 @@ It works with the engines you already use: **Claude Code, Codex, GitHub Copilot*
 - **A real workflow, not one long chat.** Plan, development, tests, review and corrections are separate steps. A mission resumes at its current step after a restart.
 - **Memory you control.** Agents propose lessons about your project and you accept or reject them. Relevant ones are sent with each mission. The review then says which ones the change applied, or missed.
 - **One memory for every engine.** Claude Code and Codex sessions you start yourself can read the same memory through MCP.
+- **The right size for the job.** Ask one agent to develop a small change directly, or the whole team when a plan and a review are worth it.
+- **Checks that cost no tokens.** Before anything is published, added lines are searched for passwords and keys. Added packages must exist and have no known serious vulnerability. A check that cannot finish never counts as a success.
 - **You keep the last word.** By default, nothing is published without your approval. On GitHub you can allow draft pull requests, or merging once your checks pass.
-- **Local first.** The service, its database and the memory stay on your machine. Prompts and code excerpts go to the engine you choose. With Ollama, the model runs locally too.
+- **Local first.** The service, its database and the memory stay on your machine. Prompts and code excerpts go to the engine you choose, and the names of added packages to the public registries and [OSV.dev](https://osv.dev), which you can turn off. With Ollama, the model runs locally too.
 
 | A mission, from request to diff | The project memory |
 | --- | --- |
@@ -57,7 +59,7 @@ A mission makes several calls to your engine: plan, development, review and poss
 
 ## Good to know
 
-- **Early project.** It is developed in the open and changes often. Back up your data before updating.
+- **Early project.** It is developed in the open and changes often. Read the [changelog](CHANGELOG.md) (French) and back up your data before updating.
 - **One user per installation.** There are no separate accounts or roles.
 - **Isolation depends on the settings.** Tests run in a container without network access, or directly on your machine if you choose so. Read the [security notes](SECURITY.md) before opening the service to a network.
 - **Development and memory come first.** The Communication and Assistant modules (posts, videos, mail and calendar) are still available but are not the current focus.
