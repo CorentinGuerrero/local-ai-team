@@ -96,6 +96,18 @@ Après les tests de chaque mission de code, Local AI Team cherche des clés et d
 
 La recherche reconnaît les formats courants (GitHub, GitLab, AWS, Google, Slack, Stripe, Anthropic, OpenAI, npm, SendGrid, clés privées), les mots de passe dans une adresse et les valeurs aléatoires données à un nom comme `password` ou `apiKey`. Ces deux derniers cas sont ignorés dans les tests et la documentation. Elle ne lit ni les lignes déjà présentes, ni l’historique Git, ni les PR ouvertes par d’autres, et ne cherche pas les failles du code : garde la protection contre l’envoi de secrets de GitHub si elle est disponible.
 
+### Contrôle des dépendances
+
+Quand une mission ajoute ou change des paquets npm ou Python, Local AI Team les contrôle avant de les installer pour les tests. Il lit `package.json`, `package-lock.json` et `requirements*.txt`, sans agent ni token.
+
+- **À corriger** : paquet ou version inexistants, paquet signalé comme malveillant, faille connue élevée, critique ou de gravité inconnue. Les tests ne sont pas lancés, le tech lead n’est pas appelé et le développeur reçoit la liste. Les failles faibles ou modérées sont affichées sans bloquer, et une faille déjà présente avant la mise à jour n’est pas reprochée à la mission.
+- **Accepter ces dépendances** : la mission reprend à ses tests, et ces points ne sont plus signalés dans ce dépôt pour les mêmes versions.
+- **Contrôle inachevé** (pas de réseau, service en panne) : jamais un succès. **Relancer les tests** recommence.
+
+Le contrôle envoie le nom et la version des paquets modifiés à npm ou PyPI, puis à [OSV.dev](https://osv.dev). Les paquets d’un registre privé déclaré dans le `.npmrc` du dépôt ou dans `requirements.txt` ne sont pas envoyés. Une mission confidentielle strictement locale n’envoie rien. Pour tout couper, choisis **Non** dans **Dépôts → Tests et CI → Contrôle des dépendances ajoutées**.
+
+Les autres fichiers (`yarn.lock`, `pnpm-lock.yaml`, `pyproject.toml`, Go, Rust, Java, Ruby, PHP) ne sont pas lus : la mission les affiche comme **non contrôlés**. Le contrôle ne dit pas si un paquet qui existe est digne de confiance, et n’examine pas les dépendances inchangées. En mode **Outil par outil**, un agent peut lancer les tests, donc installer des paquets, pendant son développement, avant ce contrôle.
+
 ### Plusieurs développeurs
 
 Le workflow peut avoir une équipe de développeurs et un seul relecteur. Chaque issue prise en charge est confiée à un développeur disponible : il ne travaille pas déjà, son moteur n’est pas au quota de l’abonnement et il peut lire le dépôt. Le workflow préfère un moteur que les autres missions n’utilisent pas, puis garde le même développeur jusqu’à la fin de la mission, corrections comprises. La mission indique qui l’a prise.

@@ -356,7 +356,11 @@ function taskDetail(task: Task) {
   const reviewComment = task.review?.comment || task.feedback?.review;
   const failure = [task.error, ...tests.map(test => test.note || test.output)].join(' ');
   const secrets = task.secretCheck?.state === 'found' && task.status === 'changes' ? task.secretCheck.findings : [];
-  const recovery = task.retryTests
+  const dependencies = task.dependencyCheck?.state === 'found' && task.status === 'changes' ? task.dependencyCheck.findings : [];
+  const { checked = 0, notes = [], unverified = [] } = task.dependencyCheck?.state !== 'failed' && task.dependencyCheck || {};
+  const recovery = task.dependencyCheck?.state === 'failed'
+    ? 'Le contrôle des dépendances n’a pas abouti. Vérifie la connexion, puis relance les tests sur ce patch.'
+    : task.retryTests
     ? 'Le patch a passé la revue. Corrige la configuration ou choisis les tests sur cette machine, puis relance les tests sur ce patch.'
     : /docker|podman|conteneur|image/i.test(failure)
     ? 'Vérifie le moteur et l’image configurée dans Dépôts, puis relance la mission.'
@@ -373,6 +377,7 @@ function taskDetail(task: Task) {
   }
   if (retry) add(task.retryTests ? 'Relancer les tests' : task.status === 'changes' ? 'Renvoyer au développeur' : 'Relancer', 'task-retry', 'play', 'secondary');
   if (!isPreview && secrets.length && (!task.publication || task.publication.early)) add('Ce ne sont pas des secrets', 'task-allow-secrets', 'check', 'secondary');
+  if (!isPreview && dependencies.length && (!task.publication || task.publication.early)) add('Accepter ces dépendances', 'task-allow-dependencies', 'check', 'secondary');
   if (!isPreview && task.canCompare) add('Comparer avec une autre équipe', 'task-compare', 'users', 'secondary');
   if (retryWorkflow) add('Revérifier le workflow', 'workflow-retry', 'clock', 'secondary');
   if (!isPreview && task.loop) add(projectLimit() ? 'Continuer pour ' + projectLimit() + (projectLimit() === 1 ? ' boucle' : ' boucles') : 'Corriger une fois', 'task-new-cycle', 'play', 'primary');
@@ -389,16 +394,19 @@ function taskDetail(task: Task) {
     objective: task.objectiveId && '#' + workspaceRoute(detailRoute('objectif', task.objectiveId)),
     timeline: steps(task), progress: doing && (jobAgent(worker)?.name || 'L’équipe') + ' ' + doing + '. La page se met à jour toute seule.',
     direct: task.direct && task.status === 'ready' && !task.publication, pause: pausePanel(task), unverified: task.status === 'ready' && task.unverified && !isPreview,
-    repo: task.repos?.[0], error: task.error, secrets, recovery: blocked && !secrets.length && recovery, developer: task.developer,
+    repo: task.repos?.[0], error: task.error, secrets, dependencies, recovery: blocked && !secrets.length && !dependencies.length && recovery, developer: task.developer,
     queued: task.status === 'queued' && (quotaNote(task) || 'La mission démarrera quand les agents affectés seront disponibles.'),
     resume: task.status === 'queued' && task.waiting && !task.waiting.daily && !isPreview && task.waiting.engine,
     detail: task.automatic?.detail, corrections: roundTrips(task), summary: task.summary && prose(task.summary),
     testTitle: task.tests?.length ? 'Tests' : 'Tests du passage précédent',
     tests: tests.map(test => ({
-      label: test.source === 'secrets' ? test.repo + ' · Recherche de secrets · ' + (test.infrastructure ? 'Inachevée' : 'À corriger') : test.repo + ' · ' + (test.infrastructure ? 'Bloqués' : { passed: 'Réussis', failed: 'Échec', skipped: 'À configurer' }[test.state]) +
+      label: test.source === 'dependencies' ? test.repo + ' · Dépendances · ' + (test.infrastructure ? 'Contrôle inachevé' : test.state === 'skipped' ? 'Tests non lancés' : 'À corriger') : test.source === 'secrets' ? test.repo + ' · Recherche de secrets · ' + (test.infrastructure ? 'Inachevée' : 'À corriger') : test.repo + ' · ' + (test.infrastructure ? 'Bloqués' : { passed: 'Réussis', failed: 'Échec', skipped: 'À configurer' }[test.state]) +
         (test.state !== 'skipped' ? ' · ' + (test.mode === 'local' ? 'Sur cette machine' : 'Conteneur') : ''),
       output: [test.command, test.note, test.output].filter(Boolean).join('\n\n'),
     })),
+    packages: checked && !dependencies.length ? 'Dépendances ajoutées ou modifiées : ' + checked + (checked > 1 ? ' contrôlées' : ' contrôlée') + ', aucune faille grave connue.' : '',
+    packageNotes: notes,
+    unchecked: unverified.length ? 'Dépendances non contrôlées : ' + unverified.slice(0, 12).join(', ') + (unverified.length > 12 ? ' et ' + (unverified.length - 12) + ' autres' : '') + '.' : '',
     secretsClean: task.secretCheck?.state === 'clean', reviewTitle: task.review ? 'Revue du tech lead' : 'Revue du passage précédent',
     review: reviewComment && prose(reviewComment), comments: task.review?.comments || [],
     comparison: comparisonTable(task),

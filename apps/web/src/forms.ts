@@ -670,6 +670,8 @@ function openForm(action: string, id?: string) {
             h('p', { class: 'note' }, [
             '« auto » installe ce que déclarent package.json ou requirements.txt, sans scripts d’installation, et garde le résultat en cache tant qu’ils ne changent pas. Vide : rien n’est installé. Les tests restent sans réseau en conteneur.'
           ]),
+            select('dependencyCheck', 'Contrôle des dépendances ajoutées', [['on', 'Oui, avant de les installer'], ['off', 'Non, n’envoyer aucun nom de paquet']], repo.dependencyCheck || 'on'),
+            h('p', { class: 'note' }, ['Vérifie que chaque paquet npm ou Python ajouté existe et n’a pas de faille grave connue. Seuls son nom et sa version sont envoyés à npm, PyPI et OSV.dev.']),
             area('command', 'Commande de test', repo.test?.command, 'npm test'),
             area('checks', 'Contrôles CI exigés pour le merge · un nom par ligne', (repo.test?.checks || []).join('\n'), 'test\nlint')
           ],
@@ -804,6 +806,15 @@ function openForm(action: string, id?: string) {
         [h('ul', { class: 'review-lines' }, check.findings.map(item => h('li', null, [h('code', null, [item.path + ':' + item.line]), ' ' + item.kind]))),
           h('input', { type: 'hidden', name: 'check', value: check.date })],
         { action: 'taskAllowSecrets', id, submit: 'Confirmer et continuer' });
+      break;
+    }
+    case 'task-allow-dependencies': {
+      const check = items('tasks').find(item => item.id === id)?.dependencyCheck;
+      if (check?.state !== 'found') return;
+      show('Accepter ces dépendances ?', 'Vérifie chaque paquet avant de confirmer : il sera installé pour lancer les tests. Ces points ne seront plus signalés dans ce dépôt pour les mêmes versions.',
+        [h('ul', { class: 'review-lines' }, check.findings.map(item => h('li', null, [h('code', null, [item.name + (item.version ? ' ' + item.version : '')]), ' ' + item.detail]))),
+          h('input', { type: 'hidden', name: 'check', value: check.date })],
+        { action: 'taskAllowDependencies', id, submit: 'Accepter et continuer' });
       break;
     }
     case 'task-review-direct': {

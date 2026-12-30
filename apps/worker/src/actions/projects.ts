@@ -192,7 +192,11 @@ export function projectsActions({ serverMode, clean, required, commit, belongs, 
       if (mode === 'container' && (Boolean(image) !== Boolean(command) || (image && !/^[a-zA-Z0-9][a-zA-Z0-9._/@:-]*$/.test(image)))) {
         throw new Error('Renseigne une image de conteneur valide et une commande, ou laisse les deux champs vides.');
       }
-      commit(next => { belongs(next.repos, id, projectId)!.test = { mode, image, command, checks, ...(install ? { install } : {}), ...extra }; });
+      commit(next => {
+        const repo = belongs(next.repos, id, projectId)!;
+        repo.test = { mode, image, command, checks, ...(install ? { install } : {}), ...extra };
+        if (input.dependencyCheck) repo.dependencyCheck = input.dependencyCheck === 'off' ? 'off' : undefined;
+      });
     },
     async diagnostics({ reply }: ActionContext) {
       return reply(200, { results: await diagnostics() });

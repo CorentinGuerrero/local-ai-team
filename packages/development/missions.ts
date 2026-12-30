@@ -1,7 +1,8 @@
-import type { ActionInput, Agent, IssueRef, ObjectiveLaunch, Patch, Project, Repo, ReviewResult, SecretCheck, Services, State, Task, TestResult } from '../core/types.js';
+import type { ActionInput, Agent, DependencyCheck, IssueRef, ObjectiveLaunch, Patch, Project, Repo, ReviewResult, SecretCheck, Services, State, Task, TestResult } from '../core/types.js';
 import { mergeMemoryUse } from '../core/memory-use.js';
 import { asError, errorMessage } from '../core/errors.js';
 import { executeSteps, reviewDecision } from '../missions/lifecycle.js';
+import { checkDependencies, describeDependencies } from './dependencies.js';
 import { checkSecrets, describeSecrets } from './secrets.js';
 import { canPublishUpdate } from './security-updates.js';
 import { deliverLocally } from './local-repo.js';
@@ -60,8 +61,8 @@ interface MissionRun {
   containerOnly: boolean;
   // Set by testStep and reviewStep.
   tests: TestReport[];
-  /** A possible secret was found: the tech lead is not called on a proposal that has to change. */
-  leaking: boolean;
+  /** Why the proposal has to change before a review is worth its cost: a possible secret, or a package to replace. */
+  held: string;
   pullFirst: boolean;
   opened: { url?: string; blocked?: boolean } | null;
   previousApproval: Task['review'] | null;
@@ -189,7 +190,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       }
       task.order = nextQueueOrder(next);
       if (previous) Object.assign(next.tasks.find(item => item.id === task.id)!, { ...task, error: null, review: task.retryTests ? previous.review : null,
-        patches: previous.patches || [], pull: null, tests: [], candidate: null, secretCheck: null });
+        patches: previous.patches || [], pull: null, tests: [], candidate: null, secretCheck: null, dependencyCheck: null });
       else next.tasks.unshift(task);
       if (original) {
         const patch = original.patches![0];
@@ -496,10 +497,33 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       output: describeSecrets(check.findings.filter(item => item.repo === patch.id)) }));
   }
 
+  // A strictly local mission never names its packages to a public service.
+  const searchDependencies = (task: Task, patches: Patch[]) => {
+    const repo = (id: string) => getState().repos.find(item => item.id === id);
+    return checkDependencies(patches, { allowed: id => repo(id)?.allowedDependencies || [],
+      online: id => repo(id)?.dependencyCheck !== 'off' && !(task.confidential && !task.externalSecurity) });
+  };
+  function dependencyReports(check: DependencyCheck, patches: Patch[]): TestReport[] {
+    return patches.map(patch => {
+      const findings = check.findings.filter(item => item.repo === patch.id);
+      const report = { repo: patch.name, sha: patch.sha, source: 'dependencies' };
+      if (check.state === 'failed') return { ...report, state: 'failed', infrastructure: true, output: check.error,
+        note: 'Le contrôle des dépendances n’a pas abouti : elles n’ont pas été installées et les tests n’ont pas été lancés.' };
+      if (!findings.length) return { ...report, state: 'skipped', note: 'Tests non lancés : une dépendance d’un autre dépôt de la mission est à corriger.' };
+      return { ...report, state: 'failed', output: describeDependencies(findings),
+        note: 'Dépendance à corriger avant de l’installer : les tests n’ont pas été lancés. Vérifie le nom et la version, prends une version corrigée ou un autre paquet connu, ou fais sans. Mets aussi le fichier de verrouillage à jour s’il existe.' };
+    });
+  }
+
   async function testStep(run: MissionRun) {
     const { task, project, repos, patches, containerOnly, resumeReview, canceled } = run;
     const tests = resumeReview ? task.tests!.filter(test => test.source !== 'secrets') : [];
-    for (const patch of resumeReview ? [] : patches) {
+    // Before the tests, since they install what the proposal declares.
+    const dependencyCheck = resumeReview ? task.dependencyCheck : await searchDependencies(task, patches);
+    if (canceled()) return false;
+    const unsafe = !resumeReview && dependencyCheck && dependencyCheck.state !== 'clean';
+    if (unsafe) tests.push(...dependencyReports(dependencyCheck, patches));
+    for (const patch of resumeReview || unsafe ? [] : patches) {
       const configuredRepo = repos.find(repo => repo.id === patch.id);
       const config = configuredRepo?.test?.command ? configuredRepo.test : await detectedTests(project, configuredRepo!, patch);
       tests.push({ repo: patch.name, sha: patch.sha, ...await verifyPatch(patch, config, testDir, { containerOnly }) });
@@ -510,9 +534,9 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     const secretCheck = await searchSecrets(patches);
     if (canceled()) return false;
     tests.push(...secretReports(secretCheck, patches));
-    run.leaking = secretCheck.state === 'found';
+    run.held = secretCheck.state === 'found' ? 'secret possible' : dependencyCheck?.state === 'found' ? 'dépendance à corriger' : '';
     run.reached = 'tested';
-    taskUpdate(task.id, { secretCheck, tests: [...tests], ...(resumeReview ? {} : { step: 'review' }) });
+    taskUpdate(task.id, { secretCheck, dependencyCheck, tests: [...tests], ...(resumeReview ? {} : { step: 'review' }) });
     run.tests = tests;
   }
 
@@ -537,8 +561,8 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     // A review received before a restart is published without asking the tech lead again.
     const saved = run.from === 'publish' && resumeReview ? task.pendingReview : null;
     // Nobody reviews a direct mission: its tests decide, then a person reads the diff.
-    // A proposal holding a possible secret goes back to the developer before costing a review.
-    let result = task.direct || run.leaking ? { verdict: 'ready', comment: '', comments: [], suggestions: [], blockers: [], lessons: [], consulted: [] } as ReviewResult : previousApproval || saved;
+    // A proposal holding a possible secret or an unsafe package goes back to the developer before costing a review.
+    let result = task.direct || run.held ? { verdict: 'ready', comment: '', comments: [], suggestions: [], blockers: [], lessons: [], consulted: [] } as ReviewResult : previousApproval || saved;
     if (!result) {
       // In the workflow, the tech lead is reserved only now: it may be reviewing another developer's mission.
       if (!await reserveReviewer(task, canceled, () => taskUpdate(task.id, { awaitingReview: true }))) return false;
@@ -551,7 +575,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       }
     }
     if (canceled()) return false;
-    taskUpdate(task.id, { step: 'publish', pendingReview: run.leaking ? null : result, ...recordedUse(task, result) });
+    taskUpdate(task.id, { step: 'publish', pendingReview: run.held ? null : result, ...recordedUse(task, result) });
     Object.assign(run, { pullFirst, opened, previousApproval, result });
   }
 
@@ -560,8 +584,8 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     const { task, project, reviewer, developer, repos, plan, patches, tests, checkpoint, resumeReview, restored,
       pullFirst, opened, previousApproval, result, currentTask } = run;
     const pullUrl = opened?.url || null;
-    const unreviewed = task.direct || run.leaking;
-    saveHandoff(task, plan.summary, result, run.leaking);
+    const unreviewed = task.direct || run.held;
+    saveHandoff(task, plan.summary, result, run.held);
     const failedTests = tests.filter(test => test.state === 'failed');
     const status = failedTests.length ? 'changes' : result.verdict;
     // An approval that no passing test backs, local or on GitHub, is not presented as ready to merge.
@@ -596,7 +620,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     if (run.canceled()) return false;
     taskUpdate(task.id, { review: unreviewed ? null : result, status, retryTests, unverified, fixHistory, correctionPause, candidate: randomUUID(), step: null, pendingReview: null,
       loop: paused ? { state: 'paused', date: correctionPause!.date, rounds, limit: maxLoops } : null,
-      ...(previousApproval || run.leaking ? {} : { blockers: trackBlockers(task.blockers, result, failedTests.filter(test => !test.infrastructure)) }),
+      ...(previousApproval || run.held ? {} : { blockers: trackBlockers(task.blockers, result, failedTests.filter(test => !test.infrastructure)) }),
       ...(previousApproval || unreviewed ? {} : { reviewed: patches.map(({ id, sha, base }) => ({ id, sha, base })) }) });
     if (opened?.blocked) {
       commit(next => {
@@ -625,7 +649,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     commit(next => {
       if (!task.confidential) addJournal(next, project.id, { kind: 'mission', agent: developer!.id, title: '« ' + task.title + ' » ' +
         (status === 'ready' ? (unverified ? (task.direct ? 'à vérifier, sans test' : 'validée sans test') : 'prête à valider') : retryTests ? 'en attente des tests' : paused ? 'en pause après ' + rounds + ' boucles' : 'renvoyée en correction') +
-        (previousApproval ? '' : ' (' + developer!.name + (run.leaking ? ', secret possible)' : task.direct ? ', sans revue)' : ' → ' + reviewer.name + ')')), detail: plan.summary.slice(0, 400), repo: repos.length === 1 ? repos[0].id : undefined,
+        (previousApproval ? '' : ' (' + developer!.name + (run.held ? ', ' + run.held + ')' : task.direct ? ', sans revue)' : ' → ' + reviewer.name + ')')), detail: plan.summary.slice(0, 400), repo: repos.length === 1 ? repos[0].id : undefined,
         attention: paused || (status === 'ready' && !task.automatic), path: 'mission/' + project.id + '/' + task.id });
       const source = { origin: task.title, repo: repos.length === 1 ? repos[0].id : undefined, files: patches.flatMap(patch => patch.files || []), missions: [task.id] };
       // Lessons already recorded are not added twice.
@@ -750,9 +774,9 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     }
   }
 
-  function saveHandoff(task: Task, summary: string, result: ReviewResult, leaking = false) {
+  function saveHandoff(task: Task, summary: string, result: ReviewResult, held = '') {
     writeFileSync(join(missionDir, task.id + '-' + task.attempt + '.md'), [
-      '# ' + task.title, summary, '## Revue', leaking ? 'Non lancée : secret possible dans les lignes ajoutées.' : task.direct ? 'Aucune : mission directe.' : result.comment,
+      '# ' + task.title, summary, '## Revue', held ? 'Non lancée : ' + held + '.' : task.direct ? 'Aucune : mission directe.' : result.comment,
     ].filter(Boolean).join('\n\n') + '\n', { mode: 0o600 });
   }
 
@@ -874,6 +898,9 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       const secretCheck = await searchSecrets(patches);
       if (secretCheck.state !== 'clean') throw new Error(secretCheck.state === 'found' ? 'Secret possible dans la correction : ' + describeSecrets(secretCheck.findings)
         : 'La recherche de secrets n’a pas abouti. ' + secretCheck.error);
+      const dependencies = await searchDependencies(task, patches);
+      if (dependencies && dependencies.state !== 'clean') throw new Error(dependencies.state === 'found' ? 'Dépendance à corriger : ' + describeDependencies(dependencies.findings)
+        : 'Le contrôle des dépendances n’a pas abouti. ' + dependencies.error);
       const result = await verifyPatch(patch, repo.test, testDir,
         { containerOnly: developer.cli === 'claude' && usesNativeDevelopment(correction, 1) });
       if (result.state !== 'passed') throw new Error('Les tests de la correction échouent : ' + String(result.note || result.output || result.state).slice(0, 300));
@@ -972,32 +999,36 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     return task.id;
   }
 
-  // A person confirms that the values shown are not secrets. They are remembered for the repository, and
-  // the same revision goes on to its review. Agents are not offered this action.
-  function allowSecrets(project: Project, task: Task, shown: string) {
-    const check = task?.secretCheck;
+  // A person accepts the findings shown. They are remembered for their repositories, and the same revision
+  // goes on: to its tests if they were held back, otherwise to its review. Agents are not offered this action.
+  function allowFindings(project: Project, task: Task, shown: string, { check, list, source, label, title, detail }: { check?: { state: string; date: string; findings: { repo: string; fingerprint: string }[] } | null;
+    list: 'allowedSecrets' | 'allowedDependencies'; source: string; label: string; title: string; detail: string }) {
     if (!task || task.status !== 'changes' || check?.state !== 'found' || !task.patches?.length || (task.publication && !task.publication.early) || isMerged(task)) {
       throw new Error('Cette mission n’attend pas cette confirmation.');
     }
-    if (shown !== check.date) throw new Error('La proposition a changé. Relis les valeurs signalées.');
+    if (shown !== check.date) throw new Error('La proposition a changé. Relis les points signalés.');
+    const untested = Boolean(task.dependencyCheck && task.dependencyCheck.state !== 'clean');
     commit(next => {
       const current = belongs(next.tasks, task.id, task.project)!;
       for (const { repo: id, fingerprint } of check.findings) {
         const repo = belongs(next.repos, id, project.id);
-        if (repo) repo.allowedSecrets = [...new Set([...(repo.allowedSecrets || []), fingerprint])];
+        if (repo) repo[list] = [...new Set([...(repo[list] || []), fingerprint])];
       }
-      Object.assign(current, { status: 'queued', loop: null, correctionPause: null, step: null, resumeFrom: null, pendingReview: null, resumeReview: true, retryTests: false, retryDevelopment: false,
-        ...(current.publication?.early ? { manualPull: true } : {}), secretCheck: null, tests: (current.tests || []).filter(test => test.source !== 'secrets'), error: null, waiting: null, candidate: null, order: nextQueueOrder(next),
-        interventions: (current.interventions || 0) + 1, events: [...(current.events || []), { label: 'Valeurs signalées acceptées', date: now() }] });
-      if (current.automatic) Object.assign(current.automatic, { stage: 'started', detail: 'Valeurs signalées acceptées.' });
-      if (!task.confidential) addJournal(next, project.id, { kind: 'decision', title: 'Valeurs signalées comme secrets acceptées · ' + task.title,
-        detail: describeSecrets(check.findings).slice(0, 400), path: 'mission/' + project.id + '/' + task.id });
+      Object.assign(current, { status: 'queued', loop: null, correctionPause: null, step: null, resumeFrom: null, pendingReview: null, resumeReview: !untested, retryTests: untested, retryDevelopment: false,
+        ...(current.publication?.early ? { manualPull: true } : {}), tests: (current.tests || []).filter(test => test.source !== source), error: null, waiting: null, candidate: null, order: nextQueueOrder(next),
+        interventions: (current.interventions || 0) + 1, events: [...(current.events || []), { label, date: now() }] });
+      if (current.automatic) Object.assign(current.automatic, { stage: 'started', detail: label + '.' });
+      if (!task.confidential) addJournal(next, project.id, { kind: 'decision', title: title + ' · ' + task.title, detail: detail.slice(0, 400), path: 'mission/' + project.id + '/' + task.id });
     });
     drainQueue();
     return task.id;
   }
+  const allowSecrets = (project: Project, task: Task, shown: string) => allowFindings(project, task, shown, { check: task?.secretCheck, list: 'allowedSecrets', source: 'secrets',
+    label: 'Valeurs signalées acceptées', title: 'Valeurs signalées comme secrets acceptées', detail: describeSecrets(task?.secretCheck?.findings || []) });
+  const allowDependencies = (project: Project, task: Task, shown: string) => allowFindings(project, task, shown, { check: task?.dependencyCheck, list: 'allowedDependencies', source: 'dependencies',
+    label: 'Dépendances signalées acceptées', title: 'Dépendances signalées acceptées', detail: describeDependencies(task?.dependencyCheck?.findings || []) });
 
-  return { startTask, reviewDirect, allowSecrets, compareTask, executeTask, sendTask, prepareGithubCorrection, addressReview, requestReview, continueCorrections, newCycle, stopLoop };
+  return { startTask, reviewDirect, allowSecrets, allowDependencies, compareTask, executeTask, sendTask, prepareGithubCorrection, addressReview, requestReview, continueCorrections, newCycle, stopLoop };
 }
 
 export function canCompareTask(task: Task) {

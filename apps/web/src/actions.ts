@@ -951,6 +951,7 @@ export function start(ui: Interface) {
       else if (config.action === 'draftDecision') detail('proposal', config.id);
       else if (config.action === 'taskReviewDirect') toast('Revue demandée');
       else if (config.action === 'taskAllowSecrets') toast('Valeurs acceptées. La mission reprend.');
+      else if (config.action === 'taskAllowDependencies') toast('Dépendances acceptées. La mission reprend.');
       else if (config.action === 'taskCompare') toast(missionToast(result.id, 'tasks'));
       else if (config.action === 'objectiveApprove') location.hash = detailRoute('mission', result.id);
       else if (['postIdea','campaign'].includes(config.action)) { location.hash = 'communication'; toast('Idée notée : le brouillon est en rédaction.'); }
