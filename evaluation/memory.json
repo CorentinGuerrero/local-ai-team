@@ -1,0 +1,6 @@
+[
+  "Les fichiers CSV utilisent le point-virgule comme séparateur, car le service comptable les ouvre dans Excel en français.",
+  "Dans un export CSV, une cellule qui commence par =, +, - ou @ est précédée d’une apostrophe, depuis l’incident d’injection de formules de mars.",
+  "Les montants sont toujours des entiers en centimes, jamais des nombres à virgule.",
+  "Les messages d’erreur sont en français et finissent par un point."
+]
