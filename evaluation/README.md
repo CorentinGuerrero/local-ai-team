@@ -33,3 +33,28 @@ Claude Code 2.1.358, `claude-sonnet-5-5`, un seul essai par tâche. Le mode dire
 - L’agent seul ne connaissait pas les règles du CSV. Avec un fichier `CLAUDE.md` qui les contient, il les aurait peut-être suivies : ce cas n’est pas mesuré.
 - Le tech lead n’a demandé aucune correction : cet essai ne montre pas ce que la revue apporte.
 - Quatre petites tâches faites une fois donnent une tendance, pas une preuve.
+
+## Deuxième essai, 30 décembre 2026
+
+Mêmes tâches, même version de Claude Code et même modèle, un seul essai par tâche, après l’ajout du mode direct et de la conversation unique. L’agent seul n’a pas été relancé : ses chiffres sont ceux du premier essai.
+
+| Tâche | Agent seul (1er essai) | Direct | Équipe |
+| --- | --- | --- | --- |
+| Corriger un bug | Réussi, 8 s | Réussi, 10 s | Réussi, 24 s |
+| Ajouter une route | Réussi, 17 s | Réussi, 13 s | Réussi, 36 s |
+| Réorganiser sans changer le comportement | Réussi, 12 s | Réussi, 13 s | Réussi, 37 s |
+| Export CSV soumis à deux règles du projet | Export correct, **règles non suivies**, 13 s | Réussi, règles suivies, 13 s | Réussi, règles suivies, 27 s |
+
+| Quatre tâches | Agent seul (1er essai) | Direct | Équipe, 1er essai | Équipe, 2e essai |
+| --- | --- | --- | --- | --- |
+| Appels | 4 | 4 | 42 | 34 |
+| Entrée hors cache (tokens) | 23 168 | 19 997 | 194 864 | 52 866 |
+| Entrée lue dans le cache (tokens) | 137 774 | 98 801 | 51 770 | 159 025 |
+| Sortie (tokens) | 6 979 | 4 771 | 11 818 | 10 196 |
+| Coût indiqué par Claude Code | 0,18 $ | 0,11 $ | non relevé | 0,25 $ |
+
+- Le mode direct a suivi les règles du projet pour une consommation proche de celle de l’agent seul. La comparaison n’est pas stricte : l’agent seul lance lui-même les tests, alors que l’application les lance pour le mode direct.
+- L’entrée hors cache de l’équipe a baissé de 73 %. Son premier essai s’était pourtant arrêté avant la fin sur une tâche.
+- Tests ajoutés par les agents : l’agent seul en a écrit pour deux tâches sur quatre, l’équipe pour une, le mode direct pour aucune. Les tests cachés passent, mais le projet n’en garde pas de trace.
+- La revue n’a encore demandé aucune correction : son apport n’est toujours pas démontré. Il faudrait des tâches plus difficiles.
+- Un essai par tâche reste une tendance, pas une preuve.
