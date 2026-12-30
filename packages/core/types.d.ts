@@ -63,6 +63,8 @@ export interface Repo {
   local?: boolean;
   /** Created by Local AI Team: detected tests may run on this machine. */
   created?: boolean;
+  /** Fingerprints of values a person declared harmless. */
+  allowedSecrets?: string[];
   [key: string]: any;
 }
 
@@ -104,6 +106,11 @@ export interface Patch {
 /** Why the worker stopped and what to do, in plain words. */
 export interface WorkerDiagnostic { reason: string; advice: string; detail?: string; seconds: number; attempts: number; retrySeconds?: number }
 
+/** A possible secret in an added line. Its value is never kept, only a fingerprint. */
+export interface SecretFinding { repo: string; path: string; line: number; kind: string; fingerprint: string }
+/** Last search for secrets in a proposal. « failed » means it could not be read completely. */
+export interface SecretCheck { state: 'clean' | 'found' | 'failed'; date: string; findings: SecretFinding[]; error?: string }
+
 export interface TestResult {
   state: 'passed' | 'failed' | 'skipped';
   note?: string;
@@ -132,6 +139,7 @@ export interface Task {
   patches?: Patch[];
   comparison?: { peer: string; original: string; base: string; diff?: { files: number; added: number; removed: number }; seed?: { path: string; sha: string; origin?: string; branch?: string } };
   tests?: (TestResult & { repo?: string; sha?: string; source?: string })[];
+  secretCheck?: SecretCheck | null;
   review?: { verdict: 'ready' | 'changes'; comment: string; comments?: { path?: string; line?: number; body: string }[]; suggestions?: string[] } | null;
   correctionsRequested?: boolean;
   /** Round trips since the current cycle began, and since the mission was created. */
@@ -546,6 +554,7 @@ export interface Services extends CoreServices,
   addressReview(project: Project, task: Task | undefined): string;
   requestReview(project: Project, task: Task | undefined): string;
   reviewDirect(project: Project, task: Task | undefined, reviewer: string): string;
+  allowSecrets(project: Project, task: Task | undefined, shown: string): string;
   continueCorrections(project: Project, task: Task | undefined): string;
   newCycle(project: Project, task: Task | undefined, guidance?: string): string;
   stopLoop(project: Project, task: Task | undefined): void;

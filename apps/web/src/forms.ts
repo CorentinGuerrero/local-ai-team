@@ -797,6 +797,15 @@ function openForm(action: string, id?: string) {
         area('instructions', 'Consignes complémentaires (facultatif)', '', 'Ce qu’il faut privilégier, abandonner ou préciser', 2000),
         { action: 'taskNewCycle', id, submit: 'Lancer un nouveau cycle' });
       break;
+    case 'task-allow-secrets': {
+      const check = items('tasks').find(item => item.id === id)?.secretCheck;
+      if (check?.state !== 'found') return;
+      show('Ce ne sont pas des secrets ?', 'Confirme seulement si ces valeurs peuvent être lues par tous ceux qui ont accès au dépôt. Elles ne seront plus signalées dans ce dépôt, et la mission reprendra sans nouveau développement.',
+        [h('ul', { class: 'review-lines' }, check.findings.map(item => h('li', null, [h('code', null, [item.path + ':' + item.line]), ' ' + item.kind]))),
+          h('input', { type: 'hidden', name: 'check', value: check.date })],
+        { action: 'taskAllowSecrets', id, submit: 'Confirmer et continuer' });
+      break;
+    }
     case 'task-review-direct': {
       const task = items('tasks').find(item => item.id === id);
       if (!task) return;
