@@ -15,7 +15,7 @@ It works with the engines you already use: **Claude Code, Codex, GitHub Copilot*
 ## Why use it
 
 - **A real workflow, not one long chat.** Plan, development, tests, review and corrections are separate steps. A mission resumes at its current step after a restart.
-- **Memory you control.** Agents propose lessons about your project and you accept or reject them. Relevant ones are sent with each mission, and each mission shows what it received.
+- **Memory you control.** Agents propose lessons about your project and you accept or reject them. Relevant ones are sent with each mission. The review then says which ones the change applied, or missed.
 - **One memory for every engine.** Claude Code and Codex sessions you start yourself can read the same memory through MCP.
 - **You keep the last word.** By default, nothing is published without your approval. On GitHub you can allow draft pull requests, or merging once your checks pass.
 - **Local first.** The service, its database and the memory stay on your machine. Prompts and code excerpts go to the engine you choose. With Ollama, the model runs locally too.

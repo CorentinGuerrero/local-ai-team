@@ -29,6 +29,10 @@ function lessonRows(list: Lesson[]) {
         (row?.corrections || 0),
         ' missions avec corrections demandées'
       ]);
+    const useLine = (use?: { followed: number; caught: number }) => use && h('small', { class: 'lesson-use' }, [
+      use.followed && 'Appliquée dans ' + use.followed + (use.followed > 1 ? ' missions' : ' mission'),
+      use.caught && 'Oubli relevé en revue dans ' + use.caught + (use.caught > 1 ? ' missions' : ' mission'),
+    ].filter(Boolean).join(' · '));
     const decision = lesson.decision;
     const replaced = lesson.replacedBy;
     return h('div', { class: 'data-row lesson-row' }, [
@@ -53,7 +57,7 @@ function lessonRows(list: Lesson[]) {
       .map(other => h('small', null, [(other.replacedBy!.merged ? 'Intègre · ' : 'Remplace · '), textValue(other.text)])),
           (lesson.contradicts || []).map(link => h('small', null, ['Contredit · ', textValue(byId.get(link.id)?.text)])),
           duplicates.map(other => h('small', null, ['Quasi-doublon possible · ', textValue(other.text)])),
-          (!pending ? [countLine('Pertinent', counts?.pertinent), countLine('Récent', counts?.recent)] : ''),
+          (!pending ? [useLine(counts?.use), counts?.pertinent.transmissions || counts?.recent.transmissions ? [countLine('Pertinent', counts.pertinent), countLine('Récent', counts.recent)] : h('small', 'Pas encore transmise à une mission')] : ''),
           (!replaced && lesson.review?.stale ? h('small', { class: 'form-error' }, [textValue(staleReason(lesson.review))]) : '')
         ]),
         (replaced ? h('div', { class: 'page-actions' }, [button('Rétablir', 'lesson-restore', '', 'secondary', lesson.id)]) : h('div', { class: 'page-actions' }, [

@@ -135,6 +135,8 @@ export interface Task {
   blockers?: { id: string; text: string; status: string }[];
   loop?: { state: 'paused' | 'stopped'; date?: string; rounds?: number; limit?: number } | null;
   reviewRemarks?: string[];
+  /** Lessons its reviews found applied or missed, one entry per lesson. */
+  memoryUse?: MemoryUse[];
   /** Remarks of past reviews with their file, kept when a new review replaces the previous one. */
   fileRemarks?: FileRemark[];
   /** Multiplies the developer's call timeout after a retry that follows a timeout. */
@@ -405,6 +407,20 @@ export interface ReviewResult {
   blockers: { id: string; status: string; text: string }[];
   lessons: string[];
   consulted: string[];
+  memoryUse?: MemoryUse[];
+}
+
+/** What a review said of a lesson the mission received. */
+export interface MemoryUse {
+  id: string;
+  text: string;
+  /** The change applies the lesson, or goes against it. */
+  status: 'followed' | 'missed';
+  /** An earlier version went against it, and a correction fixed that. */
+  caught?: boolean;
+  path?: string;
+  note: string;
+  date: string;
 }
 
 /** Last review and tests handed to the developer for a correction. */

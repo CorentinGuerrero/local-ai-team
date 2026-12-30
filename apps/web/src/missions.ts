@@ -3,7 +3,7 @@ import type { VNodeChild } from 'vue';
 import { h } from 'vue';
 import { glyph } from './glyph.js';
 import { workspaceRoute, deckPanel, deliversLocally } from './ui.js';
-import { button, chip, hasDev, modulesOf, dateLabel, quotaNote, empty, textValue, isPreview, items, jobAgent, filesPanel, memoryPanel, prose, route, scriptPanel, runLabels, taskLabels, view } from './ui.js';
+import { button, chip, hasDev, modulesOf, dateLabel, quotaNote, empty, textValue, isPreview, items, jobAgent, filesPanel, memoryPanel, memoryUsePanel, prose, route, scriptPanel, runLabels, taskLabels, view } from './ui.js';
 
 type Objective = Record<string, any>;
 type Step = { label: string; date: string };
@@ -398,7 +398,9 @@ function taskDetail(task: Task) {
     })),
     reviewTitle: task.review ? 'Revue du tech lead' : 'Revue du passage précédent',
     review: reviewComment && prose(reviewComment), comments: task.review?.comments || [],
-    comparison: comparisonTable(task), memory: memoryPanel(task.memoryUsed, 'Mémoire transmise aux agents'),
+    comparison: comparisonTable(task),
+    memoryUse: task.review ? memoryUsePanel(task.memoryUse, task.memoryUsed?.lessons?.length) : memoryUsePanel(task.memoryUse),
+    memory: memoryPanel(task.memoryUsed, 'Mémoire transmise aux agents'),
     patches: patches.map(patch => ({
       open: canPublish && (patch.diff || '').length < 6000,
       label: 'Modifications · ' + patch.name + (patch.branch ? ' · branche visée ' + patch.branch : '') + diffSize(patch.diff),

@@ -41,6 +41,7 @@ defineProps<{ task: Mission }>();
       </ul>
     </div>
     <ViewContent v-if="task.comparison" :nodes="task.comparison"/>
+    <ViewContent v-if="task.memoryUse" :nodes="task.memoryUse"/>
     <ViewContent v-if="task.memory" :nodes="task.memory"/>
     <details v-for="(patch, index) in task.patches" :key="index" class="diff" :open="patch.open">
       <summary>{{ patch.label }}</summary>

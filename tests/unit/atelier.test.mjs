@@ -356,7 +356,8 @@ if (args[0] === 'pr' && args[1] === 'list') {
       missionPrompts.find(prompt => prompt.startsWith('Identifie') && prompt.includes('Corrige la proposition existante')),
     ]) {
       assert.ok(prompt);
-      assert.equal(JSON.parse(prompt.split('\n\n').at(-1)).mémoire.leçons[0], scopedLesson);
+      // A review receives numbered lessons, to name those the change applies or misses.
+      assert.equal(JSON.parse(prompt.split('\n\n').at(-1)).mémoire.leçons[0], (prompt.startsWith('Tu relis') ? '[L1] ' : '') + scopedLesson);
     }
     const prReview = JSON.parse(modelCalls.findLast(call => call.prompt.startsWith('Tu relis')).prompt.split('\n\n').at(-1));
     assert.equal(prReview.descriptionPR, 'Ancien échec : npm check');

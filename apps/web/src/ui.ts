@@ -6,7 +6,7 @@ import { markdown } from './markdown.js';
 import { glyph } from './glyph.js';
 
 import { chip, textValue } from './panels.js';
-export { filesPanel, scriptPanel, memoryPanel } from './panels.js';
+export { filesPanel, scriptPanel, memoryPanel, memoryUsePanel } from './panels.js';
 
 // Agent text (results, plans, reviews, replies) is rendered as Markdown; logs and diffs stay monospace.
 const prose = (value: string) => h('div', { class: 'prose' }, markdown(value));
