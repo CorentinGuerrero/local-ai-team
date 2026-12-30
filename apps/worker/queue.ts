@@ -20,7 +20,7 @@ export function createQueue({ leases, getState, commit, belongs, now, reservatio
     const ordered: Job[] = [
       ...state.runs.filter(run => run.status === 'queued').reverse().map((run): Job => ({ item: run, ids: [run.agent], run: true })),
       ...state.tasks.filter(task => task.status === 'queued').reverse().map((task): Job => ({
-        item: task, ids: task.kind === 'pull' ? [task.reviewer] : lazyReviewer(task) ? [task.developer!] : [task.developer!, task.reviewer], run: false,
+        item: task, ids: task.kind === 'pull' ? [task.reviewer] : task.direct || lazyReviewer(task) ? [task.developer!] : [task.developer!, task.reviewer], run: false,
       })),
     ].sort((a, b) => a.item.order - b.item.order);
     for (const id of queuedAt.keys()) if (!ordered.some(job => job.item.id === id)) queuedAt.delete(id);

@@ -797,6 +797,19 @@ function openForm(action: string, id?: string) {
         area('instructions', 'Consignes complémentaires (facultatif)', '', 'Ce qu’il faut privilégier, abandonner ou préciser', 2000),
         { action: 'taskNewCycle', id, submit: 'Lancer un nouveau cycle' });
       break;
+    case 'task-review-direct': {
+      const task = items('tasks').find(item => item.id === id);
+      if (!task) return;
+      const others = items('agents').filter(agent => agent.id !== task.developer && task.repos.every(repo => !agent.repoIds || agent.repoIds.includes(repo)));
+      if (!others.length) {
+        show('Demander une revue', 'Il faut un second agent ayant accès au dépôt.', h('div', { class: 'form-actions wrap' }, [route('agents', 'Gérer les agents')]));
+        return;
+      }
+      show('Demander une revue', 'Le relecteur vérifie les modifications actuelles. S’il demande des corrections, le développeur reprend selon tes réglages.',
+        [select('reviewer', 'Relecteur', others.map(agent => [agent.id, agent.name + ' · ' + agent.role]), (others.find(agent => /lead|qa/i.test(agent.role!)) || others[0]).id)],
+        { action: 'taskReviewDirect', id, submit: 'Lancer la revue' });
+      break;
+    }
     case 'task-compare': {
       const task = items('tasks').find(item => item.id === id);
       if (!task) return;
@@ -833,7 +846,7 @@ function openForm(action: string, id?: string) {
         [
             h('label', null, [
             'Texte publié',
-            h('textarea', { name: 'text', rows: '7', maxlength: '16000', required: true, readonly: Boolean(task.publication), value: textValue(task.publication?.text || (task.kind === 'pull' ? task.review!.comment : [task.summary, task.issue ? 'Closes #' + task.issue.number : '', '### Revue de l’équipe', task.review!.comment].filter(Boolean).join('\n\n'))) })
+            h('textarea', { name: 'text', rows: '7', maxlength: '16000', required: true, readonly: Boolean(task.publication), value: textValue(task.publication?.text || (task.kind === 'pull' ? task.review!.comment : [task.summary, task.issue ? 'Closes #' + task.issue.number : '', task.review ? '### Revue de l’équipe' : '', task.review?.comment].filter(Boolean).join('\n\n'))) })
           ]),
             h('label', { class: 'check-field' }, [
             h('input', { type: 'checkbox', name: 'approved', required: true }),
@@ -1017,13 +1030,15 @@ function openTaskForm(kind: string, id?: string) {
   const agents = items('agents').filter(agent => !source?.confidential || source?.externalSecurity || agent.cli === 'ollama');
   const repos = items('repos');
   const code = kind !== 'pull';
-  if (agents.length < (code ? 2 : 1) || !repos.length || (kind === 'issue' && view.project!.sample)) {
-    show('Configure le projet', source?.confidential ? 'Choisis deux agents et un dépôt. En mode strict, les deux agents doivent utiliser Ollama.' : code ? 'Une mission de code nécessite deux agents et au moins un dépôt. Les issues utilisent un projet réel connecté à GitHub.' : 'Une revue nécessite un agent et un dépôt GitHub associé.',
+  if (!agents.length || (source?.confidential && agents.length < 2) || !repos.length || (kind === 'issue' && view.project!.sample)) {
+    show('Configure le projet', source?.confidential ? 'Choisis deux agents et un dépôt. En mode strict, les deux agents doivent utiliser Ollama.' : code ? 'Une mission de code nécessite au moins un agent et un dépôt. Les issues utilisent un projet réel connecté à GitHub.' : 'Une revue nécessite un agent et un dépôt GitHub associé.',
       h('div', { class: 'form-actions wrap' }, [route('repos', 'Gérer les dépôts'), route('agents', 'Gérer les agents')]));
     return;
   }
   const lead = agents.find(agent => /tech lead/i.test(agent.role!)) || agents.at(-1);
-  const dev = agents.find(agent => agent.id !== lead!.id && /dev/i.test(agent.role!.normalize('NFD').replace(/\p{M}/gu, ''))) ||
+  // Alone, an agent can only take a direct mission; a security fix always goes through a review.
+  const alone = code && agents.length < 2;
+  const dev = alone ? agents[0] : agents.find(agent => agent.id !== lead!.id && /dev/i.test(agent.role!.normalize('NFD').replace(/\p{M}/gu, ''))) ||
     agents.find(agent => agent.id !== lead!.id);
   const allAgents = agents.map(agent => [agent.id, agent.name + ' · ' + agent.role]);
   const selected = h('fieldset', { class: 'task-repos' }, [
@@ -1040,15 +1055,17 @@ function openTaskForm(kind: string, id?: string) {
     ? [
         (kind === 'issue' ? h('div', { class: 'form-grid' }, [repository, field('number', 'Numéro d’issue', '', { type: 'number', placeholder: '42' })]) :
       [field('title', 'Mission', source?.title, { placeholder: 'Ex. Afficher la prochaine séance' }), selected]),
+        (source?.confidential ? '' : select('direct', 'Façon de travailler', [...(alone ? [] : [['off', 'Avec la revue d’un second agent']]), ['on', 'Directe : un seul agent, sans revue']], alone ? 'on' : 'off')),
+        h('p', { class: 'note', 'data-direct-note': '', hidden: !alone }, ['Tu relis toi-même les modifications avant de les intégrer. Codex et Claude Code travaillent en une seule session, dans une copie du dépôt. Claude Code peut techniquement accéder à des fichiers hors de cette copie : réserve ce choix aux dépôts de confiance.']),
         h('div', { class: 'form-grid' }, [
         select('developer', 'Développeur', allAgents, dev!.id),
-        select('reviewer', 'Relecteur', allAgents, lead!.id)
+        modelField('devModel', 'Modèle du développeur', '', 'developer', dev!.id)
       ]),
-        h('div', { class: 'form-grid' }, [
-        modelField('devModel', 'Modèle du développeur', '', 'developer', dev!.id),
+        (alone ? '' : h('div', { class: 'form-grid', 'data-review-fields': '' }, [
+        select('reviewer', 'Relecteur', allAgents, lead!.id),
         modelField('reviewModel', 'Modèle du relecteur', '', 'reviewer', lead!.id)
-      ]),
-        select('autoFix', 'Corrections demandées par le Tech Lead', [['on', 'Automatiques selon la limite du projet'], ['off', 'Attendre mon intervention']], 'on')
+      ])),
+        select('autoFix', 'Corrections après un échec des tests ou une revue', [['on', 'Automatiques selon la limite du projet'], ['off', 'Attendre mon intervention']], 'on')
       ]
     : [
         repository,
@@ -1057,7 +1074,7 @@ function openTaskForm(kind: string, id?: string) {
         modelField('reviewModel', 'Modèle du relecteur', '', 'reviewer', lead!.id)
       ];
   show(kind === 'issue' ? 'Développer depuis une issue' : code ? 'Nouvelle mission de code' : 'Relire une PR GitHub',
-    code ? 'Un agent prépare le changement, les tests configurés tournent, puis le second relit le diff.' : 'L’agent prépare un commentaire sur le commit actuel de la PR.',
+    code ? 'Un agent prépare le changement, puis les tests configurés tournent. Un second agent relit le diff si tu le souhaites.' : 'L’agent prépare un commentaire sur le commit actuel de la PR.',
     [fields, area('instructions', 'Consignes', '', 'Précise les critères ou les points à vérifier.')],
     { action: kind === 'issue' ? 'taskIssue' : 'task', kind, source: source?.id, submit: 'Lancer la mission' });
   if (!code) void loadPullRequests(byId<EditorForm>('action-form'));

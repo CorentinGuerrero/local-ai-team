@@ -6,22 +6,24 @@ import { hasDev } from '../../../../packages/core/project-modules.js';
 //   a pull request link or "PR 12"          → review of that pull request
 //   an issue link, "#12" or "issue 12"      → code mission from the issue
 //   a question, or issues to write           → discussion with the planner, who drafts the issues
+//   « Développer directement »               → code mission of one agent, without plan or review
 //   anything else                            → objective, whose plan follows the project policy
 const questionStart = /^(?:(?:comment|pourquoi|quel(?:le)?s?|qui|où|quand|combien|est-ce|y a-t-il|as-tu|peux-tu m[’']expliquer|explique|c[’']est quoi|que)(?=[\s’'-]|$)|qu[’'])/i;
 // "Crée une issue pour…", "rédige deux issues…": issues to write, not work to start.
 const issueRequest = /\b(?:une|des|deux|trois|quelques|mes|nos)\s+(?:\p{L}+\s+)?issues?\b|\bissues?\s+(?:github|pour|sur|qui)\b/iu;
-export const askIntents = ['auto', 'question', 'objective'];
+export const askIntents = ['auto', 'question', 'objective', 'direct'];
 
-export function classifyRequest(text: string, { dev = true, intent = 'auto' } = {}): { kind: 'pull' | 'issue', number: string, origin: string } | { kind: 'question' | 'objective' } {
+export function classifyRequest(text: string, { dev = true, intent = 'auto' } = {}): { kind: 'pull' | 'issue', number: string, origin: string } | { kind: 'question' | 'objective' | 'direct' } {
   const value = String(text || '').trim();
   if (!dev || intent === 'question') return { kind: 'question' };
   if (intent === 'objective') return { kind: 'objective' };
   const link = /github\.com\/([\w.-]+\/[\w.-]+?)\/(pull|issues)\/(\d{1,10})\b/i.exec(value);
-  if (link) return { kind: link[2].toLowerCase() === 'pull' ? 'pull' : 'issue', number: link[3], origin: link[1] };
-  const pull = /\b(?:PR|pull request)\s*#?(\d{1,10})\b/i.exec(value);
+  if (link && !(intent === 'direct' && link[2].toLowerCase() === 'pull')) return { kind: link[2].toLowerCase() === 'pull' ? 'pull' : 'issue', number: link[3], origin: link[1] };
+  const pull = intent !== 'direct' && /\b(?:PR|pull request)\s*#?(\d{1,10})\b/i.exec(value);
   if (pull) return { kind: 'pull', number: pull[1], origin: '' };
   const issue = /^#(\d{1,10})\b/.exec(value) || /\bissue\s*#?(\d{1,10})\b/i.exec(value);
   if (issue) return { kind: 'issue', number: issue[1], origin: '' };
+  if (intent === 'direct') return { kind: 'direct' };
   if (/\?\s*$/.test(value) || questionStart.test(value) || issueRequest.test(value)) return { kind: 'question' };
   return { kind: 'objective' };
 }
@@ -77,6 +79,15 @@ export function askActions({ required, getState, scopedRepos, belongs, handlers 
         const repo = dev ? requestRepo(usable(member), text) : null;
         const { id } = await call('discussionSend', { ...context, agent: member }, { message: text, repo: repo?.id || '' });
         return reply(200, { kind: 'discussion', id });
+      }
+      if (intent === 'direct') {
+        const reachable = usable(team.developer);
+        const repo = requestRepo(reachable, text, 'origin' in request ? request.origin : '');
+        if (!repo) throw new Error(reachable.length ? 'Aucun dépôt du projet ne correspond à ce lien.' : 'Associe d’abord un dépôt au projet.');
+        const mission = { developer: team.developer.id, direct: 'on' };
+        const { id } = request.kind === 'issue' ? await call('taskIssue', context, { ...mission, repo: repo.id, number: request.number })
+          : await call('task', context, { ...mission, kind: 'code', title: requestTitle(text), instructions: text, ['repo:' + repo.id]: 'on' });
+        return reply(200, { kind: 'mission', id });
       }
       if (!team.developer || !team.reviewer || team.developer.id === team.reviewer.id) {
         throw new Error('Il faut un développeur et un relecteur : ouvre « Préparer le projet » sur l’accueil.');

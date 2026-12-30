@@ -17,6 +17,7 @@ defineProps<{ task: Mission }>();
     <ViewContent v-if="task.timeline" :nodes="task.timeline"/>
     <p v-if="task.progress" class="progress-note" role="status"><span class="pulse"></span>{{ task.progress }}</p>
     <ViewContent v-if="task.pause" :nodes="task.pause"/>
+    <p v-if="task.direct" class="note question">Non relue par un agent : lis les modifications ci-dessous avant de les intégrer, ou demande une revue.</p>
     <p v-if="task.unverified" class="note question">Aucun test n’a vérifié cette proposition. Configure la commande de test, puis relance la mission, ou vérifie toi-même les modifications ci-dessous.</p>
     <p v-if="task.error" class="form-error">{{ task.error }}</p>
     <template v-if="task.recovery">
