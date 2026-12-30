@@ -1,6 +1,6 @@
 import type { ActionContext, ActionInput, Agent, Services } from '../../../../packages/core/types.js';
 import { errorMessage } from '../../../../packages/core/errors.js';
-import { chosenSkills } from '../../../../packages/agents/skills.js';
+import { chosenSkills, roleSkills } from '../../../../packages/agents/skills.js';
 import { catalog, hasDev, workContext, isAssistant } from '../../../../packages/core/project-modules.js';
 import { randomUUID } from 'node:crypto';
 import { runPrompt } from '../../../../packages/agents/runner.js';
@@ -40,7 +40,7 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
       commit(next => {
         if (!next.projects.some(item => item.id === projectId)) throw new Error('Projet introuvable.');
         for (const preset of roles.filter(item => missing(next.agents, item.role))) {
-          next.agents.push({ ...preset, project: projectId, id: randomUUID(), cli: input.cli, model, timeoutMinutes: 15, repoIds: null, developmentMode: 'auto' });
+          next.agents.push({ ...preset, project: projectId, id: randomUUID(), cli: input.cli, model, timeoutMinutes: 15, repoIds: null, developmentMode: 'auto', skills: roleSkills(preset.role) });
           added++;
         }
       });

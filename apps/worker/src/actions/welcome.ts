@@ -2,6 +2,7 @@ import type { ActionContext, Agent, ProjectModule, Services } from '../../../../
 import { randomUUID } from 'node:crypto';
 import { diagnostics } from '../../../../packages/development/diagnostics.js';
 import { parseModules, catalog } from '../../../../packages/core/project-modules.js';
+import { roleSkills } from '../../../../packages/agents/skills.js';
 import { runPrompt } from '../../../../packages/agents/runner.js';
 
 export function welcomeActions({ commit, required, modelName, agentModels, probe = runPrompt, detect = diagnostics }: Pick<Services, 'commit' | 'required' | 'modelName' | 'agentModels'> & { probe?: typeof runPrompt; detect?: typeof diagnostics }) {
@@ -22,7 +23,8 @@ export function welcomeActions({ commit, required, modelName, agentModels, probe
         if (!modules.includes(profile)) throw new Error('Profil absent de ce projet.');
         const capabilities = catalog({ modules:[profile] }).map(item => item.key).filter(key => key !== 'documents');
         return { id:randomUUID(), project:project.id, name:required(name, 'Le nom'), role:required(role, 'Le rôle', 120),
-          cli, model, capabilities, codeMode:profile === 'assistant', instructions:'', repoIds:null, developmentMode:'auto' };
+          cli, model, capabilities, codeMode:profile === 'assistant', instructions:'', repoIds:null, developmentMode:'auto',
+          ...(profile === 'dev' ? { skills:roleSkills(role) } : {}) };
       });
       await probe({ cli, model, timeoutMinutes:1 }, 'Réponds simplement OK.');
       commit(next => {
