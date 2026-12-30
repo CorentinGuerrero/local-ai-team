@@ -2,7 +2,7 @@ import type { VNodeChild } from 'vue';
 type Action = { name: string, label: string, glyph: string, secondary?: boolean };
 type Badge = [string, string];
 type Row = {
-  id: string, title: string, subtitle: string, glyph: string, avatar?: VNodeChild, action?: string,
+  id: string, title: string, subtitle: string, glyph: string, avatar?: string, action?: string,
   href?: string, badge?: Badge, tone?: string, active?: boolean, buttons?: Action[]
 };
 export interface Collection {

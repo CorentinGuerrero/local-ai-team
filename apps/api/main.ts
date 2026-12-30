@@ -4,6 +4,7 @@ import { resolve, join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createAuth } from '../../packages/core/auth.js';
+import { asError } from '../../packages/core/errors.js';
 import { logEvent } from '../../packages/core/log.js';
 import { createVideoReader } from '../../packages/communication/video.js';
 import { acceptsHost, responseHeaders, refusal } from './reads.js';
@@ -90,8 +91,16 @@ const app = await createApi({
   },
 });
 // Behind the development server, the public port and the one listened to differ (scripts/dev.mjs).
-await app.listen(Number(process.env.LOCAL_AI_TEAM_LISTEN_PORT) || port, auth.host);
-console.log('Local AI Team · ' + auth.host + ':' + port);
+const listenPort = Number(process.env.LOCAL_AI_TEAM_LISTEN_PORT) || port;
+try {
+  await app.listen(listenPort, auth.host);
+} catch (error) {
+  if (asError(error).code !== 'EADDRINUSE') throw error;
+  console.error('Local AI Team · le port ' + listenPort + ' est déjà utilisé. Le service tourne peut-être déjà : ouvre http://127.0.0.1:' + listenPort +
+    '. Sinon, choisis un autre port, par exemple « PORT=' + (listenPort + 1) + ' npm start ».');
+  process.exit(1);
+}
+console.log('Local AI Team · ' + (auth.serverMode ? 'à l’écoute sur ' + auth.host + ':' + port : 'ouvre http://127.0.0.1:' + port));
 process.send!({ type: 'ready' });
 const shutdown = () => app.close().finally(() => process.exit(0));
 process.once('disconnect', shutdown);
