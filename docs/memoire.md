@@ -13,6 +13,14 @@ Au démarrage, définis `LOCAL_AI_TEAM_EMBED_MODEL` (par exemple `nomic-embed-te
 
 Chaque analyse, discussion, objectif et mission affiche **Mémoire transmise** : les leçons, sections de notes et entrées du journal reçues par les agents, marquées **Pertinent** quand elles sont retenues par correspondance de mots ou par proximité sémantique, ou **Récent** quand elles complètent le contexte. Une leçon qui s’est propagée à tort se repère ainsi dans les missions qui l’ont reçue.
 
+Une fois la mission relue, **Ce que la mémoire a apporté** distingue ce qui a servi de ce qui a seulement été transmis. Le tech lead cite les leçons que le changement met en jeu :
+
+- **Appliquée** : le changement suit la leçon ;
+- **Oubli relevé** : il va contre elle ;
+- **Oubli corrigé** : une première version allait contre elle, et une correction a suivi.
+
+C’est l’avis du relecteur, pas une preuve que l’agent se serait trompé sans la leçon. Aucun appel n’est ajouté : la revue répond à une question de plus, et seulement si elle a reçu des leçons. **Mémoire** additionne ces résultats par leçon.
+
 Quand une mission touche un fichier, les agents reçoivent aussi les remarques faites en revue sur ce fichier par des missions précédentes. Au premier passage du développeur, quand les fichiers ne sont pas encore connus, les remarques dont le chemin ou le texte ressemble au brief sont proposées. « Transmis parce que… » indique le fichier concerné et la mission d’origine. Ces remarques prennent au plus un quart de la place réservée aux leçons. Une remarque déjà couverte par une leçon active ou écartée n’est pas transmise, ni celles d’une mission confidentielle.
 
 Dans **Mémoire**, chaque leçon validée affiche ses transmissions, les fusions au premier passage et les missions où la revue a demandé des corrections. Une mission compte une fois par leçon, comme **Pertinent** si au moins un passage la marque ainsi, sinon comme **Récent**. Ces chiffres décrivent une corrélation à partir de l’historique disponible. Les missions confidentielles sont exclues du bilan et de la détection des remarques récurrentes.

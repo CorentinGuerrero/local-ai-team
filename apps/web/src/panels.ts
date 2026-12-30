@@ -1,5 +1,5 @@
 import { h } from 'vue';
-import type { ScriptRecord } from '../../../packages/core/types.js';
+import type { MemoryUse, ScriptRecord } from '../../../packages/core/types.js';
 
 export const textValue = (value: unknown) => String(value ?? '');
 export const chip = (text: unknown, style = '') => h('span', { class: 'chip ' + style }, textValue(text));
@@ -44,6 +44,21 @@ function because(item: MemoryItem) {
     : relation === 'mission' ? ['une mission à l’origine de cette leçon a travaillé sur ', file, source && ' · ', source]
     : [relation === 'file' ? 'cette leçon concerne ' : 'cette leçon concerne le même dossier que ', file, source && ' · apprise dans ', source];
   return h('small', { class: 'memory-reason' }, ['Transmis parce que ', ...parts]);
+}
+
+// What the reviews say the memory changed, told apart from what was merely sent.
+export function memoryUsePanel(uses: MemoryUse[] = [], sent = 0) {
+  if (!uses.length) return sent ? h('p', { class: 'note' }, 'Mémoire · la revue n’a relevé aucune leçon mise en jeu par ce changement.') : '';
+  const labels = (use: MemoryUse): [string, string] => use.caught ? ['Oubli corrigé', 'memory-match'] : use.status === 'missed' ? ['Oubli relevé', 'peach'] : ['Appliquée', 'memory-match'];
+  const rank = (use: MemoryUse) => use.status === 'missed' ? 0 : use.caught ? 1 : 2;
+  return h('section', { class: 'memory-use' }, [
+    h('h3', 'Ce que la mémoire a apporté'),
+    h('ul', { class: 'memory-trace' }, [...uses].sort((a, b) => rank(a) - rank(b)).map(use => h('li', { key: use.id }, [chip(...labels(use)), h('div', [
+      h('span', use.text),
+      use.note || use.path ? h('small', { class: 'memory-reason' }, [use.path && h('code', use.path), use.path && use.note ? ' · ' : '', use.note]) : null,
+    ])]))),
+    h('p', { class: 'note' }, 'D’après la revue du tech lead.'),
+  ]);
 }
 
 export function memoryPanel(trace?: Trace, title = 'Mémoire transmise') {

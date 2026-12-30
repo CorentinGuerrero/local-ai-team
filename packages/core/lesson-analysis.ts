@@ -77,6 +77,11 @@ export function lessonOutcomes(tasks: import('./types.js').Task[]) {
       counts.firstPass += Number(Boolean(firstPass));
       counts.corrections += Number(Boolean(corrections));
     }
+    for (const { id, status, caught } of task.memoryUse || []) {
+      if (!results.has(id)) results.set(id, { pertinent: outcomeCounts(), recent: outcomeCounts() });
+      const use = results.get(id).use ??= { followed: 0, caught: 0 };
+      use[status === 'missed' || caught ? 'caught' : 'followed']++;
+    }
   }
   return results;
 }

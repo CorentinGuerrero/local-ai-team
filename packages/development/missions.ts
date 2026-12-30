@@ -1,4 +1,5 @@
 import type { ActionInput, Agent, IssueRef, ObjectiveLaunch, Patch, Project, Repo, ReviewResult, Services, State, Task, TestResult } from '../core/types.js';
+import { mergeMemoryUse } from '../core/memory-use.js';
 import { asError, errorMessage } from '../core/errors.js';
 import { executeSteps, reviewDecision } from '../missions/lifecycle.js';
 import { canPublishUpdate } from './security-updates.js';
@@ -81,6 +82,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     });
     return context;
   }
+  const recordedUse = (task: Task, result: ReviewResult) => result.memoryUse?.length ? { memoryUse: mergeMemoryUse(task.memoryUse, result.memoryUse) } : {};
   function compareTask(project: Project, original: Task, input: ActionInput) {
     if (!canCompareTask(original)) throw new Error('Cette mission ne peut pas être comparée.');
     if (input.developer === original.developer || input.reviewer === original.reviewer) {
@@ -129,6 +131,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       correctionPause: null,
       autoFixUsed: previous?.autoFixUsed || false,
       memoryUsed: previous?.memoryUsed,
+      memoryUse: previous?.memoryUse,
       correctionsRequested: previous?.correctionsRequested,
       reviewRemarks: previous?.reviewRemarks,
       fileRemarks: previous?.fileRemarks,
@@ -308,7 +311,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       const path = await checkoutPull(pull, intakeDir).catch(() => null);
       if (path) temporaryBases.push(path);
       result = await review({ ...brief, pull, tests: evidence, memory: await relatedMemory(pull.files) }, lead, [{ ...pull, path }]);
-      taskUpdate(task.id, { step: 'publish', pendingReview: result });
+      taskUpdate(task.id, { step: 'publish', pendingReview: result, ...recordedUse(task, result) });
     }
     saveHandoff(task, '', result);
     taskUpdate(task.id, { review: result, status: 'ready', step: null, pendingReview: null });
@@ -522,7 +525,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
       }
     }
     if (canceled()) return false;
-    taskUpdate(task.id, { step: 'publish', pendingReview: result });
+    taskUpdate(task.id, { step: 'publish', pendingReview: result, ...recordedUse(task, result) });
     Object.assign(run, { pullFirst, opened, previousApproval, result });
   }
 

@@ -13,7 +13,7 @@ L’outil utilise les moteurs que tu as déjà : **Claude Code, Codex, GitHub Co
 ## Pourquoi l’utiliser
 
 - **Un vrai déroulé, pas une longue discussion.** Plan, développement, tests, revue et corrections sont des étapes séparées. Après un redémarrage, une mission reprend à son étape.
-- **Une mémoire que tu contrôles.** Les agents proposent des leçons sur ton projet, tu les retiens ou tu les écartes. Les plus utiles accompagnent chaque mission, qui affiche ce qu’elle a reçu.
+- **Une mémoire que tu contrôles.** Les agents proposent des leçons sur ton projet, tu les retiens ou tu les écartes. Les plus utiles accompagnent chaque mission. La revue dit ensuite lesquelles le changement a appliquées ou oubliées.
 - **Une seule mémoire pour tous les moteurs.** Les sessions Claude Code et Codex que tu lances toi-même peuvent lire la même mémoire avec MCP.
 - **Tu gardes le dernier mot.** Par défaut, rien n’est publié sans ton accord. Sur GitHub, tu peux autoriser les PR en brouillon, ou la fusion une fois tes contrôles réussis.
 - **Local d’abord.** Le service, sa base et la mémoire restent sur ta machine. Les demandes et les extraits de code partent vers le moteur choisi. Avec Ollama, le modèle aussi tourne en local.
