@@ -1,4 +1,4 @@
-// Compares one agent alone with the team on the same cases. Uses real calls: see README.md.
+// Compares one agent alone, a direct mission and the team on the same cases. Uses real calls: see README.md.
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
@@ -11,15 +11,19 @@ import { parseArgs } from 'node:util';
 import { cases, judge, root } from './judge.mjs';
 
 const { values } = parseArgs({ options: { yes: { type: 'boolean' }, model: { type: 'string', default: 'sonnet' }, 'max-calls': { type: 'string', default: '50' },
-  out: { type: 'string' }, claude: { type: 'string', default: 'claude' }, case: { type: 'string', multiple: true } } });
+  out: { type: 'string' }, claude: { type: 'string', default: 'claude' }, case: { type: 'string', multiple: true }, side: { type: 'string', multiple: true } } });
+// solo: Claude Code alone. direct: one agent of the app, with its memory and tests. team: developer, then tech lead.
+const sides = ['solo', 'direct', 'team'];
 if (!values.yes || !values.out) {
-  console.log('Cette mesure consomme des appels réels à Claude Code.\nnode evaluation/run.mjs --yes --out <dossier> [--model sonnet] [--max-calls 50] [--case 1-bug]');
+  console.log('Cette mesure consomme des appels réels à Claude Code.\nnode evaluation/run.mjs --yes --out <dossier> [--model sonnet] [--max-calls 50] [--case 1-bug] [--side solo|direct|team]');
   process.exit(1);
 }
 const max = Number(values['max-calls']);
 if (!Number.isInteger(max) || max < 1) throw new Error('--max-calls attend un nombre entier positif.');
 const selected = values.case || cases;
 if (selected.some(id => !cases.includes(id))) throw new Error('Cas inconnu. Disponibles : ' + cases.join(', '));
+const wanted = values.side || sides;
+if (wanted.some(side => !sides.includes(side))) throw new Error('Mode inconnu. Disponibles : ' + sides.join(', '));
 const out = resolve(values.out), bin = join(out, 'bin');
 await mkdir(bin, { recursive: true });
 const real = values.claude.includes('/') ? resolve(values.claude) : execFileSync('which', [values.claude], { encoding: 'utf8' }).trim();
@@ -84,7 +88,7 @@ async function solo(id, dir) {
     models: Object.keys(answer.modelUsage || {}) };
 }
 
-async function team(id, dir) {
+async function team(id, dir, direct = false) {
   const { supervise } = await import('../dist/apps/worker/supervisor.js');
   const { openStateStore } = await import('../dist/packages/database/storage.js');
   const data = await mkdtemp(join(tmpdir(), 'lat-eval-data-'));
@@ -117,7 +121,7 @@ async function team(id, dir) {
     const [repo] = mine(before.repos), [developer, reviewer] = ['Camille', 'Sam'].map(name => mine(before.agents).find(agent => agent.name === name).id);
     await act('repoTest', { project: projectId, id: repo.id, mode: 'container', image: 'node:22-alpine', command: 'node --test' });
     for (const text of JSON.parse(await readFile(join(root, 'memory.json'), 'utf8'))) await act('lessonAdd', { project: projectId, text });
-    const mission = await act('task', { project: projectId, kind: 'code', ...await brief(id), developer, reviewer, ['repo:' + repo.id]: 'on' });
+    const mission = await act('task', { project: projectId, kind: 'code', ...await brief(id), developer, ...(direct ? { direct: 'on' } : { reviewer }), ['repo:' + repo.id]: 'on' });
     const limit = Date.now() + 45 * 60_000;
     do {
       await delay(1000);
@@ -131,26 +135,26 @@ async function team(id, dir) {
   const store = openStateStore(data);
   try {
     const saved = store.load(), full = saved.tasks.find(item => item.id === task.id), usage = [...store.usageHistory(), ...(saved.usage || [])];
-    await writeFile(join(out, id + '-team.json'), JSON.stringify({ task: full, usage }, null, 2));
+    await writeFile(join(out, id + (direct ? '-direct.json' : '-team.json')), JSON.stringify({ task: full, usage }, null, 2));
     for (const patch of full.patches || []) {
       if (patch.diff?.trim()) execFileSync('git', ['-C', dir, 'apply', '-'], { input: patch.diff.endsWith('\n') ? patch.diff : patch.diff + '\n' });
     }
     return { status: full.status, error: full.error, corrections: Math.max(0, (full.events || []).filter(event => event.label === 'Revue').length - 1),
-      usage: usageOf(usage), memoryUse: full.memoryUse, models: [values.model] };
+      usage: usageOf(usage.filter(entry => !entry.estimated)), memoryUse: full.memoryUse, models: [values.model] };
   } finally { store.close(); await rm(data, { recursive: true, force: true }); }
 }
 
 const results = [];
 for (const [index, id] of selected.entries()) {
   // The order alternates, so that neither side always runs first.
-  for (const side of index % 2 ? ['team', 'solo'] : ['solo', 'team']) {
+  for (const side of index % 2 ? [...wanted].reverse() : wanted) {
     if (stopped()) { results.push({ id, side, status: 'not-run', reason: stopped() }); continue; }
     const dir = join(out, id + '-' + side);
     await mkdir(dir);
     await project(dir);
     const start = Date.now();
     let result;
-    try { result = await (side === 'solo' ? solo : team)(id, dir); }
+    try { result = await (side === 'solo' ? solo(id, dir) : team(id, dir, side === 'direct')); }
     catch (error) { result = { status: 'error', error: String(error.message).slice(0, 500) }; }
     const seconds = Math.round((Date.now() - start) / 1000);
     results.push({ id, side, ...result, seconds, verdict: await judge(id, dir) });
