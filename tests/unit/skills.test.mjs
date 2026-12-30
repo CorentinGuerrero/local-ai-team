@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { develop } from '../../dist/packages/development/development.js';
-import { agentSkills, chosenSkills, skillCatalog, skillPrompt } from '../../dist/packages/agents/skills.js';
+import { agentSkills, chosenSkills, roleSkills, skillCatalog, skillPrompt } from '../../dist/packages/agents/skills.js';
 
 test('skills are chosen from the catalog and added only at their step', () => {
   assert.deepEqual(chosenSkills({ 'skill:revue-sans-bruit': 'on', 'skill:securite': 'on', 'skill:inconnue': 'on', 'skill:erreurs-silencieuses': 'off' }),
@@ -18,6 +18,10 @@ test('skills are chosen from the catalog and added only at their step', () => {
   assert.match(skillPrompt(lead, 'develop'), /Tests et cas limites/);
   assert.equal(skillPrompt({}, 'review'), '');
   assert.equal(skillPrompt({ skills: ['inconnue'] }, 'develop'), '');
+  // Teams prepared for the user start with the skills of their role, like an agent added by hand.
+  assert.deepEqual(roleSkills('Développeur'), ['tests-et-cas-limites']);
+  assert.deepEqual(roleSkills('Tech Lead'), agentSkills.filter(skill => skill.step === 'review').map(skill => skill.id));
+  assert.deepEqual(roleSkills('Product Manager'), []);
   // The catalog sent to the browser carries no prompt text, and every sheet stays short.
   assert.ok(skillCatalog.every(skill => !('text' in skill)));
   assert.ok(agentSkills.every(skill => skill.text.length < 1200 && !skill.text.includes('—')), 'Fiches courtes, sans tiret cadratin.');

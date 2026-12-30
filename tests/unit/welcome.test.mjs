@@ -16,4 +16,7 @@ test('welcome verifies the engine before creating the project and its custom tea
   assert.equal(state.agents[0].role,'Juridique');
   assert.equal(state.agents[0].project,state.projects[0].id);
   assert.ok(!state.agents[0].capabilities.includes('github'));
+  assert.equal(state.agents[0].skills, undefined);
+  await api.welcome({ ...ctx, input: { ...input, team: [{ profile: 'dev', name: 'Alex', role: 'Développeur' }] } });
+  assert.deepEqual(state.agents[1].skills, ['tests-et-cas-limites']);
 });

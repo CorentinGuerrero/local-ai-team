@@ -54,6 +54,13 @@ export function chosenSkills(input: Record<string, unknown>) {
   return agentSkills.filter(skill => input['skill:' + skill.id] === 'on').map(skill => skill.id);
 }
 
+/** The skills a new agent starts with, as the agent form suggests them for the same role. */
+export function roleSkills(role: string | undefined) {
+  const name = (role || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const step = /lead|revue|relect|qa|review/.test(name) ? 'review' : /dev/.test(name) ? 'develop' : '';
+  return agentSkills.filter(skill => skill.step === step).map(skill => skill.id);
+}
+
 /** The prompt section with the agent's skills for a step, or an empty string. */
 export function skillPrompt(agent: { skills?: string[] } | undefined, step: Skill['step']) {
   const sheets = agentSkills.filter(skill => skill.step === step && agent?.skills?.includes(skill.id));

@@ -629,6 +629,8 @@ if (args[0] === 'pr' && args[1] === 'list') {
     const setupState = await state();
     const members = setupState.agents.filter(item => item.project === onboarding.id);
     assert.deepEqual(members.map(item => item.role).sort(), ['Développeur', 'Tech Lead']);
+    assert.deepEqual(members.find(item => item.role === 'Développeur').skills, ['tests-et-cas-limites']);
+    assert.ok(members.find(item => item.role === 'Tech Lead').skills.includes('securite'));
     const repo = setupState.repos.find(item => item.project === onboarding.id).id;
     const suggestion = await setup('auditSuggestion', { repo });
     const audit = await setup('audit', { ...suggestion, repo, agent: members[1].id });

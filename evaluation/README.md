@@ -55,6 +55,6 @@ Mêmes tâches, même version de Claude Code et même modèle, un seul essai par
 
 - Le mode direct a suivi les règles du projet pour une consommation proche de celle de l’agent seul. La comparaison n’est pas stricte : l’agent seul lance lui-même les tests, alors que l’application les lance pour le mode direct.
 - L’entrée hors cache de l’équipe a baissé de 73 %. Son premier essai s’était pourtant arrêté avant la fin sur une tâche.
-- Tests ajoutés par les agents : l’agent seul en a écrit pour deux tâches sur quatre, l’équipe pour une, le mode direct pour aucune. Les tests cachés passent, mais le projet n’en garde pas de trace.
+- Tests ajoutés par les agents : l’agent seul en a écrit pour deux tâches sur quatre, l’équipe pour une, le mode direct pour aucune. Les tests cachés passent, mais le projet n’en garde pas de trace. Dans ces deux essais, les agents de l’application n’avaient pas les compétences de leur rôle, dont **Tests et cas limites** : l’équipe préparée par défaut ne les recevait pas. C’est corrigé depuis, et pas encore remesuré.
 - La revue n’a encore demandé aucune correction : son apport n’est toujours pas démontré. Il faudrait des tâches plus difficiles.
 - Un essai par tâche reste une tendance, pas une preuve.

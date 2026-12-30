@@ -91,6 +91,8 @@ async function solo(id, dir) {
 async function team(id, dir, direct = false) {
   const { supervise } = await import('../dist/apps/worker/supervisor.js');
   const { openStateStore } = await import('../dist/packages/database/storage.js');
+  const { roleSkills } = await import('../dist/packages/agents/skills.js');
+  const skills = role => Object.fromEntries(roleSkills(role).map(id => ['skill:' + id, 'on']));
   const data = await mkdtemp(join(tmpdir(), 'lat-eval-data-'));
   const socket = createServer().listen(0, '127.0.0.1');
   await once(socket, 'listening');
@@ -115,8 +117,8 @@ async function team(id, dir, direct = false) {
     const { id: projectId } = await act('project', { name: 'Boutique' });
     await act('repo', { project: projectId, name: 'boutique', path: dir });
     // Same presets as « Préparer l’équipe », without its extra connection call.
-    await act('agent', { project: projectId, name: 'Camille', role: 'Développeur', cli: 'claude', model: values.model, timeoutMinutes: '15', developmentMode: 'auto', instructions: 'Implémente les critères, préserve les données et documente les tests exécutés.' });
-    await act('agent', { project: projectId, name: 'Sam', role: 'Tech Lead', cli: 'claude', model: values.model, timeoutMinutes: '15', developmentMode: 'auto', instructions: 'Relis les changements et les tests. Signale les régressions et justifie ton verdict.' });
+    await act('agent', { project: projectId, name: 'Camille', role: 'Développeur', ...skills('Développeur'), cli: 'claude', model: values.model, timeoutMinutes: '15', developmentMode: 'auto', instructions: 'Implémente les critères, préserve les données et documente les tests exécutés.' });
+    await act('agent', { project: projectId, name: 'Sam', role: 'Tech Lead', ...skills('Tech Lead'), cli: 'claude', model: values.model, timeoutMinutes: '15', developmentMode: 'auto', instructions: 'Relis les changements et les tests. Signale les régressions et justifie ton verdict.' });
     const before = await state(), mine = list => list.filter(item => item.project === projectId);
     const [repo] = mine(before.repos), [developer, reviewer] = ['Camille', 'Sam'].map(name => mine(before.agents).find(agent => agent.name === name).id);
     await act('repoTest', { project: projectId, id: repo.id, mode: 'container', image: 'node:22-alpine', command: 'node --test' });
