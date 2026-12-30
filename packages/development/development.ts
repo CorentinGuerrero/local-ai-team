@@ -14,6 +14,7 @@ import { claudeConversation, cliEnvelope, runPrompt } from '../agents/runner.js'
 import { quotaFailure, startUsage } from '../core/usage.js';
 import { command } from '../core/process.js';
 import { localGit, maxFileBytes, maxFiles, prepareRevision, repoBase, validPath } from './git.js';
+import { checkDependencies, dependencyRules, describeDependencies } from './dependencies.js';
 import { verifyPatch } from './containers.js';
 
 const execFileAsync = promisify(execFile);
@@ -277,8 +278,15 @@ async function developWithTools(task: Task, repos: Repo[], developer: Agent, pre
           const edits = currentChanges().filter(item => item.repo === base.id);
           const patches = edits.length ? await prepareRevision(task, { bases: [base], changes: edits }, directory) : [];
           try {
-            const test = await verifyPatch(patches[0] || { path: base.path, sha: base.sha }, config, directory);
-            result = { ...test, output: test.output?.slice(-2400) };
+            // The tests install what the proposal declares, so its packages are checked first.
+            const packages = patches.length ? await checkDependencies(patches, dependencyRules(task, base)) : null;
+            if (packages && packages.state !== 'clean') {
+              result = { state: 'failed', note: 'Tests non lancés. ' + (packages.state === 'found' ? 'Dépendance à corriger avant de l’installer.' : 'Le contrôle des dépendances n’a pas abouti.'),
+                output: packages.state === 'found' ? describeDependencies(packages.findings) : packages.error };
+            } else {
+              const test = await verifyPatch(patches[0] || { path: base.path, sha: base.sha }, config, directory);
+              result = { ...test, output: test.output?.slice(-2400) };
+            }
           } finally {
             await Promise.all(patches.map(patch => rm(patch.path, { recursive: true, force: true })));
           }

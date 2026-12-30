@@ -3,6 +3,7 @@
 // sessions such as Claude Code or Codex in a terminal. It only talks to the local HTTP API, so the
 // service stays the single writer of its state. Reads are free; the only write proposes a lesson,
 // which waits for validation in the interface like the lessons proposed by Local AI Team agents.
+import { createRequire } from 'node:module';
 import { realpathSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -10,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 import { rpcEnvelope, initializeParams, toolParams, projectList, memoryResults, lessonResults } from '../../packages/contracts/mcp.js';
 
+const { version } = createRequire(import.meta.url)('../../../package.json') as { version: string };
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 // LOCAL_AI_TEAM_URL targets a service in server mode; by default the local one.
 function base() {
@@ -123,7 +125,7 @@ export async function handle(message: unknown) {
   if (method === 'initialize') {
     const requested = initializeParams.safeParse(params).data?.protocolVersion ?? '';
     return result({ protocolVersion: versions.includes(requested) ? requested : versions[0], capabilities: { tools: {} },
-      serverInfo: { name: 'local-ai-team', title: 'Local AI Team', version: '0.4.0' },
+      serverInfo: { name: 'local-ai-team', title: 'Local AI Team', version },
       instructions: 'Avant de modifier un projet suivi par Local AI Team, appelle project_memory avec la tâche. Propose une leçon avec propose_lesson quand tu découvres une convention durable.' });
   }
   if (method === 'ping') return result({});

@@ -18,6 +18,14 @@ Par défaut, le service écoute uniquement sur `127.0.0.1`, contrôle strictemen
 - **Contrôle `Host`.** Il est levé en mode serveur. Toutes les routes `/api/*` exigent une session ou le jeton, hormis la connexion, la déconnexion et l’état de session. Les fichiers de l’interface sont publics.
 - **Un seul utilisateur.** Il n’y a ni comptes distincts, ni rôles, ni second facteur.
 
+## Contrôles avant publication
+
+- **Secrets.** Les lignes ajoutées par une mission sont fouillées avant toute publication. Seuls le fichier, la ligne, le type et une empreinte SHA-256 de la valeur sont conservés, pas la valeur elle-même. La recherche reconnaît des formats courants : elle réduit le risque, elle ne le supprime pas.
+- **Dépendances.** Le nom et la version des paquets ajoutés ou modifiés sont envoyés à npm ou PyPI, et à OSV.dev, sans aucune autre donnée du projet. Ce contrôle se coupe par dépôt dans **Tests et CI**. Une mission confidentielle strictement locale n’envoie rien.
+- **Portée.** Ces contrôles protègent d’une erreur d’agent. Ils ne détectent ni les failles du code, ni un paquet malveillant encore inconnu.
+
+Le détail est dans [Développement et autonomie](docs/workflow.md#recherche-de-secrets).
+
 ## Code mode
 
 En code mode ([packages/agents/sandbox.ts](packages/agents/sandbox.ts)), un agent fait exécuter au service un script qu’il a écrit. Le script est traité comme du code hostile.

@@ -15,8 +15,10 @@ L’outil utilise les moteurs que tu as déjà : **Claude Code, Codex, GitHub Co
 - **Un vrai déroulé, pas une longue discussion.** Plan, développement, tests, revue et corrections sont des étapes séparées. Après un redémarrage, une mission reprend à son étape.
 - **Une mémoire que tu contrôles.** Les agents proposent des leçons sur ton projet, tu les retiens ou tu les écartes. Les plus utiles accompagnent chaque mission. La revue dit ensuite lesquelles le changement a appliquées ou oubliées.
 - **Une seule mémoire pour tous les moteurs.** Les sessions Claude Code et Codex que tu lances toi-même peuvent lire la même mémoire avec MCP.
+- **L’effort adapté au changement.** Confie une petite modification directement à un seul agent, ou à toute l’équipe quand un plan et une revue en valent la peine.
+- **Des contrôles sans token.** Avant toute publication, les lignes ajoutées sont fouillées à la recherche de clés et de mots de passe. Les paquets ajoutés doivent exister et n’avoir aucune faille grave connue. Un contrôle qui n’aboutit pas ne compte jamais comme un succès.
 - **Tu gardes le dernier mot.** Par défaut, rien n’est publié sans ton accord. Sur GitHub, tu peux autoriser les PR en brouillon, ou la fusion une fois tes contrôles réussis.
-- **Local d’abord.** Le service, sa base et la mémoire restent sur ta machine. Les demandes et les extraits de code partent vers le moteur choisi. Avec Ollama, le modèle aussi tourne en local.
+- **Local d’abord.** Le service, sa base et la mémoire restent sur ta machine. Les demandes et les extraits de code partent vers le moteur choisi, et le nom des paquets ajoutés vers les registres publics et [OSV.dev](https://osv.dev), ce que tu peux couper. Avec Ollama, le modèle aussi tourne en local.
 
 | Une mission, de la demande au diff | La mémoire du projet |
 | --- | --- |
@@ -55,7 +57,7 @@ Une mission fait plusieurs appels à ton moteur : plan, développement, revue et
 
 ## Bon à savoir
 
-- **Projet jeune.** Il est développé publiquement et change souvent. Sauvegarde tes données avant une mise à jour.
+- **Projet jeune.** Il est développé publiquement et change souvent. Lis les [notes de version](CHANGELOG.md) et sauvegarde tes données avant une mise à jour.
 - **Un seul utilisateur par installation.** Il n’y a ni comptes séparés ni rôles.
 - **L’isolation dépend des réglages.** Les tests tournent dans un conteneur sans réseau, ou directement sur ta machine si tu le choisis. Lis les [notes de sécurité](SECURITY.md) avant d’ouvrir le service sur un réseau.
 - **Priorité au développement et à la mémoire.** Les modules Communication et Assistant (publications, vidéos, mails et agenda) restent disponibles, mais ne sont pas la priorité actuelle.

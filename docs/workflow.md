@@ -98,15 +98,15 @@ La recherche reconnaît les formats courants (GitHub, GitLab, AWS, Google, Slack
 
 ### Contrôle des dépendances
 
-Quand une mission ajoute ou change des paquets npm ou Python, Local AI Team les contrôle avant de les installer pour les tests. Il lit `package.json`, `package-lock.json` et `requirements*.txt`, sans agent ni token.
+Quand une mission ajoute ou change des paquets npm, Python, Rust ou Go, Local AI Team les contrôle avant de les installer pour les tests. Il lit `package.json`, `requirements*.txt`, `pyproject.toml` et les fichiers de verrouillage de npm, pnpm, Yarn, Poetry, uv, Cargo et Go, sans agent ni token.
 
 - **À corriger** : paquet ou version inexistants, paquet signalé comme malveillant, faille connue élevée, critique ou de gravité inconnue. Les tests ne sont pas lancés, le tech lead n’est pas appelé et le développeur reçoit la liste. Les failles faibles ou modérées sont affichées sans bloquer, et une faille déjà présente avant la mise à jour n’est pas reprochée à la mission.
 - **Accepter ces dépendances** : la mission reprend à ses tests, et ces points ne sont plus signalés dans ce dépôt pour les mêmes versions.
 - **Contrôle inachevé** (pas de réseau, service en panne) : jamais un succès. **Relancer les tests** recommence.
 
-Le contrôle envoie le nom et la version des paquets modifiés à npm ou PyPI, puis à [OSV.dev](https://osv.dev). Les paquets d’un registre privé déclaré dans le `.npmrc` du dépôt ou dans `requirements.txt` ne sont pas envoyés. Une mission confidentielle strictement locale n’envoie rien. Pour tout couper, choisis **Non** dans **Dépôts → Tests et CI → Contrôle des dépendances ajoutées**.
+Le contrôle envoie le nom et la version des paquets modifiés à npm ou PyPI, qui disent s’ils existent, et à [OSV.dev](https://osv.dev), qui connaît leurs failles. Pour Rust et Go, seul OSV.dev est interrogé. Les paquets d’un registre privé déclaré dans le `.npmrc` du dépôt ou dans `requirements.txt` ne sont pas envoyés, ni les modules Go du même propriétaire que le projet. Une mission confidentielle strictement locale n’envoie rien. Pour tout couper, choisis **Non** dans **Dépôts → Tests et CI → Contrôle des dépendances ajoutées**.
 
-Les autres fichiers (`yarn.lock`, `pnpm-lock.yaml`, `pyproject.toml`, Go, Rust, Java, Ruby, PHP) ne sont pas lus : la mission les affiche comme **non contrôlés**. Le contrôle ne dit pas si un paquet qui existe est digne de confiance, et n’examine pas les dépendances inchangées. En mode **Outil par outil**, un agent peut lancer les tests, donc installer des paquets, pendant son développement, avant ce contrôle.
+Les autres fichiers (Java, Ruby, PHP, Bun, Pipenv, PDM) ne sont pas lus : la mission les affiche comme **non contrôlés**. Le contrôle ne dit pas si un paquet qui existe est digne de confiance, et n’examine pas les dépendances inchangées. En mode **Outil par outil**, il passe aussi avant chaque test demandé par l’agent.
 
 ### Plusieurs développeurs
 

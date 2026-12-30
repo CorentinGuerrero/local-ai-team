@@ -1,14 +1,14 @@
 // Checks the packages a proposal adds or changes, before they are installed: they must exist, and carry no
 // known serious vulnerability. No agent and no token. Only public package names and versions leave the machine,
 // to the registry npm or pip would ask anyway and to OSV.dev, the open vulnerability database.
-import type { DependencyCheck, DependencyFinding, Patch } from '../core/types.js';
+import type { DependencyCheck, DependencyFinding, Patch, Repo, Task } from '../core/types.js';
 import { errorMessage } from '../core/errors.js';
 import { createHash } from 'node:crypto';
 import { localGit } from './git.js';
 
-type Ecosystem = 'npm' | 'PyPI';
+type Ecosystem = 'npm' | 'PyPI' | 'Go' | 'crates.io';
 type Fetcher = typeof fetch;
-interface Direct { ecosystem: Ecosystem; file: string; name: string; spec: string; locked?: string; before: string[] }
+interface Direct { ecosystem: Ecosystem; file: string; name: string; spec: string; locked?: string; before: string[]; lockedElsewhere?: boolean }
 interface Installed { ecosystem: Ecosystem; file: string; name: string; version: string; before: string[] }
 interface Changes { direct: Direct[]; installed: Installed[]; unverified: string[]; touched: boolean }
 interface Vulnerability { id: string; summary?: string; details?: string; aliases?: string[]; withdrawn?: string;
@@ -17,8 +17,8 @@ interface Vulnerability { id: string; summary?: string; details?: string; aliase
 const npmRegistry = 'https://registry.npmjs.org/';
 const ignored = /(^|\/)(?:node_modules|fixtures?|__fixtures__)\//;
 const requirementsFile = /(^|\/)requirements(?:[-_.][\w-]+)?\.txt$/;
-const lockFile = /(^|\/)(?:package-lock|npm-shrinkwrap)\.json$/;
-const unread = /(^|\/)(?:yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|pyproject\.toml|poetry\.lock|uv\.lock|pdm\.lock|Pipfile(?:\.lock)?|pom\.xml|build\.gradle(?:\.kts)?|libs\.versions\.toml|go\.(?:mod|sum)|Cargo\.(?:toml|lock)|Gemfile(?:\.lock)?|composer\.(?:json|lock))$/;
+const lockFile = /(^|\/)(?:(?:package-lock|npm-shrinkwrap)\.json|pnpm-lock\.yaml|yarn\.lock|poetry\.lock|uv\.lock|Cargo\.lock|go\.mod)$/;
+const unread = /(^|\/)(?:bun\.lockb?|pdm\.lock|Pipfile(?:\.lock)?|pom\.xml|build\.gradle(?:\.kts)?|libs\.versions\.toml|go\.sum|Cargo\.toml|Gemfile(?:\.lock)?|composer\.(?:json|lock))$/;
 const npmName = /^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/i;
 const folder = (path: string) => path.slice(0, path.lastIndexOf('/') + 1);
 const parse = (text: string) => { try { return JSON.parse(text) as Record<string, any>; } catch { return null; } };
@@ -63,6 +63,98 @@ function lockedPackages(lock: Record<string, any> | null) {
   return packages;
 }
 
+interface Locked { ecosystem: Ecosystem; name: string; version: string; public: boolean }
+
+/** Packages of a lock file, or null when its format is not recognized. */
+export function readLock(file: string, text: string): Locked[] | null {
+  const name = file.split('/').pop()!;
+  if (name.endsWith('.json')) {
+    const lock = parse(text);
+    return lock?.packages ? [...lockedPackages(lock).values()].map(item => ({ ecosystem: 'npm', ...item })) : null;
+  }
+  const lines = text.split(/\r?\n/);
+  if (name === 'pnpm-lock.yaml') {
+    if (!/^lockfileVersion:/m.test(text)) return null;
+    const found: Locked[] = [];
+    // Recent versions write two documents in the file, each with its packages.
+    let inside = false;
+    for (const line of lines) {
+      if (/^\S/.test(line)) inside = /^packages:/.test(line);
+      if (!inside) continue;
+      const entry = /^ {2}['"]?\/?((?:@[^/@\s'"]+\/)?[^/@\s'"]+)[@/](\d[^\s'"():_]*)/.exec(line);
+      if (entry) found.push({ ecosystem: 'npm', name: entry[1], version: entry[2], public: true });
+      else if (/^ {2}\S/.test(line)) found.push({ ecosystem: 'npm', name: line.trim().replace(/['":]+$/g, '').slice(0, 80), version: '', public: false });
+    }
+    return found;
+  }
+  if (name === 'yarn.lock') {
+    return text.split(/\r?\n(?=\S)/).flatMap((block): Locked[] => {
+      const version = /^ {2}version:? "?([^"\s]+)"?/m.exec(block)?.[1];
+      const header = /^"?((?:@[^/@\s]+\/)?[^/@\s"]+)@/.exec(block)?.[1];
+      if (!version || !header) return [];
+      const berry = /^ {2}resolution: "((?:@[^/@\s]+\/)?[^/@\s"]+)@([a-z]+):/m.exec(block);
+      if (berry) return berry[2] === 'workspace' ? [] : [{ ecosystem: 'npm', name: berry[1], version, public: berry[2] === 'npm' }];
+      const source = /^ {2}resolved "https:\/\/registry\.(?:yarnpkg\.com|npmjs\.org)\/((?:@[^/]+(?:\/|%2f))?[^/]+)\/-\//mi.exec(block)?.[1];
+      return [{ ecosystem: 'npm', name: source ? decodeURIComponent(source) : header, version, public: Boolean(source) }];
+    });
+  }
+  if (name === 'go.mod') {
+    const own = /^module\s+(\S+)/m.exec(text)?.[1];
+    if (!own) return null;
+    // Modules of the same owner are likely private, and go.mod does not say so: they are not named outside.
+    const owner = own.split('/').slice(0, 2).join('/');
+    return [...text.matchAll(/^(?:require\s+|\s+)([\w.-]+\.[\w-]+\/\S+)\s+v(\d[^\s/]*)/gm)].map(match => ({ ecosystem: 'Go', name: match[1], version: match[2].replace(/\+incompatible$/, ''),
+      public: match[1] !== owner && !match[1].startsWith(owner + '/') }));
+  }
+  if (!/^\[\[package\]\]/m.test(text)) return text.trim() ? null : [];
+  return text.split(/^\[\[package\]\]/m).slice(1).flatMap((block): Locked[] => {
+    const value = (key: string) => new RegExp('^' + key + '\\s*=\\s*"([^"]+)"', 'm').exec(block)?.[1];
+    const [label, version] = [value('name'), value('version')];
+    if (!label || !version) return [];
+    if (name === 'Cargo.lock') {
+      const source = value('source');
+      return source ? [{ ecosystem: 'crates.io', name: label, version, public: source === 'registry+https://github.com/rust-lang/crates.io-index' }] : [];
+    }
+    if (name === 'uv.lock') {
+      if (/^source\s*=\s*\{\s*(?:virtual|editable|directory)/m.test(block)) return [];
+      return [{ ecosystem: 'PyPI', name: label, version, public: /^source\s*=\s*\{\s*registry\s*=\s*"https:\/\/pypi\.org\//m.test(block) }];
+    }
+    return [{ ecosystem: 'PyPI', name: label, version, public: !/^\[package\.source\]/m.test(block) }];
+  });
+}
+
+/** Dependencies of a pyproject.toml, written like the lines of a requirements file. */
+export function pyprojectRequirements(text: string) {
+  const lines: string[] = [];
+  let section = '', open = false;
+  const quoted = (line: string) => { for (const match of line.matchAll(/"([^"]+)"|'([^']+)'/g)) lines.push(match[1] || match[2]); };
+  for (const line of text.split(/\r?\n/)) {
+    if (open) {
+      quoted(line.replace(/(^|\s)#.*$/, ''));
+      if (/^\s*\]|\]\s*(?:#.*)?$/.test(line)) open = false;
+      continue;
+    }
+    const heading = /^\s*\[+([^\]]+)\]+/.exec(line);
+    if (heading) {
+      section = heading[1].trim();
+      if (/^tool\.(?:uv\.index|poetry\.source)$/.test(section)) lines.push('--index-url privé');
+      continue;
+    }
+    const entry = /^\s*([\w."'-]+)\s*=\s*(.*)$/.exec(line);
+    if (!entry) continue;
+    const list = section === 'project' ? entry[1] === 'dependencies' : ['project.optional-dependencies', 'dependency-groups'].includes(section);
+    if (list && entry[2].startsWith('[')) {
+      quoted(entry[2]);
+      open = !/\]\s*(?:#.*)?$/.test(entry[2]);
+    } else if (/^tool\.poetry\.(?:group\.[\w-]+\.|dev-)?dependencies$/.test(section) && entry[1] !== 'python') {
+      const spec = /^["']([^"']*)["']/.exec(entry[2])?.[1] ?? /\bversion\s*=\s*["']([^"']*)["']/.exec(entry[2])?.[1];
+      // Poetry writes an exact version without a sign.
+      lines.push(spec === undefined ? entry[1] + ' @ autre' : entry[1] + (/^\d[\w.]*$/.test(spec) ? '==' + spec : spec === '*' ? '' : ' ' + spec));
+    }
+  }
+  return lines.join('\n');
+}
+
 function requirements(text: string) {
   const found = new Map<string, string>();
   let privateIndex = false;
@@ -74,7 +166,7 @@ function requirements(text: string) {
     if (line.startsWith('-')) { if (/^(?:-e|--editable)\b/.test(line)) unread.push('un paquet éditable'); continue; }
     const match = /^([A-Za-z0-9][\w.-]*)\s*(?:\[[^\]]*\])?\s*([^;@]*)(@)?/.exec(line);
     if (!match || match[3] || /[:/]/.test(match[2])) { unread.push(match?.[1] || 'une ligne'); continue; }
-    found.set(match[1].toLowerCase().replace(/[-_.]+/g, '-'), match[2].replace(/\s+--.*$/, '').replace(/\s+/g, ''));
+    found.set(match[1].toLowerCase().replace(/[-_.]+/g, '-'), match[2].replace(/\s+--.*$/, '').replace(/[\s()]+/g, ''));
   }
   return { found, privateIndex, unread };
 }
@@ -84,7 +176,7 @@ export async function dependencyChanges(patch: Patch): Promise<Changes> {
   const changes: Changes = { direct: [], installed: [], unverified: [], touched: false };
   const list = async (sha: string) => new Set((await localGit(patch.path, ['ls-tree', '-r', '-z', '--name-only', sha], { maxBytes: 64_000_000 })).split('\0').filter(Boolean));
   const touched = (patch.files as string[]).filter(path => !ignored.test(path) &&
-    (/(^|\/)package\.json$/.test(path) || lockFile.test(path) || requirementsFile.test(path) || unread.test(path)));
+    (/(^|\/)package\.json$/.test(path) || lockFile.test(path) || requirementsFile.test(path) || /(^|\/)pyproject\.toml$/.test(path) || unread.test(path)));
   if (!touched.length) return changes;
   const [before, after] = await Promise.all([list(patch.base), list(patch.sha)]);
   const read = (sha: string, names: Set<string>, path: string) => names.has(path) ? localGit(patch.path, ['show', sha + ':' + path], { maxBytes: 60_000_000 }) : Promise.resolve('');
@@ -107,11 +199,16 @@ export async function dependencyChanges(patch: Patch): Promise<Changes> {
   for (const file of touched) {
     if (!after.has(file)) continue;
     const [old, text] = await Promise.all([read(patch.base, before, file), read(patch.sha, after, file)]);
+    const beside = (name: string) => folder(file) + name;
+    // These two only repeat, or declare, what the file read next to them already gives.
+    if ((/(^|\/)go\.sum$/.test(file) && after.has(beside('go.mod'))) || (/(^|\/)Cargo\.toml$/.test(file) && touched.includes(beside('Cargo.lock')))) continue;
     if (unread.test(file)) {
       changes.touched = true;
       changes.unverified.push(file);
-    } else if (requirementsFile.test(file)) {
-      const [previous, current] = [requirements(old), requirements(text)];
+    } else if (requirementsFile.test(file) || file.endsWith('pyproject.toml')) {
+      const toml = file.endsWith('.toml');
+      const [previous, current] = [old, text].map(content => requirements(toml ? pyprojectRequirements(content) : content));
+      const lockedElsewhere = toml && ['poetry.lock', 'uv.lock'].some(name => touched.includes(beside(name)));
       const updated = [...current.found].filter(([name, spec]) => previous.found.get(name) !== spec);
       if (updated.length || current.unread.length > previous.unread.length) changes.touched = true;
       changes.unverified.push(...current.unread.filter(item => !previous.unread.includes(item)).map(item => file + ' : ' + item));
@@ -119,23 +216,23 @@ export async function dependencyChanges(patch: Patch): Promise<Changes> {
         if (current.privateIndex) changes.unverified.push(name + ' (index privé)');
         else {
           const pinned = previous.found.get(name)?.match(/^==([\w.!+-]+)$/)?.[1];
-          changes.direct.push({ ecosystem: 'PyPI', file, name, spec, before: pinned ? [pinned] : [] });
+          changes.direct.push({ ecosystem: 'PyPI', file, name, spec, before: pinned ? [pinned] : [], lockedElsewhere });
           if (/^==[\w.!+-]+$/.test(spec)) changes.installed.push({ ecosystem: 'PyPI', file, name, version: spec.slice(2), before: pinned ? [pinned] : [] });
         }
       }
     } else if (lockFile.test(file)) {
-      const [previous, current] = [lockedPackages(parse(old)), parse(text)];
-      if (!current?.packages) { changes.touched = true; changes.unverified.push(file); continue; }
+      const [previous, current] = [readLock(file, old) || [], readLock(file, text)];
+      if (!current) { changes.touched = true; changes.unverified.push(file); continue; }
       const versions = new Map<string, string[]>();
-      for (const { name, version } of previous.values()) versions.set(name, [...(versions.get(name) || []), version]);
+      for (const { name, version } of previous) versions.set(name, [...(versions.get(name) || []), version]);
       const seen = new Set<string>();
-      for (const item of lockedPackages(current).values()) {
+      for (const item of current) {
         const known = versions.get(item.name) || [];
         if (known.includes(item.version) || seen.has(item.name + '@' + item.version)) continue;
         seen.add(item.name + '@' + item.version);
         changes.touched = true;
-        if (!item.public || await privateNpm(folder(file), item.name)) changes.unverified.push(item.name + ' (hors du registre npm public)');
-        else changes.installed.push({ ecosystem: 'npm', file, name: item.name, version: item.version, before: known });
+        if (!item.public || (item.ecosystem === 'npm' && await privateNpm(folder(file), item.name))) changes.unverified.push(item.name + ' (hors des registres publics)');
+        else changes.installed.push({ ecosystem: item.ecosystem, file, name: item.name, version: item.version, before: known });
       }
     } else {
       const manifest = parse(text);
@@ -158,6 +255,8 @@ export async function dependencyChanges(patch: Patch): Promise<Changes> {
           const inner = lockPath && directory.startsWith(folder(lockPath)) ? directory.slice(folder(lockPath).length) : '';
           const entry = locked?.get(inner + 'node_modules/' + alias) || locked?.get('node_modules/' + alias);
           changes.direct.push({ ecosystem: 'npm', file, name, spec, locked: entry?.version,
+            // The version comes from the lock file changed with it, read on its own.
+            lockedElsewhere: ['pnpm-lock.yaml', 'yarn.lock'].some(lock => touched.includes(directory + lock) || touched.includes(lock)),
             before: [...[...(lockedBefore?.values() || [])].filter(item => item.name === name).map(item => item.version), ...(/^\d+\.\d+\.\d+$/.test(previous.get(alias) || '') ? [previous.get(alias)!] : [])] });
         }
       }
@@ -233,7 +332,7 @@ export async function checkDependencies(patches: Patch[], { online = () => true,
       };
       const installed = [...changes.installed];
       const absent = new Set<string>();
-      await inParallel(changes.direct, async ({ ecosystem, file, name, spec, locked, before }) => {
+      await inParallel(changes.direct, async ({ ecosystem, file, name, spec, locked, before, lockedElsewhere }) => {
         const missing = (kind: 'missing' | 'version', detail: string) => {
           absent.add(ecosystem + name);
           add({ file, name, version: locked || spec, kind, detail }, '');
@@ -242,6 +341,7 @@ export async function checkDependencies(patches: Patch[], { online = () => true,
           const found = await ask(fetcher, npmRegistry + name.replace('/', '%2f'), { headers: { accept: 'application/vnd.npm.install-v1+json' } });
           if (!found) return missing('missing', 'n’existe pas sur npm');
           if (!found.versions || typeof found.versions !== 'object') throw new Error('Réponse illisible du registre npm pour ' + name + '.');
+          if (lockedElsewhere) return;
           const tags = found['dist-tags'] || {};
           const version = locked ? (locked in found.versions ? locked : null) : Object.hasOwn(tags, spec) ? tags[spec] : resolveRange(spec, Object.keys(found.versions), tags.latest);
           if (version === null) return missing('version', 'aucune version publiée ne correspond');
@@ -255,7 +355,8 @@ export async function checkDependencies(patches: Patch[], { online = () => true,
           if (pinned) {
             // Asked rather than compared: PyPI knows that 2.0 and 2.0.0 are the same version.
             if (!await ask(fetcher, 'https://pypi.org/pypi/' + name + '/' + encodeURIComponent(pinned) + '/json')) missing('version', 'version absente de PyPI');
-          } else if (/^(?:>=?[\w.]+)?$/.test(spec)) installed.push({ ecosystem, file, name, version: found.info.version, before });
+          } else if (lockedElsewhere) return;
+          else if (/^(?:>=?[\w.]+)?$/.test(spec)) installed.push({ ecosystem, file, name, version: found.info.version, before });
           else result.unverified.push(name + ' ' + spec + ' (version non déterminée)');
         }
       });
@@ -300,6 +401,12 @@ export async function checkDependencies(patches: Patch[], { online = () => true,
     return { ...result, state: 'failed', findings: [], notes: [], error: errorMessage(error).slice(0, 300) };
   }
 }
+
+/** What a mission may check for a repository: a strictly local one never names its packages to a public service. */
+export const dependencyRules = (task: Task, repo?: Partial<Repo>) => ({
+  online: () => repo?.dependencyCheck !== 'off' && !(task.confidential && !task.externalSecurity),
+  allowed: () => repo?.allowedDependencies || [],
+});
 
 export const describeDependencies = (findings: DependencyFinding[]) => findings.slice(0, 30)
   .map(item => item.file + ' · ' + item.name + (item.version ? ' ' + item.version : '') + ' · ' + item.detail + (item.id ? ' (' + item.id + ')' : '')).join('\n');

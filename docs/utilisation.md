@@ -82,7 +82,7 @@ Le PM sait quels outils sont installés quand il choisit la stack d’un dépôt
 
 ### Compétences des agents
 
-Dans la fenêtre d’un agent, coche ses **compétences** : de courtes fiches de méthode ajoutées à son prompt, seulement à l’étape où elles servent. Un nouvel agent part avec celles de son rôle : celles du développement pour un développeur, celles de la revue pour un tech lead ou un QA. Un agent existant garde son choix.
+Dans la fenêtre d’un agent, coche ses **compétences** : de courtes fiches de méthode ajoutées à son prompt, seulement à l’étape où elles servent. Un nouvel agent part avec celles de son rôle, et **Agents → Ajouter les compétences des rôles** les donne aux agents plus anciens qui n’en ont jamais eu : celles du développement pour un développeur, celles de la revue pour un tech lead ou un QA. Un agent existant garde son choix.
 
 | Étape | Compétence | Ce que l’agent fait en plus |
 | --- | --- | --- |

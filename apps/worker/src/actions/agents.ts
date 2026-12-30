@@ -80,6 +80,13 @@ export function agentsActions({ clean, required, commit, belongs, getState, drai
         else next.agents.push({ id: randomUUID(), ...value } as Agent);
       });
     },
+    // Only the agents that never had a choice: a person may have left every skill unticked on purpose.
+    teamSkills({ reply, projectId }: ActionContext) {
+      const waiting = (agent: Agent) => agent.project === projectId && !agent.skills && roleSkills(agent.role).length > 0;
+      const updated = getState().agents.filter(waiting).length;
+      if (updated) commit(next => { for (const agent of next.agents) if (waiting(agent)) agent.skills = roleSkills(agent.role); });
+      return reply(200, { updated });
+    },
     agentRemove({ project, projectId, id }: ActionContext) {
       if (!belongs(getState().agents, id, projectId)) throw new Error('Agent introuvable.');
       if (getState().runs.some(run => run.project === projectId && run.agent === id && ['queued', 'running'].includes(run.status)) ||

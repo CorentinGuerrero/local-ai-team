@@ -1,6 +1,6 @@
 # Mesure : l’équipe face à un agent seul
 
-Quatre petites tâches sur un dépôt fictif (`project/`), faites selon trois modes, avec la même demande et le même modèle : Claude Code seul (`solo`), une mission directe (`direct`) et l’équipe avec revue (`team`). Des tests cachés (`cases/*/hidden.test.js`), écrits avant et jamais montrés aux agents, jugent le résultat. `memory.json` contient les règles du projet : Claude Code seul ne les reçoit pas.
+Des tâches sur un dépôt fictif (`project/`), faites selon trois modes, avec la même demande et le même modèle : Claude Code seul (`solo`), une mission directe (`direct`) et l’équipe avec revue (`team`). Des tests cachés (`cases/*/hidden.test.js`), écrits avant et jamais montrés aux agents, jugent le résultat. `memory.json` contient les règles du projet : Claude Code seul ne les reçoit pas.
 
 ```bash
 npm run build
@@ -10,6 +10,12 @@ node evaluation/run.mjs --yes --out /tmp/mesure --max-calls 50
 Cette commande **consomme des appels réels** et demande Docker avec l’image `node:22-alpine`. `--max-calls` limite les appels de l’application, missions directes et équipe comprises ; l’agent seul fait une session par tâche. Tout s’arrête si une limite de quota apparaît. `--case 1-bug` choisit une tâche, et `--side direct` un mode.
 
 Le juge est testé sans appel dans `tests/unit/evaluation.test.mjs` : pour chaque tâche, il accepte la variante `good/` et refuse la variante `wrong/`, plausible mais fausse.
+
+Les tâches 5 et 6 sont plus exigeantes : plusieurs règles se croisent, et une réponse plausible en oublie facilement une. Elles servent à voir si la revue relève ce que le développeur a manqué. **Elles n’ont pas encore été mesurées** : les deux essais ci-dessous portent sur les quatre premières.
+
+```bash
+node evaluation/run.mjs --yes --out /tmp/mesure --max-calls 40 --case 5-return --case 6-import
+```
 
 ## Premier essai, 30 décembre 2026
 
