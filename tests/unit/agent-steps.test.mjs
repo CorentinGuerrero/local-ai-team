@@ -119,3 +119,39 @@ cat '${dir}/response-'$count
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('step by step, packages are checked before the tests that would install them', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'local-ai-team-packages-'));
+  const repo = join(dir, 'repo'), bin = join(dir, 'bin'), prompts = join(dir, 'prompts'), ran = join(dir, 'ran');
+  const originalPath = process.env.PATH;
+  t.after(async () => { process.env.PATH = originalPath; await rm(dir, { recursive: true, force: true }); });
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args]);
+  await Promise.all([mkdir(repo), mkdir(bin), mkdir(prompts)]);
+  git('init', '-q', '-b', 'main');
+  await writeFile(join(repo, 'package.json'), '{"dependencies":{}}\n');
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Base');
+  const edit = (before, after) => ({ tool: 'edit', repo: 'repo', path: 'package.json', before, after });
+  const responses = [{ tool: 'read', repo: 'repo', path: 'package.json' }, edit('{}', '{"invented-package":"1.0.0"}'), { tool: 'test', repo: 'repo' },
+    edit('{"invented-package":"1.0.0"}', '{ }'), { tool: 'test', repo: 'repo' }, { tool: 'finish', summary: 'Fait' }];
+  for (const [index, response] of responses.entries()) await writeFile(join(dir, 'response-' + index), JSON.stringify(response));
+  await writeFile(join(bin, 'claude'), `#!/bin/sh
+count=$(ls '${prompts}' | wc -l | tr -d ' ')
+cat > '${prompts}/'$count
+[ -f '${ran}' ] && cp '${ran}' '${ran}-'$count
+cat '${dir}/response-'$count
+`, { mode: 0o700 });
+  await writeFile(join(bin, 'docker'), `#!/bin/sh
+echo "$1" >> '${ran}'
+`, { mode: 0o700 });
+  process.env.PATH = bin + delimiter + originalPath;
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async url => { asked.push(String(url)); return new Response('{}', { status: 404 }); });
+  const { summary } = await develop({ title: 'Modifier' }, [{ path: repo, id: 'repo', name: 'Fixture', test: { mode: 'container', image: 'fixture', command: 'true' } }],
+    { cli: 'claude', agenticDevelopment: true });
+  assert.equal(summary, 'Fait');
+  assert.ok(asked.length && asked.every(url => url.includes('invented-package')));
+  assert.match(await readFile(join(prompts, '3'), 'utf8'), /Tests non lancés\. Dépendance à corriger[\s\S]*invented-package/);
+  const containers = (await readdir(dir)).filter(name => name.startsWith('ran-'));
+  assert.deepEqual(containers, ['ran-5'], 'aucun conteneur avant le retrait du paquet');
+});
