@@ -81,7 +81,7 @@ const developmentModeOptions = [['auto', 'Automatique · recommandé'], ['worksp
 // Agents saved before the modes keep what their two flags did.
 const developmentModeOf = (agent: Partial<Agent>) => agent.developmentMode || (!agent.id ? 'auto' : agent.workspaceDevelopment ? 'workspace' : agent.agenticDevelopment ? 'agentic' : 'files');
 
-const objectiveModes = [['manual', 'Je valide le plan, puis la publication'], ['draft', 'L’équipe exécute le plan et ouvre une PR brouillon']];
+const objectiveModes = [['manual', 'Un seul agent développe, je relis'], ['draft', 'L’équipe planifie, relit et ouvre une PR brouillon']];
 
 function discussionRepoField(agent: Agent) {
   if (!hasDev()) return h('input', { type: 'hidden', name: 'repo', value: '' });
@@ -479,7 +479,7 @@ function openForm(action: string, id?: string) {
             (!isPreview ? h('div', { 'data-dev-mode': '', hidden: !(modules.includes('dev')) }, [
             select('objectiveMode', 'Demandes confiées depuis l’accueil', objectiveModes, data.objectiveMode || 'manual'),
             h('p', { class: 'note' }, [
-              'Le plan reste visible dans l’objectif. Une question de l’équipe ou une modification de la CI demande toujours ta réponse.'
+              'Sur l’accueil, « Avec l’équipe » demande un plan et une revue pour une seule demande. Une question de l’équipe ou une modification de la CI demande toujours ta réponse.'
             ])
           ]) : ''),
             (!data.id && !isPreview ? h('div', { 'data-dev-source': '' }, [
@@ -1075,13 +1075,13 @@ function openTaskForm(kind: string, id?: string) {
     ? [
         (kind === 'issue' ? h('div', { class: 'form-grid' }, [repository, field('number', 'Numéro d’issue', '', { type: 'number', placeholder: '42' })]) :
       [field('title', 'Mission', source?.title, { placeholder: 'Ex. Afficher la prochaine séance' }), selected]),
-        (source?.confidential ? '' : select('direct', 'Façon de travailler', [...(alone ? [] : [['off', 'Avec la revue d’un second agent']]), ['on', 'Directe : un seul agent, sans revue']], alone ? 'on' : 'off')),
-        h('p', { class: 'note', 'data-direct-note': '', hidden: !alone }, ['Tu relis toi-même les modifications avant de les intégrer. Codex et Claude Code travaillent en une seule session, dans une copie du dépôt. Claude Code peut techniquement accéder à des fichiers hors de cette copie : réserve ce choix aux dépôts de confiance.']),
+        (source?.confidential ? '' : select('direct', 'Façon de travailler', [['on', 'Directe : un seul agent, sans revue'], ...(alone ? [] : [['off', 'Avec la revue d’un second agent']])], 'on')),
+        h('p', { class: 'note', 'data-direct-note': '', hidden: Boolean(source?.confidential) }, ['Tu relis toi-même les modifications avant de les intégrer. Pour un changement sensible (paiement, droits d’accès, données), préfère la revue d’un second agent.']),
         h('div', { class: 'form-grid' }, [
         select('developer', 'Développeur', allAgents, dev!.id),
         modelField('devModel', 'Modèle du développeur', '', 'developer', dev!.id)
       ]),
-        (alone ? '' : h('div', { class: 'form-grid', 'data-review-fields': '' }, [
+        (alone ? '' : h('div', { class: 'form-grid', 'data-review-fields': '', hidden: !source?.confidential }, [
         select('reviewer', 'Relecteur', allAgents, lead!.id),
         modelField('reviewModel', 'Modèle du relecteur', '', 'reviewer', lead!.id)
       ])),

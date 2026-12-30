@@ -4,7 +4,7 @@
 
 [Français](README.fr.md) · [Website](https://corentinguerrero.github.io/local-ai-team/) (French) · [Documentation](docs/README.md) (French) · [MIT license](LICENSE)
 
-You describe a change. One agent plans it, another writes it, your tests run, and a different agent reviews the diff. You approve the plan and the result. What the team learns about your code is kept for the next mission.
+You describe a change. An agent writes it, your tests run, and you read the diff. For a sensitive change, a whole team steps in: one agent plans, another writes, a different one reviews. What the team learns about your code is kept for the next mission.
 
 It works with the engines you already use: **Claude Code, Codex, GitHub Copilot** or local models with **Ollama**.
 
@@ -17,7 +17,7 @@ It works with the engines you already use: **Claude Code, Codex, GitHub Copilot*
 - **A real workflow, not one long chat.** Plan, development, tests, review and corrections are separate steps. A mission resumes at its current step after a restart.
 - **Memory you control.** Agents propose lessons about your project and you accept or reject them. Relevant ones are sent with each mission. The review then says which ones the change applied, or missed.
 - **One memory for every engine.** Claude Code and Codex sessions you start yourself can read the same memory through MCP.
-- **The right size for the job.** Ask one agent to develop a small change directly, or the whole team when a plan and a review are worth it.
+- **The right size for the job.** One agent develops by default. Choose the whole team when a plan and a review are worth their cost.
 - **Checks that cost no tokens.** Before anything is published, added lines are searched for passwords and keys. Added packages must exist and have no known serious vulnerability. A check that cannot finish never counts as a success.
 - **You keep the last word.** By default, nothing is published without your approval. On GitHub you can allow draft pull requests, or merging once your checks pass.
 - **Local first.** The service, its database and the memory stay on your machine. Prompts and code excerpts go to the engine you choose, and the names of added packages to the public registries and [OSV.dev](https://osv.dev), which you can turn off. With Ollama, the model runs locally too.
@@ -52,10 +52,9 @@ Try it on a small practice repository before using your own:
 2. In the app, close the welcome window with **Passer** (skip). Click **Créer mon projet** (create my project), keep **Dossier Git existant** (existing Git folder) and paste the path.
 3. Click **Préparer le projet** (prepare the project) and choose your engine. The test command is already detected. Pick **Sur cette machine** (on this machine) if you have no Docker or Podman. A short message is sent to the engine to check it.
 4. In **Que veux-tu faire ?** (what do you want to do?), write: `Afficher « Jour de repos » quand le planning est vide`. It asks for a "rest day" label when the schedule is empty.
-5. Read the plan, then click **Lancer le développement** (start development).
-6. When the mission is ready, read the diff and click **Intégrer dans le dépôt** (add to the repository).
+5. When the mission is ready, read the diff and click **Intégrer dans le dépôt** (add to the repository).
 
-A mission makes several calls to your engine: plan, development, review and possible corrections. They count toward your subscription or API usage. You can set a daily limit per project.
+To see the whole team at work, pick **Avec l’équipe : plan et revue** (with the team: plan and review) next to the field. It makes more calls to your engine: plan, development, review and possible corrections. All calls count toward your subscription or API usage. You can set a daily limit per project.
 
 ## Good to know
 

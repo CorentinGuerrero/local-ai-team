@@ -23,6 +23,11 @@ test('a direct mission uses one native session, unless the agent was set otherwi
   assert.equal(mode('claude', 'agentic'), 'agentic');
   assert.equal(mode('ollama', 'auto'), 'auto');
   assert.equal(mode('claude', 'auto', {}), 'auto');
+  // Tests set to run on the machine are skipped after a native Claude Code session: it works step by step to keep them.
+  const withTests = (cli, test) => singleSession({ singleSession: true }, { cli, developmentMode: 'auto' }, [{ test }]).developmentMode;
+  assert.equal(withTests('claude', { mode: 'local' }), 'auto');
+  assert.equal(withTests('claude', { mode: 'container' }), 'workspace');
+  assert.equal(withTests('codex', { mode: 'local' }), 'workspace');
 });
 
 test('one agent develops, tests decide, and a review can still be asked for', { timeout: 60_000 }, async t => {

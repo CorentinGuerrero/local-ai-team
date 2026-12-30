@@ -9,7 +9,7 @@ const steps = [
   ['users', 'Composer l’équipe', 'Choisis les rôles, les modèles et les consignes.'],
   ['changes', 'Suivre une mission', 'Retrouve les changements, les tests et la revue.'],
 ];
-const intents = [['auto', 'Laisser choisir'], ['question', 'Question'], ['objective', 'Objectif'], ['direct', 'Développer directement']];
+const intents = [['auto', 'Laisser choisir'], ['question', 'Question'], ['objective', 'Avec l’équipe : plan et revue'], ['direct', 'Développer directement']];
 </script>
 <template>
   <section class="studio-cover" :class="{compact: home.compact}">
@@ -36,7 +36,7 @@ const intents = [['auto', 'Laisser choisir'], ['question', 'Question'], ['object
     <textarea id="ask-text" name="text" rows="3" maxlength="6000" required :placeholder="home.ask.placeholder" :value="home.ask.text || ''"></textarea>
     <div class="ask-actions">
       <p class="note" data-ask-hint :hidden="home.ask.dev && home.ask.intent === 'direct'">{{ home.ask.hint }}</p>
-      <p v-if="home.ask.dev" class="note" data-direct-hint :hidden="home.ask.intent !== 'direct'">Un seul agent développe, sans plan ni revue : tu relis les modifications avant de les intégrer. Claude Code est moins isolé dans ce mode ; réserve-le aux dépôts de confiance.</p>
+      <p v-if="home.ask.dev" class="note" data-direct-hint :hidden="home.ask.intent !== 'direct'">Un seul agent développe, sans plan ni revue : tu relis les modifications avant de les intégrer.</p>
       <select v-if="home.ask.dev" name="intent" aria-label="Type de demande">
         <option v-for="[id, label] in intents" :key="id" :value="id" :selected="home.ask.intent === id">{{ label }}</option>
       </select>

@@ -28,6 +28,8 @@ test('a request is routed to a pull request review, an issue mission, a discussi
   for (const [text, expected] of cases) assert.deepEqual(classifyRequest(text), expected, text);
   // The person can force the path, and outside Dev every request is a discussion.
   assert.deepEqual(classifyRequest('Pourquoi pas un mode sombre', { intent: 'objective' }), { kind: 'objective' });
+  assert.deepEqual(classifyRequest('#12', { intent: 'objective' }), { kind: 'issue', number: '12', origin: '' });
+  assert.deepEqual(classifyRequest('Finir ce que l’issue 12 a commencé', { intent: 'objective' }), { kind: 'objective' });
   assert.deepEqual(classifyRequest('Ajoute un mode sombre', { intent: 'question' }), { kind: 'question' });
   assert.deepEqual(classifyRequest('#12', { dev: false }), { kind: 'question' });
 });
@@ -70,13 +72,27 @@ test('the request box launches the action the person would have chosen, with the
   assert.deepEqual(calls.at(-1), { name: 'discussionSend', agent: 'pm', input: { action: 'discussionSend', message: 'Comment marche le cache ?', repo: 'web' } });
   assert.deepEqual(await ask('https://github.com/acme/api/pull/9'), { kind: 'mission', id: 'task-1' });
   assert.deepEqual(calls.at(-1).input, { action: 'task', kind: 'pull', repo: 'api', number: '9', reviewer: 'tl' });
+  // The policy of this project asks for the whole team, unless the person chooses otherwise.
   assert.deepEqual(await ask('#4'), { kind: 'mission', id: 'taskIssue-1' });
   assert.deepEqual(calls.at(-1).input, { action: 'taskIssue', repo: 'web', number: '4', developer: 'dev', reviewer: 'tl' });
   await assert.rejects(ask('https://github.com/other/site/issues/3'), /Aucun dépôt du projet ne correspond/);
   await assert.rejects(ask('  '), /Ta demande est requis/);
-  // Without a reviewer distinct from the developer, the box points to the setup.
+  // By default, one agent develops; the team works when it is asked for.
+  project.objectiveMode = 'manual';
+  assert.deepEqual(await ask('Ajouter un cache dans api'), { kind: 'mission', id: 'task-1' });
+  assert.deepEqual(calls.at(-1).input, { action: 'task', kind: 'code', developer: 'dev', direct: 'on', title: 'Ajouter un cache dans api', instructions: 'Ajouter un cache dans api', 'repo:api': 'on' });
+  await ask('#4');
+  assert.deepEqual(calls.at(-1).input, { action: 'taskIssue', repo: 'web', number: '4', developer: 'dev', direct: 'on' });
+  assert.deepEqual(await ask('Ajouter un cache', 'objective'), { kind: 'objective', id: 'objective-1' });
+  assert.equal(calls.at(-1).input.mode, 'manual');
+  await ask('#4', 'objective');
+  assert.deepEqual(calls.at(-1).input, { action: 'taskIssue', repo: 'web', number: '4', developer: 'dev', reviewer: 'tl' });
+  assert.deepEqual(await ask('https://github.com/acme/api/pull/9'), { kind: 'mission', id: 'task-1' });
+  assert.equal(calls.at(-1).input.kind, 'pull');
+  // Without a reviewer distinct from the developer, the team points to the setup, and one agent can still develop.
   state.agents = [{ id: 'solo', project: 'p', role: 'Développeur' }];
-  await assert.rejects(ask('Ajouter un cache'), /Préparer le projet/);
+  await assert.rejects(ask('Ajouter un cache', 'objective'), /Préparer le projet/);
+  assert.deepEqual(await ask('Ajouter un cache'), { kind: 'mission', id: 'task-1' });
   assert.deepEqual(await ask('Que fait ce dépôt ?'), { kind: 'discussion', id: 'discussionSend-1' });
 });
 

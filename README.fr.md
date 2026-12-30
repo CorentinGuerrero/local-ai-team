@@ -4,7 +4,7 @@
 
 [English](README.md) · [Site](https://corentinguerrero.github.io/local-ai-team/) · [Documentation](docs/README.md) · [Licence MIT](LICENSE)
 
-Tu décris un changement. Un agent prépare le plan, un autre écrit le code, tes tests tournent, puis un agent différent relit le diff. Tu valides le plan et le résultat. Ce que l’équipe apprend sur ton code sert aux missions suivantes.
+Tu décris un changement. Un agent écrit le code, tes tests tournent et tu lis le diff. Pour un changement sensible, toute une équipe intervient : un agent prépare le plan, un autre développe, un agent différent relit. Ce que l’équipe apprend sur ton code sert aux missions suivantes.
 
 L’outil utilise les moteurs que tu as déjà : **Claude Code, Codex, GitHub Copilot** ou des modèles locaux avec **Ollama**.
 
@@ -15,7 +15,7 @@ L’outil utilise les moteurs que tu as déjà : **Claude Code, Codex, GitHub Co
 - **Un vrai déroulé, pas une longue discussion.** Plan, développement, tests, revue et corrections sont des étapes séparées. Après un redémarrage, une mission reprend à son étape.
 - **Une mémoire que tu contrôles.** Les agents proposent des leçons sur ton projet, tu les retiens ou tu les écartes. Les plus utiles accompagnent chaque mission. La revue dit ensuite lesquelles le changement a appliquées ou oubliées.
 - **Une seule mémoire pour tous les moteurs.** Les sessions Claude Code et Codex que tu lances toi-même peuvent lire la même mémoire avec MCP.
-- **L’effort adapté au changement.** Confie une petite modification directement à un seul agent, ou à toute l’équipe quand un plan et une revue en valent la peine.
+- **L’effort adapté au changement.** Un seul agent développe par défaut. Choisis toute l’équipe quand un plan et une revue valent leur coût.
 - **Des contrôles sans token.** Avant toute publication, les lignes ajoutées sont fouillées à la recherche de clés et de mots de passe. Les paquets ajoutés doivent exister et n’avoir aucune faille grave connue. Un contrôle qui n’aboutit pas ne compte jamais comme un succès.
 - **Tu gardes le dernier mot.** Par défaut, rien n’est publié sans ton accord. Sur GitHub, tu peux autoriser les PR en brouillon, ou la fusion une fois tes contrôles réussis.
 - **Local d’abord.** Le service, sa base et la mémoire restent sur ta machine. Les demandes et les extraits de code partent vers le moteur choisi, et le nom des paquets ajoutés vers les registres publics et [OSV.dev](https://osv.dev), ce que tu peux couper. Avec Ollama, le modèle aussi tourne en local.
@@ -50,10 +50,9 @@ Essaie sur un petit dépôt d’exercice avant d’utiliser le tien :
 2. Dans l’application, ferme la fenêtre d’accueil avec **Passer**. Clique sur **Créer mon projet**, garde **Dossier Git existant** et colle le chemin.
 3. Clique sur **Préparer le projet** et choisis ton moteur. La commande de test est déjà détectée. Prends **Sur cette machine** si tu n’as ni Docker ni Podman. Un court message vérifie le moteur.
 4. Dans **Que veux-tu faire ?**, écris : `Afficher « Jour de repos » quand le planning est vide`.
-5. Lis le plan, puis clique sur **Lancer le développement**.
-6. Quand la mission est prête, lis le diff et clique sur **Intégrer dans le dépôt**.
+5. Quand la mission est prête, lis le diff et clique sur **Intégrer dans le dépôt**.
 
-Une mission fait plusieurs appels à ton moteur : plan, développement, revue et corrections éventuelles. Ils comptent dans ton abonnement ou ta consommation d’API. Tu peux fixer un plafond quotidien par projet.
+Pour voir toute l’équipe au travail, choisis **Avec l’équipe : plan et revue** à côté du champ. Elle fait plus d’appels à ton moteur : plan, développement, revue et corrections éventuelles. Tous les appels comptent dans ton abonnement ou ta consommation d’API. Tu peux fixer un plafond quotidien par projet.
 
 ## Bon à savoir
 

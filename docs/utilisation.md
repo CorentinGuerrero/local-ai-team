@@ -19,13 +19,13 @@ L’accueil d’un projet prêt affiche un seul champ de demande. Le service cho
 | Ta demande | Ce qui démarre |
 | --- | --- |
 | Une question (« Pourquoi… », « Comment… », ou une phrase qui finit par « ? ») | Une discussion avec le responsable du plan, dans le contexte du dépôt |
-| `#42`, « issue 42 » ou le lien d’une issue GitHub | Une mission de code depuis cette issue |
+| `#42`, « issue 42 » ou le lien d’une issue GitHub | Une mission de code depuis cette issue, par un seul agent |
 | « PR 12 » ou le lien d’une pull request | La relecture de cette PR |
-| Tout autre texte | Un objectif : le responsable prépare le plan, le développeur livre, un autre agent relit |
+| Tout autre texte | Une mission de code : un seul agent développe, les tests tournent, tu relis |
 
-Le dépôt est celui que nomme le lien ou le texte, sinon le premier du projet. L’équipe est celle que les formulaires proposent par défaut : le Product Manager planifie, le développeur livre, le Tech Lead relit. Le sélecteur à côté du champ force une question ou un objectif. Les formulaires détaillés restent dans **Travaux**, qui regroupe les objectifs et les missions de code.
+Le dépôt est celui que nomme le lien ou le texte, sinon le premier du projet. L’équipe est celle que les formulaires proposent par défaut : le Product Manager planifie, le développeur livre, le Tech Lead relit. Le sélecteur à côté du champ change ce choix. **Avec l’équipe : plan et revue** crée un objectif, ou une mission relue pour une issue : prends-le pour un changement sensible (paiement, droits d’accès, données). Les formulaires détaillés restent dans **Travaux**, qui regroupe les objectifs et les missions de code.
 
-Dans **Réglages du projet**, **Demandes confiées depuis l’accueil** fixe la politique des objectifs : valider le plan avant le développement, ou laisser l’équipe exécuter le plan jusqu’à une PR brouillon. Une question posée par l’équipe dans son plan, ou une modification de la CI, attend toujours ta réponse.
+Dans **Réglages du projet**, **Demandes confiées depuis l’accueil** fixe le choix par défaut : un seul agent développe et tu relis, ou l’équipe planifie, relit et ouvre une PR brouillon. Une question posée par l’équipe dans son plan, ou une modification de la CI, attend toujours ta réponse.
 
 ### À décider
 

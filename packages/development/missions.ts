@@ -283,7 +283,7 @@ export function createMissions({ getState, commit, belongs, now, clean, required
     };
     Object.assign(run, { project, reviewer, developer, repos, brief, relatedMemory,
       lead: { ...reviewer, model: task.reviewerModelUsed },
-      dev: developer && escalatedTimeout(resolveDevelopment(singleSession(task, { ...developer, model: task.developerModelUsed }), repos.length), task.timeoutBoost) });
+      dev: developer && escalatedTimeout(resolveDevelopment(singleSession(task, { ...developer, model: task.developerModelUsed }, repos), repos.length), task.timeoutBoost) });
     const tested = ['test', 'review', 'publish'].includes(from!);
     taskUpdate(task.id, { status: task.kind === 'pull' ? 'reviewing' : tested || task.retryTests || task.resumeReview ? 'testing' : 'building',
       step: from || (task.resumeReview ? 'review' : task.retryTests ? 'test' : 'prepare'), resumeFrom: null,

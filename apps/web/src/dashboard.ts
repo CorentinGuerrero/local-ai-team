@@ -504,8 +504,9 @@ function inboxRow(item: InboxEntry, title: string, subtitle?: string) {
 function askBox() {
   const draft = view.askDrafts.get(view.project!.id);
   const dev = hasDev() && view.project!.type !== 'assistant';
-  const hint = dev ? 'Une question ou une issue à rédiger ouvre une discussion. Une demande devient un objectif' + (view.project!.objectiveMode === 'draft' ? ', exécuté jusqu’à une PR brouillon' : ' dont tu valides le plan') +
-    '. #42 ou un lien d’issue lance une mission, un lien de PR une relecture.' : 'Ta demande ouvre une discussion avec ' + (view.project!.type === 'assistant' ? 'ton assistante.' : 'l’agent du projet.');
+  const hint = dev ? 'Une question ou une issue à rédiger ouvre une discussion, un lien de PR une relecture. ' + (view.project!.objectiveMode === 'draft'
+    ? 'Une demande devient un objectif, exécuté jusqu’à une PR brouillon. #42 ou un lien d’issue lance une mission.'
+    : 'Une demande ou une issue (#42) est développée par un seul agent, et tu relis avant d’intégrer. Pour un changement sensible (paiement, droits d’accès, données), choisis « Avec l’équipe ».') : 'Ta demande ouvre une discussion avec ' + (view.project!.type === 'assistant' ? 'ton assistante.' : 'l’agent du projet.');
   return { dev, hint, text: draft?.text, intent: draft?.intent || 'auto',
     placeholder: dev ? 'Ex. Afficher « Jour de repos » quand le planning est vide' : view.project!.type === 'assistant'
       ? 'Ex. Qu’est-ce qui m’attend aujourd’hui ?' : 'Ex. Prépare un post pour la prochaine version' };

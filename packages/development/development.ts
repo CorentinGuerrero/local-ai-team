@@ -77,9 +77,11 @@ export function resolveDevelopment(developer: Agent, repoCount: number) {
 
 /**
  * A direct mission is one session of one agent. Codex and Claude Code then work natively in a Git copy, unless the
- * agent was given another way of working on purpose.
+ * agent was given another way of working on purpose. After a native Claude Code session, tests only run in a container:
+ * with local tests it works step by step, so that they still run.
  */
-export const singleSession = (task: Task, developer: Agent): Agent => task.singleSession && ['codex', 'claude'].includes(developer.cli) &&
+export const singleSession = (task: Task, developer: Agent, repos: Partial<Repo>[] = []): Agent => task.singleSession && ['codex', 'claude'].includes(developer.cli) &&
+  !(developer.cli === 'claude' && repos.some(repo => repo.test?.mode === 'local')) &&
   (!developer.developmentMode || developer.developmentMode === 'auto') ? { ...developer, developmentMode: 'workspace' } : developer;
 
 /**

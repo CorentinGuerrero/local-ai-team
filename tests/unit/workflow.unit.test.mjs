@@ -190,9 +190,11 @@ console.log(JSON.stringify({ type: "result", is_error: scenario === "quota",
   assert.deepEqual(call.args, [
     '-p', '--strict-mcp-config', '--setting-sources', '', '--no-session-persistence',
     '--disable-slash-commands', '--model', 'fixture', '--tools', 'Read,Edit,Write,Glob,Grep',
-    '--allowedTools', 'Read,Edit,Write,Glob,Grep', '--permission-mode', 'dontAsk', '--output-format', 'json',
+    '--allowedTools', call.args[call.args.indexOf('--allowedTools') + 1], '--permission-mode', 'dontAsk', '--output-format', 'json',
   ]);
   assert.equal(call.cwd, call.root);
+  // Naming a tool without a path would let it reach every file of the machine.
+  assert.match(call.args[call.args.indexOf('--allowedTools') + 1], /^Edit\(\.\/\*\*\),Edit\(\/\/[^*]+\/agence-dev-[^/]+\/\*\*\)$/);
   assert.match(call.cwd, /\/agence-dev-[^/]+$/);
   assert.notEqual(call.cwd, repo);
   assert.equal(call.sha, sha);
