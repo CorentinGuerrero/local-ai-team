@@ -36,7 +36,9 @@ npm run doctor   # vérifie les outils de cette machine
 npm start
 ```
 
-Ouvre <http://127.0.0.1:4317>.
+Ouvre <http://127.0.0.1:4317>. Si le port est pris, lance `PORT=4400 npm start` et ouvre ce port à la place.
+
+La commande `doctor` passe en revue tous les moteurs possibles. Un seul suffit.
 
 ## Ta première mission
 

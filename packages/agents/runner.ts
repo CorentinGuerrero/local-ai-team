@@ -15,6 +15,18 @@ import { promisify } from 'node:util';
 
 type MemoryContext = Awaited<ReturnType<Services['memoryContext']>>;
 /** What a call needs from an agent: its engine, and its settings when it has some. */
+const engineSetup: Record<string, [name: string, install: string, connect: string]> = {
+  claude: ['Claude Code', 'npm install -g @anthropic-ai/claude-code', 'claude'],
+  codex: ['Codex', 'npm install -g @openai/codex', 'codex login'],
+  copilot: ['GitHub Copilot', 'npm install -g @github/copilot', 'copilot'],
+};
+// Says what to type: a first user may have picked an engine that this machine does not have.
+export function missingEngine(cli: string) {
+  const [name, install, connect] = engineSetup[cli] ?? [cli, '', cli];
+  return name + ' est introuvable sur cette machine. ' + (install ? 'Dans un terminal, lance « ' + install + ' », puis « ' + connect + ' » pour connecter ton compte. ' : '') +
+    'S’il est déjà installé, redémarre Local AI Team depuis un terminal où la commande fonctionne.';
+}
+
 export type EngineAgent = Pick<Agent, 'cli'> & Partial<Agent>;
 /** Usage reported by an engine for one call. */
 interface MeasuredUsage {
@@ -416,7 +428,7 @@ async function invokeCli({ agent, prompt, measure, schema, claudeWorkspace, conv
       });
       child.stderr.setEncoding('utf8').on('data', part => { stderr = (stderr + part).slice(-4000); });
       child.stdin.on('error', () => {});
-      child.on('error', (error: NodeJS.ErrnoException) => { spawnError = error.code === 'ENOENT' ? 'CLI introuvable. Installe-le et connecte ton compte dans le terminal.' : error.message; });
+      child.on('error', (error: NodeJS.ErrnoException) => { spawnError = error.code === 'ENOENT' ? missingEngine(agent.cli) : error.message; });
       child.on('close', code => {
         cancelTimeout();
         const envelope = cliEnvelope(agent.cli, stdout);
