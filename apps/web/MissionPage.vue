@@ -25,6 +25,11 @@ defineProps<{ task: Mission }>();
       <ul class="review-lines"><li v-for="(item, index) in task.secrets" :key="index"><code>{{ item.path }}:{{ item.line }}</code> {{ item.kind }}</li></ul>
       Renvoie la mission au développeur pour qu’il retire la valeur. Si c’est une vraie clé, change-la aussi chez son fournisseur : l’agent l’a déjà vue.
     </div>
+    <div v-if="task.dependencies.length" class="note question">
+      <strong>Dépendance à vérifier. Les tests n’ont pas été lancés et cette version n’a pas été publiée.</strong>
+      <ul class="review-lines"><li v-for="(item, index) in task.dependencies" :key="index"><code>{{ item.name }} {{ item.version }}</code> {{ item.detail }}</li></ul>
+      Renvoie la mission au développeur pour qu’il la remplace, ou accepte-la si tu la connais.
+    </div>
     <template v-if="task.recovery">
       <p class="note">{{ task.recovery }}</p>
       <button class="btn secondary" data-action="diagnostics"><Glyph name="check"/>Diagnostic local</button>
@@ -40,6 +45,9 @@ defineProps<{ task: Mission }>();
       <h3>{{ task.testTitle }}</h3>
       <details v-for="(test, index) in task.tests" :key="index" class="diff"><summary>{{ test.label }}</summary><pre>{{ test.output }}</pre></details>
     </div>
+    <p v-if="task.packages" class="note">{{ task.packages }}</p>
+    <ul v-if="task.packageNotes.length" class="review-lines"><li v-for="(item, index) in task.packageNotes" :key="index"><code>{{ item.name }} {{ item.version }}</code> {{ item.detail }}</li></ul>
+    <p v-if="task.unchecked" class="note">{{ task.unchecked }}</p>
     <p v-if="task.secretsClean" class="note">Recherche de secrets : rien trouvé dans les lignes ajoutées.</p>
     <div v-if="task.review">
       <h3>{{ task.reviewTitle }}</h3><ViewContent :nodes="task.review"/>

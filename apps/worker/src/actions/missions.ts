@@ -2,7 +2,7 @@ import type { ActionContext, MessageTurn, Services } from '../../../../packages/
 import { hasClosedPull, isMerged } from '../../../../packages/development/delivery.js';
 import { openPullRequests, remoteGithub, readIssue } from '../../../../packages/development/github.js';
 
-export function missionsActions({ addressReview, requestReview, reviewDirect, allowSecrets, continueCorrections, newCycle, stopLoop, clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, releaseRevisions, now, automationPolls, activeTask, scopedRepos, launch, discussionTurns, discussionBusy, discussionMessages, dispatchObjective, addJournal, criterionChecks, checkObjective, recordObjectiveResult, refreshOutcomes, startTask, compareTask, taskFromIssue, sendTask }: Pick<Services, 'addressReview' | 'requestReview' | 'reviewDirect' | 'allowSecrets' | 'continueCorrections' | 'newCycle' | 'stopLoop' | 'clean' | 'required' | 'commit' | 'belongs' | 'getState' | 'drainQueue' | 'nextQueueOrder' | 'releaseRevisions' | 'now' | 'automationPolls' | 'activeTask' | 'scopedRepos' | 'launch' | 'discussionTurns' | 'discussionBusy' | 'discussionMessages' | 'dispatchObjective' | 'addJournal' | 'criterionChecks' | 'checkObjective' | 'recordObjectiveResult' | 'refreshOutcomes' | 'startTask' | 'compareTask' | 'taskFromIssue' | 'sendTask'>) {
+export function missionsActions({ addressReview, requestReview, reviewDirect, allowSecrets, allowDependencies, continueCorrections, newCycle, stopLoop, clean, required, commit, belongs, getState, drainQueue, nextQueueOrder, releaseRevisions, now, automationPolls, activeTask, scopedRepos, launch, discussionTurns, discussionBusy, discussionMessages, dispatchObjective, addJournal, criterionChecks, checkObjective, recordObjectiveResult, refreshOutcomes, startTask, compareTask, taskFromIssue, sendTask }: Pick<Services, 'addressReview' | 'requestReview' | 'reviewDirect' | 'allowSecrets' | 'allowDependencies' | 'continueCorrections' | 'newCycle' | 'stopLoop' | 'clean' | 'required' | 'commit' | 'belongs' | 'getState' | 'drainQueue' | 'nextQueueOrder' | 'releaseRevisions' | 'now' | 'automationPolls' | 'activeTask' | 'scopedRepos' | 'launch' | 'discussionTurns' | 'discussionBusy' | 'discussionMessages' | 'dispatchObjective' | 'addJournal' | 'criterionChecks' | 'checkObjective' | 'recordObjectiveResult' | 'refreshOutcomes' | 'startTask' | 'compareTask' | 'taskFromIssue' | 'sendTask'>) {
   return {
     objective({ input, reply, project, projectId, id, agent }: ActionContext) {
       const fromDiscussion = input.action === 'discussionDeliver';
@@ -149,6 +149,9 @@ export function missionsActions({ addressReview, requestReview, reviewDirect, al
     },
     taskAllowSecrets({ input, reply, project, projectId, id }: ActionContext) {
       return reply(200, { id: allowSecrets(project, belongs(getState().tasks, id, projectId), String(input.check || '')) });
+    },
+    taskAllowDependencies({ input, reply, project, projectId, id }: ActionContext) {
+      return reply(200, { id: allowDependencies(project, belongs(getState().tasks, id, projectId), String(input.check || '')) });
     },
     taskNewCycle({ input, reply, project, projectId, id }: ActionContext) {
       return reply(200, { id: newCycle(project, belongs(getState().tasks, id, projectId), clean(input.instructions, 2000)) });

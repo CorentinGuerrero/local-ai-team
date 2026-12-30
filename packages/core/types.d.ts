@@ -65,6 +65,9 @@ export interface Repo {
   created?: boolean;
   /** Fingerprints of values a person declared harmless. */
   allowedSecrets?: string[];
+  allowedDependencies?: string[];
+  /** Turned off, no package name is sent to the public registries or OSV.dev. */
+  dependencyCheck?: 'off';
   [key: string]: any;
 }
 
@@ -111,6 +114,11 @@ export interface SecretFinding { repo: string; path: string; line: number; kind:
 /** Last search for secrets in a proposal. « failed » means it could not be read completely. */
 export interface SecretCheck { state: 'clean' | 'found' | 'failed'; date: string; findings: SecretFinding[]; error?: string }
 
+/** A package a proposal adds or changes that does not exist, or has a known vulnerability. */
+export interface DependencyFinding { repo: string; file: string; name: string; version: string; kind: 'missing' | 'version' | 'vulnerable'; detail: string; id?: string; fingerprint: string }
+/** Last check of the changed dependencies. `notes` do not block, `unverified` could not be checked. */
+export interface DependencyCheck { state: 'clean' | 'found' | 'failed'; date: string; checked: number; findings: DependencyFinding[]; notes: DependencyFinding[]; unverified: string[]; error?: string }
+
 export interface TestResult {
   state: 'passed' | 'failed' | 'skipped';
   note?: string;
@@ -140,6 +148,7 @@ export interface Task {
   comparison?: { peer: string; original: string; base: string; diff?: { files: number; added: number; removed: number }; seed?: { path: string; sha: string; origin?: string; branch?: string } };
   tests?: (TestResult & { repo?: string; sha?: string; source?: string })[];
   secretCheck?: SecretCheck | null;
+  dependencyCheck?: DependencyCheck | null;
   review?: { verdict: 'ready' | 'changes'; comment: string; comments?: { path?: string; line?: number; body: string }[]; suggestions?: string[] } | null;
   correctionsRequested?: boolean;
   /** Round trips since the current cycle began, and since the mission was created. */
@@ -555,6 +564,7 @@ export interface Services extends CoreServices,
   requestReview(project: Project, task: Task | undefined): string;
   reviewDirect(project: Project, task: Task | undefined, reviewer: string): string;
   allowSecrets(project: Project, task: Task | undefined, shown: string): string;
+  allowDependencies(project: Project, task: Task | undefined, shown: string): string;
   continueCorrections(project: Project, task: Task | undefined): string;
   newCycle(project: Project, task: Task | undefined, guidance?: string): string;
   stopLoop(project: Project, task: Task | undefined): void;
